@@ -176,15 +176,40 @@ LoginSrv 内嵌 SQLite 账号库（`SqliteAccountDB.pas` 路径串@0x4f5eb8/0x4f
 > OpenM2 存储策略见 ADR-0003（sqlx，SQLite WAL 默认 + MySQL 可选，argon2 不兼容旧哈希，
 > import-accounts 强制首登改密）。本文仅记录旧引擎行为供协议对齐，不复制其数据。
 
-## 6. 网关会话控制（LoginGate FUN_004853f8）
+## 6. 网关会话控制与转发（LoginGate，2026-12-25 补充确证）
 
-证据：`.sinocode/rea_gate_session_proc.c`（procedure 0x4853f8）。
+证据：`.sinocode/rea_gate_session_proc.c`（0x4853f8）、`rea_gate_verify.c`（0x48acac）、
+`rea_gate_fwd.c`（0x4864b0）；objdump 直读 0x47b100/0x47b130/0x485c30–0x485c98/0x486480。
+
+### 6.1 会话控制（FUN_004853f8）
 
 - session[0x30] 标志置位 → 清标志并关闭（一次性动作）。
 - 配置[0x35c] < 0 → 记录日志（FUN_0048808c/0x48809c）并断开。
 - 全局开关 DAT_00494f58==0 → 断开。
-- 其余为正常转发路径。IP 过滤/每 IP 连接数限制见字符串
-  `超过每IP连接[%d]: %s`@0x489f10、`CheckNewIDOfIP`@0x4878e0。
+- IP 过滤/每 IP 连接数限制见字符串 `超过每IP连接[%d]: %s`@0x489f10、`CheckNewIDOfIP`@0x4878e0。
+
+### 6.2 网关→LoginSrv 转发封包格式（已确证，解 Q1 大半）
+
+- 格式串 **`A%d/#1%s!`**@0x485ee0（objdump -s 0x485ed0 段直读）：网关把客户端帧
+  重新封装为 `A<连接号>/#1<6-bit 编码帧>!` 发往 LoginSrv；`#` 后的前缀字符 **`1`**
+  正是 LoginSrv FUN_0055ce00 `Copy(s,2,len-1)` 剥掉的首字符（两侧证据闭环）。
+- 构帧调用链（0x485c30–0x485c91）：MakeMsg(0x47b100) → Encode(0x47b130) →
+  Format(0x404c44, "A%d/#1%s!") → 发送校验 FUN_0048acac → FUN_004864b0。
+- **MakeMsg 头布局（0x47b100 汇编直读，16 字节）**：
+  `[0..3]=recog(param_3)`、`[4..7]=param_4`、`[8..9]=ident(ax)`、`[0xa..0xb]=dx`、
+  `[0xc..0xd]=cx`、`[0xe..0xf]=栈参 word`。与 LoginSrv dispatcher ident@8 一致（Q3 头布局确证）。
+- 新连接通知：网关构造 **ident 8929(0x22e1)** 消息（0x485c3e `mov $0x22e1,%ax`）
+  经上述封包发往 LoginSrv——即「客户端接入」事件，LoginSrv 据此建会话并下发 greeting。
+
+### 6.3 C→S 数据排队机制（解释探针 alive-noresp）
+
+- FUN_004864b0（`rea_gate_fwd.c`）：长度须 `0 < len < 0x2001`；先 FUN_00486480 在
+  会话对象 +0x20b8 列表中查找发送上下文；**未找到（返回 0）时数据进 pending 队列
+  （FUN_0041a524）而非立即转发**，找到后才拷贝进发送缓冲并触发写事件。
+- 实测所有合法构帧探针（LSB/MSB × 16B/12B × 前缀 × recog=wave/key/0，
+  `.sinocode/probe_v5/v6/v7.py`）均 alive-noresp：与该排队机制吻合——
+  会话上下文未建立前 C→S 数据被网关扣住。下一步须 RE 列表 +0x20b8 的填充路径
+  （疑由 LoginSrv 回发的会话确认消息驱动，FUN_00486c38 相关），或真实登录器抓包对照。
 
 ## 7. 未决问题（须黄金回放 P0-T05 确认）
 
@@ -197,9 +222,13 @@ LoginSrv 内嵌 SQLite 账号库（`SqliteAccountDB.pas` 路径串@0x4f5eb8/0x4f
 - **Q4 正文字段分隔**：注册/改密正文的多字段分隔符（已见 `/`，其余待确认）与字段顺序。
 - **Q5 响应码全集**：504/505/503/509/527/529/2011/2012/2014/8889/10278 的完整语义与 param 含义。
 - **Q6 二级密码**：local_6c 来源（DB L2Password 字段？）与设置/检测流程（字符串 `非法设置二级密码:`@0x485e9c）。
-- **Q7 会话密钥用法（新增，D-PROTO 关注）**：greeting 下发的 16 字节随机密钥如何参与
-  后续 C→S/S→C 编解码（明文 `#…!` 帧在 greeting 后被重置，§3.3 实测）；需 RE 网关
-  转发/加解密路径或真实客户端抓包确认。若确认为私有加密且无法净室还原 → 触发 D-PROTO 决策门。
+- **Q7 会话建立/密钥用法（D-PROTO 关注，2026-12-25 收窄）**：greeting 16 字节随机密钥
+  如何参与后续编解码仍未解；但已排除「帧格式错误」主因——网关转发格式 `A%d/#1%s!`、
+  16B 头 ident@8、6-bit LSB 均已两侧确证（§6.2）。探针无响应的直接原因收窄为
+  **网关发送上下文未建立时 C→S 数据被扣在 pending 队列**（§6.3）。下一步（二选一）：
+  ① RE 会话列表 +0x20b8 填充路径（LoginSrv→网关的会话确认消息，FUN_00486c38 方向）；
+  ② 用 MakeGameLogin.exe 生成真实登录器，经录制代理抓真实登录序列（最短路径，需用户配合）。
+  若确认为私有加密且无法净室还原 → 触发 D-PROTO 决策门。
 
 ## 8. 验收对照（P0-T06）
 
