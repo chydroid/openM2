@@ -13,6 +13,12 @@
    无 manifest 但运行时仍弹 UAC）；UAC 对话框在安全桌面，自动化会话无法代点。
    `__COMPAT_LAYER=RunAsInvoker` 可启动进程但登录器初始化失败退出。
    **需用户手动以管理员身份运行登录器**（或授权提权方式）。
+   补充实测（同日）：`D:\MirServer\登录器\MakeGameLogin.exe` 生成器本身 asInvoker 免提权，
+   GUI 自动化（PostMessage 点击「生成登录器」+ 应答浏览文件夹/提示对话框）成功产出
+   登录器（输出到 Config.ini `SaveFilePath`），但产物仍内嵌 `requireAdministrator`；
+   对自产副本做等长 manifest 补丁（level="asInvoker"+空格补齐）后进程可启动，
+   但初始化约 20s 后自行退出（疑似完整性/提权自检），未发出任何 TCP 连接。
+   结论：录制完整登录会话必须真实管理员会话，自动化无法替代。
 2. 录制用测试账号名（用于脱敏替换，例如 `test01` → `USER1`）。建议新建专用测试账号，
    不要用真实账号。
 3. 登录器服务器列表指向：需确认登录器连的是 127.0.0.1:7000（或改指录制代理端口）。
