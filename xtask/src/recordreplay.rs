@@ -2,14 +2,15 @@
 //!
 //! 用法：
 //!   cargo run -p xtask -- record --listen 127.0.0.1:7001 --target 127.0.0.1:7000 \
-//!       --out tests/replay/login/0001_ok.jsonl --name login_0001 [--sanitize alice=USER1]...
+//!       --out tests/replay/login/0001_ok.jsonl --name login_0001 [--sanitize alice=USER1]... \
+//!       [--mask 0:22:per-connection-random-key]...
 //!   cargo run -p xtask -- replay --session tests/replay/login/0001_ok.jsonl \
 //!       --target 127.0.0.1:7000 [--speed 1.0] [--quiet-ms 1000] [--timeout-secs 60]
 
 use std::path::PathBuf;
 use std::time::Duration;
 
-use crate::replay::{record, replay, Dir, RecordOptions, ReplayOptions, Session};
+use crate::replay::{record, replay, Dir, Mask, RecordOptions, ReplayOptions, Session};
 
 fn flag(args: &[String], name: &str) -> Option<String> {
     args.iter()
@@ -39,12 +40,37 @@ pub fn run_record(args: &[String]) -> Result<(), String> {
             sanitize.push((f.as_bytes().to_vec(), r.as_bytes().to_vec()));
         }
     }
+    let mut whitelist = Vec::new();
+    for (i, a) in args.iter().enumerate() {
+        if a == "--mask" {
+            let spec = args.get(i + 1).ok_or("--mask 需要 off:len:reason 参数")?;
+            let mut it = spec.splitn(3, ':');
+            let offset: usize = it
+                .next()
+                .and_then(|v| v.parse().ok())
+                .ok_or("--mask offset 应为整数")?;
+            let len: usize = it
+                .next()
+                .and_then(|v| v.parse().ok())
+                .ok_or("--mask len 应为整数")?;
+            let reason = it.next().ok_or("--mask 需要 reason（不允许无理由掩码）")?;
+            if reason.is_empty() {
+                return Err("--mask reason 不能为空".into());
+            }
+            whitelist.push(Mask {
+                offset,
+                len,
+                reason: reason.to_string(),
+            });
+        }
+    }
     let opts = RecordOptions {
         listen: listen.clone(),
         target: target.clone(),
         out: out.clone(),
         name,
         sanitize,
+        whitelist,
         idle_stop: Duration::from_millis(num(args, "--idle-ms", 5000u64)),
         max_duration: Duration::from_secs(num(args, "--max-secs", 300u64)),
     };

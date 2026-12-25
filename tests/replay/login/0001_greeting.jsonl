@@ -1,0 +1,2 @@
+{"type":"meta","name":"login_greeting_0001","target":"127.0.0.1:7000","recorded_at":"unix:1798196028","sanitized":false,"whitelist":[{"offset":0,"len":22,"reason":"per-connection-random-session-key(LoginSrv FUN_00561dc4, 16B key+wave, login.md)"}]}
+{"type":"frame","t_ms":2012,"dir":"s2c","hex":"3f4c73403d5055757b6c695b6a476170726c4a774d4c3c3c3c3c3c"}

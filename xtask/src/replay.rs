@@ -171,6 +171,8 @@ pub struct RecordOptions {
     pub name: String,
     /// (find, replace) byte rules applied to both directions before saving.
     pub sanitize: Vec<(Vec<u8>, Vec<u8>)>,
+    /// Declared tolerated regions on the S->C stream (random key / timestamps).
+    pub whitelist: Vec<Mask>,
     /// Stop after this much silence once at least one frame was captured.
     pub idle_stop: Duration,
     pub max_duration: Duration,
@@ -236,7 +238,7 @@ pub fn record(opts: &RecordOptions) -> Result<Session> {
         target: opts.target.clone(),
         recorded_at: chrono_like_now(),
         sanitized: !opts.sanitize.is_empty(),
-        whitelist: Vec::new(),
+        whitelist: opts.whitelist.clone(),
     };
     let session = Session { meta, frames };
     if let Some(parent) = opts.out.parent() {
@@ -509,6 +511,7 @@ mod tests {
             out: out.to_path_buf(),
             name: "test".into(),
             sanitize,
+            whitelist: Vec::new(),
             idle_stop: Duration::from_millis(300),
             max_duration: Duration::from_secs(10),
         };
