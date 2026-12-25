@@ -472,12 +472,15 @@ mod tests {
                         Ok(0) | Err(_) => break,
                         Ok(n) => n,
                     };
-                    let mut reply = vec![0x52, 0x45]; // "RE"
-                    if first && vary {
-                        reply.push(conn_no);
-                        first = false;
-                    } else {
-                        reply.push(0x00);
+                    // Byte-stream deterministic mock: one 3-byte header per
+                    // connection, then echo every received byte. Must NOT depend
+                    // on TCP chunk boundaries (they differ across OSes; replay
+                    // at high speed coalesces writes on Linux).
+                    let mut reply = Vec::new();
+                    if first {
+                        reply.push(0x52); // 'R'
+                        reply.push(0x45); // 'E'
+                        reply.push(if vary { conn_no } else { 0x00 });
                         first = false;
                     }
                     reply.extend_from_slice(&buf[..n]);
