@@ -1,0 +1,11 @@
+[package]
+name = "openm2-proto"
+description = "帧编解码、6bit/明文、握手状态机、golden 测试（P1-T02/P2-T02 填充）"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+# 规划依赖（§3.3）：openm2-core；后续引 bytes/encoding_rs。骨架暂不互引。
+
+[lib]
+name = "openm2_proto"
+path = "src/lib.rs"

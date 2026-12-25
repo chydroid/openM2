@@ -1,0 +1,11 @@
+[package]
+name = "openm2-platform"
+description = "OS 差异薄层：唯一允许触碰 OS 特定 API 的 crate（cfg 隔离，§2.5）"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+# 规划依赖（§3.3）：最底层薄层，被各服务引用。OS 特定依赖（windows/winapi 等）只允许在此 crate。
+
+[lib]
+name = "openm2_platform"
+path = "src/lib.rs"

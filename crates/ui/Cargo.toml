@@ -1,0 +1,19 @@
+[package]
+name = "openm2-ui"
+description = "Rune 管理应用（P0-T04 服务状态面板 Demo；界面清单见详细规划 §7.2）"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+# 规划依赖（§3.3）：仅经 openm2-admin-api（HTTP/WS）取数，不直连引擎内部（P2 起接线）。
+
+[dependencies]
+# Gate-0 pin 见 workspace Cargo.toml（全 workspace 统一 rev，升级走独立 PR）
+rune = { workspace = true }
+
+[lib]
+name = "openm2_ui"
+path = "src/lib.rs"
+
+[[bin]]
+name = "openm2-status-panel"
+path = "src/bin/status_panel.rs"

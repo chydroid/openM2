@@ -1,0 +1,103 @@
+# OpenM2 CI（详细规划 §8.2）：三 OS 矩阵，Windows 统一 GNU（不用 MSVC）。
+name: CI
+
+on:
+  push:
+    branches: [main, dev]
+  pull_request:
+
+env:
+  CARGO_TERM_COLOR: always
+  # rune git 依赖经本地代理时 cargo 内置 libgit2/schannel 会报 SSL 35，统一走 git CLI（Gate-0 实测结论）
+  CARGO_NET_GIT_FETCH_WITH_CLI: "true"
+
+jobs:
+  build-test:
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      # Windows：显式安装 GNU 工具链并设为默认（用户决策：不用 MSVC）
+      - name: Install Rust GNU toolchain (Windows)
+        if: runner.os == 'Windows'
+        run: |
+          rustup toolchain install stable-x86_64-pc-windows-gnu --profile minimal --component rustfmt,clippy
+          rustup default stable-x86_64-pc-windows-gnu
+          rustup set default-host x86_64-pc-windows-gnu
+
+      # Windows：MinGW-w64 binutils（dlltool/as，Rune GNU 路线需要）
+      - name: Setup MSYS2 UCRT64 binutils (Windows)
+        if: runner.os == 'Windows'
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: false
+          install: mingw-w64-ucrt-x86_64-binutils
+
+      - name: Add ucrt64 bin to PATH (Windows)
+        if: runner.os == 'Windows'
+        run: echo "C:\msys64\ucrt64\bin" >> "$GITHUB_PATH"
+
+      # Linux：rune 运行时 dlopen 的库（headless 无需显示服务器，Gate-0 报告 §5）
+      - name: Install Linux runtime deps
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libxkbcommon0 libwayland-client0
+
+      # macOS/Linux：原生 stable（rust-toolchain.toml channel=stable 按宿主解析）
+      - name: Install Rust stable (non-Windows)
+        if: runner.os != 'Windows'
+        run: |
+          rustup toolchain install stable --profile minimal --component rustfmt,clippy
+          rustup default stable
+
+      - name: Toolchain info
+        run: |
+          rustup show
+          cargo --version
+          rustc --version --verbose
+
+      - name: cargo fmt
+        run: cargo fmt --all -- --check
+
+      - name: cargo clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: cargo test
+        run: cargo test --workspace
+
+      # Gate-0 / P0-T04：三 OS headless 冒烟（PNG 渲染 + 元素树断言，无需窗口/GPU 显示）
+      - name: UI headless smoke (Gate-0)
+        run: |
+          cargo run -p openm2-ui --bin openm2-status-panel -- --snap panel_all_up.png --scene all-up
+          cargo run -p openm2-ui --bin openm2-status-panel -- --snap panel_degraded.png --scene degraded
+          cargo run -p openm2-ui --bin openm2-status-panel -- --tree panel_tree.json --scene all-up
+          test -s panel_all_up.png
+          test -s panel_degraded.png
+          grep -q 'service-list' panel_tree.json
+          grep -q 'dot-db' panel_tree.json
+          grep -q 'refresh' panel_tree.json
+
+      - name: Upload headless artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: headless-${{ matrix.os }}
+          path: |
+            panel_all_up.png
+            panel_degraded.png
+            panel_tree.json
+          if-no-files-found: warn
+
+      - name: FEATURES matrix check
+        run: cargo run -p xtask -- features-check
+
+      - name: Portability check
+        run: cargo run -p xtask -- portability-check

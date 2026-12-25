@@ -1,0 +1,11 @@
+[package]
+name = "openm2-script"
+description = "Mir DSL 解析器 + Rhai 宿主 + WASM 插件运行时（F9，P4）"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+# 规划依赖（§3.3）：仅 openm2-core + ScriptHost trait（由 m2 注入）；后续引 rhai/wasmtime。
+
+[lib]
+name = "openm2_script"
+path = "src/lib.rs"

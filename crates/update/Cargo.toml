@@ -1,0 +1,11 @@
+[package]
+name = "openm2-update"
+description = "微端网关+资源服务（F11，P5-T06；后续拆 update-gate/update-srv 双 bin）"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+# 规划依赖（§3.3）：openm2-core/proto/net。骨架暂不互引。
+
+[[bin]]
+name = "openm2-update"
+path = "src/main.rs"

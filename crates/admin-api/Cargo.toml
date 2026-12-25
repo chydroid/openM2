@@ -1,0 +1,11 @@
+[package]
+name = "openm2-admin-api"
+description = "axum + WebSocket 管理 API（供 UI 与远程工具，P1-T11）"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+# 规划依赖（§3.3）：各服务 crate <- admin-api <- ui；后续引 axum/tokio。骨架暂不互引。
+
+[lib]
+name = "openm2_admin_api"
+path = "src/lib.rs"

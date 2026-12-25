@@ -1,0 +1,15 @@
+[package]
+name = "xtask"
+description = "自动化任务：features-check / portability-check（后续 record/replay/发布打包）"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+# 规划依赖：无 openm2 crate 依赖（独立工具，避免环）；手写参数解析，不引 clap。
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+
+[[bin]]
+name = "xtask"
+path = "src/main.rs"

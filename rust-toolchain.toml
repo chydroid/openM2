@@ -1,0 +1,7 @@
+# 跨平台通用：按宿主解析 stable（macOS/Linux CI 可用）。
+# Windows 统一 GNU（用户决策，不用 MSVC）：开发机执行
+#   rustup set default-host x86_64-pc-windows-gnu
+# 或目录级 rustup override set stable-x86_64-pc-windows-gnu；
+# 需 MinGW-w64 binutils（dlltool/as/gcc，WinLibs UCRT 或 MSYS2 ucrt64）在 PATH。
+[toolchain]
+channel = "stable"

@@ -1,0 +1,227 @@
+# OpenM2 FEATURES 功能矩阵（唯一需求源）
+
+> 格式（详细规划 §10.1）：`- [ ] F<n>.<m> 描述 | tests: <测试名列表或 —> | <任务ID>`。
+> 规则：`[x]`（已验收）必须带非空 tests 且 CI 能定位到通过的测试；由 `cargo run -p xtask -- features-check` 机械校验。
+> 依据：路线规划 §1 功能矩阵（F1–F13）+ 详细规划 §9 任务表。全部初始未验收；tests 列写规划测试名，未定则 —。
+> 净室纪律（§1.3）：不复制 LFM2 二进制/密钥/版权素材/脚本原文；测试语料自写等价样例。
+
+## F1 总控/进程编排（GameCenter → openm2-center）
+
+- [ ] F1.1 进程拉起（gate/login/db/m2/log 编排） | tests: center_spawn_tests | P1-T08
+- [ ] F1.2 健康检查与心跳上报 | tests: center_health_tests | P1-T08
+- [ ] F1.3 kill 进程自动拉活 | tests: center_revive_kill9 | P1-T08, P3-T05
+- [ ] F1.4 多区配置（GateList.ini / DBPort0..8 语义映射） | tests: center_multizone_tests | P3-T05
+- [ ] F1.5 端口拓扑自检（SelGate 5100 vs M2 GatePort 5000 差异对齐） | tests: center_topology_check | P3-T05
+- [ ] F1.6 端口冲突启动报错 | tests: center_port_conflict | P3-T05
+- [ ] F1.7 一键开区流程 | tests: — | P3-T05
+- [ ] F1.8 UI 总控面板（进程启停/健康/多区切换/拓扑图） | tests: ui_headless_dashboard | P2-T11, P3-T06
+- [ ] F1.9 Prometheus 指标与健康上报 | tests: — | P3-T05
+- [ ] F1.10 进程优雅停机与退出存盘联动 | tests: — | P2-T08
+
+## F2 账号认证（LoginSrv → openm2-login）
+
+- [ ] F2.1 注册（EnableMakingID 开关） | tests: login_register_tests, replay/login/register_* | P1-T05
+- [ ] F2.2 登录认证（argon2 校验） | tests: login_auth_tests, replay/login/0001_ok | P1-T05
+- [ ] F2.3 修改密码 | tests: login_chpass_tests | P1-T05
+- [ ] F2.4 二级密码 | tests: login_pin_tests | P1-T05
+- [ ] F2.5 密保问答 | tests: login_quiz_tests | P1-T05
+- [ ] F2.6 密码策略开关组（长度/复杂度/试错锁定） | tests: login_pass_policy_tests | P1-T05
+- [ ] F2.7 账号解锁（UnLockAccount 语义） | tests: login_unlock_tests | P1-T05
+- [ ] F2.8 实名认证 URL 对接 | tests: — | P1-T05
+- [ ] F2.9 防沉迷标记与开关 | tests: login_addiction_tests | P1-T05
+- [ ] F2.10 封禁到期与解封 | tests: login_ban_tests | P3-T02
+- [ ] F2.11 注册/最后登录 IP+时间记录 | tests: login_ip_audit_tests | P1-T05
+- [ ] F2.12 Logsrv.ini 前 40 开关逐项映射 | tests: login_switch_matrix_tests | P1-T05
+- [ ] F2.13 ControlPassword 监控口令（:3000，不内置出厂值，配置提供） | tests: login_monport_auth_tests | P1-T05
+- [ ] F2.14 IDS 端口 :5600 与 M2 联动 | tests: replay/login/ids_* | P1-T05
+- [ ] F2.15 import-accounts 旧库迁移（强制首登改密，ADR） | tests: tools_import_accounts_tests | P1-T05
+- [ ] F2.16 远程账号管理协议兼容层 | tests: admin_api_legacy_account_tests | P3-T08
+- [ ] F2.17 UI 账号管理页（查询/封禁/改密/批量） | tests: ui_headless_accounts | P3-T06
+- [ ] F2.18 admin-api 账号查询端点 + OpenAPI 契约 | tests: admin_api_contract_tests | P1-T11
+
+## F3 登录网关（LoginGate → openm2-gate --mode login）
+
+- [ ] F3.1 客户端 :7000 接入与帧转发 → LoginSrv :5500 | tests: replay/login/* | P1-T06
+- [ ] F3.2 CC 防御（连接频率限制） | tests: gate_cc_tests | P1-T06
+- [ ] F3.3 每 IP 连接数/速率限制 | tests: gate_ip_limit_tests | P1-T06
+- [ ] F3.4 封包尺寸检查 | tests: gate_size_check_tests | P1-T06
+- [ ] F3.5 Config.ini [login] 开关组映射 | tests: gate_login_switch_tests | P1-T06, P1-T10
+- [ ] F3.6 断线清理与会话回收 | tests: gate_session_gc_tests | P1-T06
+- [ ] F3.7 背压策略（bounded channel 满断连） | tests: net_backpressure_tests | P1-T03
+- [ ] F3.8 1k 连接压测不崩 | tests: net_stress_1k | P1-T03
+
+## F4 角色网关（SelGate → openm2-gate --mode sel）
+
+- [ ] F4.1 客户端 :7100 接入与转发 → M2 :5100 | tests: replay/sel/* | P2-T03
+- [ ] F4.2 sel 消息族转发（选角/建角/删角） | tests: replay/sel/char_* | P2-T02, P2-T03
+- [ ] F4.3 多分组（SelGates_iocp 语义）配置 | tests: gate_sel_group_tests | P2-T03
+- [ ] F4.4 Config.ini [sel] 开关组映射 | tests: gate_sel_switch_tests | P2-T03
+- [ ] F4.5 sel 链路限速/封包检查 | tests: gate_sel_limit_tests | P2-T03
+
+## F5 游戏网关/反外挂（RunGate → openm2-gate --mode run）
+
+- [ ] F5.1 双向版本握手（Lfm2Compat「不配套」校验） | tests: replay/run/handshake_*, proto::compat_tests | P2-T02
+- [ ] F5.2 ClientPassWord 口令校验（配置提供，不内置 haom2） | tests: proto::compat_password_tests | P2-T02
+- [ ] F5.3 Open 握手模式（版本协商，默认） | tests: proto::open_handshake_tests | P1-T02
+- [ ] F5.4 客户端 :7000 接入与转发 → M2 :5000 | tests: replay/run/* | P2-T03
+- [ ] F5.5 速度检测（加速外挂踢除） | tests: m2::speed_tests, bot_accel_kick | P2-T03, P2-T06
+- [ ] F5.6 封包尺寸上限检查 | tests: gate_run_size_tests | P2-T03
+- [ ] F5.7 封包频率上限 | tests: gate_run_rate_tests | P2-T03
+- [ ] F5.8 每 IP 连接数上限 | tests: gate_run_ipcount_tests | P2-T03
+- [ ] F5.9 聊天过滤（WordFilter.txt 等价词表） | tests: gate_wordfilter_tests | P2-T03, P2-T07
+- [ ] F5.10 Config.ini [Switch] 组语义逐项映射 | tests: gate_run_switch_matrix_tests | P2-T03
+- [ ] F5.11 网关↔M2 连接池与重连 | tests: gate_backend_pool_tests | P2-T03
+- [ ] F5.12 UI 网关监控页（连接/IP/封禁/限速热调/封包统计） | tests: ui_headless_gate_monitor | P2-T11, P3-T06
+- [ ] F5.13 混合部署互通（OpenM2 网关 ↔ LFM2 M2） | tests: interop_mixed_deploy | P2-T10
+
+## F6 游戏主引擎（M2Server → openm2-m2）
+
+- [ ] F6.1 EngineMsg 单 actor 消息泵（21 分支对齐） | tests: m2_actor_pump_tests | P2-T04
+- [ ] F6.2 地图加载（MapInfo 语义）与传送 | tests: m2_map_load_tests | P2-T04
+- [ ] F6.3 AOI 视野广播 | tests: m2_aoi_tests | P2-T04
+- [ ] F6.4 选角/建角/删角 | tests: replay/sel/*, m2_char_crud_tests | P2-T05
+- [ ] F6.5 行走/跑步/转向 + 坐标校验 | tests: replay/move/*, m2_move_tests | P2-T06
+- [ ] F6.6 聊天频道（私聊/行会/队伍/世界） | tests: replay/chat/*, m2_chat_tests | P2-T07
+- [ ] F6.7 怪物刷新（MonGen 规则） | tests: m2_mongen_tests | P4-T04
+- [ ] F6.8 怪物 AI/巡逻/主动攻击 | tests: m2_mob_ai_tests, bot_kill_flow | P4-T04
+- [ ] F6.9 战斗公式/命中/伤害（参数可配） | tests: m2_combat_formula_tests, replay/combat/* | P5-T02
+- [ ] F6.10 技能/魔法（StdMagic 语义） | tests: m2_magic_tests | P5-T02
+- [ ] F6.11 物品/装备/穿戴 | tests: replay/item/*, m2_item_tests | P5-T03
+- [ ] F6.12 耐久/极品属性/强化 | tests: m2_item_dura_tests | P5-T03
+- [ ] F6.13 掉落与拾取 | tests: m2_drop_tests | P5-T03
+- [ ] F6.14 交易（玩家↔玩家） | tests: replay/trade/* | P5-T03
+- [ ] F6.15 NPC 对话/商店（MerChant） | tests: scripts_npc_shop_tests | P4-T05
+- [ ] F6.16 任务系统（QManage/QFunction） | tests: scripts_quest_tests | P4-T05
+- [ ] F6.17 组队 | tests: m2_party_tests | P5-T04
+- [ ] F6.18 好友/师徒 | tests: m2_social_tests | P5-T04
+- [ ] F6.19 摆摊/个人商店 | tests: m2_stall_tests, scripts_personal_shop | P5-T04
+- [ ] F6.20 行会（创建/成员/仓库/公告，GuildBase） | tests: m2_guild_tests | P5-T05
+- [ ] F6.21 沙巴克城堡战（申请/攻城/税收/占领） | tests: m2_castle_siege_drill | P6-T01
+- [ ] F6.22 跨服 SpanRegion（:7777 协议） | tests: m2_span_dualzone_tests | P6-T02
+- [ ] F6.23 英雄系统（召唤/跟随/合击） | tests: scripts_hero_service_tests | P6-T03
+- [ ] F6.24 元宝/充值接口（SendSMS 语义，支付网关可插拔） | tests: m2_pay_reconcile_tests | P6-T04
+- [ ] F6.25 离线挂机（AutoLoadOffline 语义） | tests: m2_offline_tests | P3-T03
+- [ ] F6.26 排行榜 | tests: m2_rank_tests | P3-T03
+- [ ] F6.27 定时器轮（刷新/存盘/城堡战时间轮） | tests: m2_timer_wheel_tests | P2-T04
+- [ ] F6.28 IP 库（QQWry 地域显示） | tests: m2_ipgeo_tests | P6-T06
+- [ ] F6.29 地图分片 actor 优化（基准不劣化） | tests: bench_map_shard | P6-T10
+- [ ] F6.30 UI 引擎监控页（在线/地图负载/消息泵延迟/脚本错误） | tests: ui_headless_engine_monitor | P3-T06, P4-T10
+- [ ] F6.31 bot v2 100 并发 30min 无崩溃 | tests: bot_stress_100x30m | P2-T09
+- [ ] F6.32 端到端实机（登录→选角→进图→移动→聊天→退出存盘） | tests: e2e_p2_demo | P2-T12
+
+## F7 角色数据库（DBServer → openm2-db）
+
+- [ ] F7.1 account 表 + SQLite（WAL）+ 迁移可重放 | tests: db_account_crud_tests, db_migration_replay | P1-T04
+- [ ] F7.2 argon2 密码哈希 | tests: db_argon2_tests | P1-T04
+- [ ] F7.3 character 表骨架与填充 | tests: db_character_tests | P1-T04, P2-T05
+- [ ] F7.4 MySQL 后端 + 方言迁移（同套件双库绿） | tests: db_dual_backend_suite | P3-T01
+- [ ] F7.5 M2 :6000 / LoginSrv :16300 双链路服务 | tests: replay/db/* | P1-T04
+- [ ] F7.6 存盘队列（批量写合并，周期落库可配） | tests: db_save_queue_tests | P2-T08
+- [ ] F7.7 关键事件即时写（交易/元宝/删角） | tests: db_critical_write_tests | P2-T08
+- [ ] F7.8 崩溃恢复（kill -9 后数据一致，WAL+checkpoint） | tests: db_crash_recovery_kill9 | P2-T08
+- [ ] F7.9 名字过滤（filter_names + FilterNewHumanNameString 配置组） | tests: db_name_filter_tests | P3-T02
+- [ ] F7.10 禁言/封禁体系配置组全映射 | tests: db_ban_mute_switch_tests | P3-T02
+- [ ] F7.11 静态定义表（std_items/std_monsters/std_magic/std_maps） | tests: db_std_tables_tests | P2-T05
+- [ ] F7.12 item_instance 表（极品 JSON/绑定/强化） | tests: db_item_instance_tests | P5-T03
+- [ ] F7.13 guild/castle/friend/master_apprentice 表 | tests: db_social_tables_tests | P5-T04, P5-T05
+- [ ] F7.14 Dbsrc.ini/!ServerInfo.txt/!AddrTable.txt 多区地址表导入 | tests: tools_import_ini_db_tests | P1-T10
+
+## F8 日志服务（LogDataServer → openm2-log）
+
+- [ ] F8.1 :10000 兼容接收（M2 结构化日志链路） | tests: replay/log/* | P3-T04
+- [ ] F8.2 日志分类存储（登录/交易/聊天/物品流转/元宝） | tests: log_storage_tests | P3-T04
+- [ ] F8.3 多条件查询 API + 契约测试 | tests: log_query_contract_tests | P3-T04
+- [ ] F8.4 ServerList.txt 远程查询兼容（原工具可连或等价验收） | tests: log_legacy_query_tests | P3-T04
+- [ ] F8.5 日志导出 | tests: log_export_tests | P3-T04
+- [ ] F8.6 UI 日志查询页（检索/导出） | tests: ui_headless_log_query | P3-T06
+- [ ] F8.7 tracing 结构化字段与级别约定（conn_id/account/char/map） | tests: log_tracing_fields_tests | P3-T04
+
+## F9 NPC 脚本引擎（M2 内嵌 + 远程Npc脚本服务器 → openm2-script）
+
+- [ ] F9.1 命令清单矩阵全量录入（docs/script/commands.md） | tests: xtask_script_matrix_check | P4-T01
+- [ ] F9.2 DSL lexer/parser（[@标签]/#IF/#ACT/#ELSEACT/#ELSESAY） | tests: script_parser_tests, script_proptest | P4-T02
+- [ ] F9.3 变量系统（<$USERNAME>、P/D/M/N/S/A/G 系列） | tests: script_vars_tests | P4-T02
+- [ ] F9.4 字节码 VM + 命令注册表 | tests: script_vm_tests | P4-T03
+- [ ] F9.5 首批 100 高频命令（CHECKLEVEL/CHECKITEM/GIVE/TAKE/MAPMOVE…） | tests: script_cmd_batch1_tests | P4-T03
+- [ ] F9.6 命令长尾补齐覆盖率 ≥95%（CI 报告） | tests: xtask_script_coverage_95 | P4-T06
+- [ ] F9.7 定时器与机器人脚本 | tests: script_timer_robot_tests | P4-T03
+- [ ] F9.8 等价脚本集：魔王岭场景 | tests: scripts_mowangling_tests | P4-T05
+- [ ] F9.9 等价脚本集：酒馆场景 | tests: scripts_tavern_tests | P4-T05
+- [ ] F9.10 等价脚本集：个人商店场景 | tests: scripts_personal_shop_tests | P4-T05
+- [ ] F9.11 等价脚本集：英雄服务场景 | tests: scripts_hero_service_tests | P6-T03
+- [ ] F9.12 Rhai 宿主 + API 白名单注入 | tests: script_rhai_host_tests | P4-T07
+- [ ] F9.13 Rhai 资源限额（指令数/内存/超时，死循环被杀） | tests: script_rhai_quota_tests | P4-T07
+- [ ] F9.14 WASM 插件 ABI（openm2-plugin C ABI + WIT） | tests: plugin_abi_tests | P4-T08
+- [ ] F9.15 插件 SDK + 示例插件（等价 API插件 Demo） | tests: plugin_demo_equiv_tests | P4-T08
+- [ ] F9.16 插件事件订阅（登录/升级/击杀/交易） | tests: plugin_event_tests | P4-T08
+- [ ] F9.17 远程脚本服务协议规格 + 实现 | tests: script_remote_protocol_tests | P4-T09
+- [ ] F9.18 系统插件.ini 远程脚本开关接入 | tests: script_remote_switch_tests | P4-T09
+- [ ] F9.19 UI 脚本错误面板 | tests: ui_headless_script_errors | P4-T10
+- [ ] F9.20 脚本生态实机验收（任务/商店/活动） | tests: e2e_p4_script_demo | P4-T11
+
+## F10 登录器生成（MakeGameLogin → openm2-launchgen）
+
+- [ ] F10.1 三步配置向导（服务器/线路/更新参数） | tests: launchgen_wizard_tests | P5-T08
+- [ ] F10.2 Config.txt 生成（格式对齐现有登录器） | tests: launchgen_config_txt_tests | P5-T08
+- [ ] F10.3 Config.ini 生成（RunGatePassword/更新密码字段，不内置出厂值） | tests: launchgen_config_ini_tests | P5-T08
+- [ ] F10.4 列表格式.txt 对齐 | tests: launchgen_list_format_tests | P5-T08
+- [ ] F10.5 NewopUI.Pak(V8M2) 界面配置引用（不捆绑版权素材） | tests: launchgen_ui_ref_tests | P5-T08
+- [ ] F10.6 生成配置被现有 GameLogin.exe 加载（实机） | tests: e2e_launchgen_real_client | P5-T08, P5-T11
+- [ ] F10.7 UI 登录器生成向导页（预览/导出） | tests: ui_headless_launchgen | P5-T09
+
+## F11 微端更新（MirUpdateGate + UpdateServer → openm2-update）
+
+- [ ] F11.1 update-gate :7008 接入 | tests: update_gate_accept_tests | P5-T06
+- [ ] F11.2 update-srv :7009 资源服务 | tests: update_srv_tests | P5-T06
+- [ ] F11.3 线路智能分配（电信/联通/默认） | tests: update_line_assign_tests | P5-T06
+- [ ] F11.4 掉线重分配 | tests: update_reassign_tests | P5-T06
+- [ ] F11.5 缓存/无缓存双模式 | tests: update_cache_mode_tests | P5-T06
+- [ ] F11.6 微端 Config.ini/!serverinfo.txt 导入映射 | tests: tools_import_ini_update_tests | P1-T10, P5-T06
+- [ ] F11.7 客户端实机资源更新成功 | tests: e2e_update_real_client | P5-T06, P5-T11
+- [ ] F11.8 UI 微端管理页（线路/缓存/更新进度） | tests: ui_headless_update_admin | P5-T09
+
+## F12 列表/运维工具（TCP列表服务器 + 各工具 → openm2-listsrv + openm2-tools）
+
+- [ ] F12.1 listsrv :1923 协议兼容 | tests: listsrv_protocol_tests | P5-T07
+- [ ] F12.2 原列表格式.txt 可加载 | tests: listsrv_load_legacy_tests | P5-T07
+- [ ] F12.3 listsrv setup.ini 导入映射 | tests: tools_import_ini_listsrv_tests | P1-T10, P5-T07
+- [ ] F12.4 tools import-ini：Config.ini（三网关 [Switch] 组） | tests: tools_import_ini_gate_tests | P1-T10
+- [ ] F12.5 tools import-ini：Logsrv.ini（40+ 开关） | tests: tools_import_ini_login_tests | P1-T10
+- [ ] F12.6 tools import-ini：!Setup.txt（M2 端口差异自检） | tests: tools_import_ini_m2_tests | P1-T10
+- [ ] F12.7 tools convert-dbc（DBC2000→SQLite：StdItems/StdMonsters/Magic） | tests: tools_convert_dbc_tests | P6-T06
+- [ ] F12.8 tools convert-db（SQLite↔MySQL 互转，校验和一致） | tests: tools_convert_db_checksum | P3-T07
+- [ ] F12.9 tools merge-zone（合区：名字冲突加后缀/行会合并规则可配） | tests: tools_merge_zone_tests | P6-T05
+- [ ] F12.10 tools merge-zone 批量 + 两区合区零丢失演练 | tests: tools_merge_zone_drill_zero_loss | P6-T05
+- [ ] F12.11 tools idx-sort（Idx 排序） | tests: tools_idx_sort_tests | P6-T06
+- [ ] F12.12 tools need-level（NeedLevel 计算） | tests: tools_need_level_tests | P6-T06
+- [ ] F12.13 tools weapon-sound（武器声效） | tests: tools_weapon_sound_tests | P6-T06
+- [ ] F12.14 tools ipdb-upgrade（IP 库升级） | tests: tools_ipdb_upgrade_tests | P6-T06
+- [ ] F12.15 tools wzl-view/convert（净室格式，自产样本往返一致） | tests: tools_wzl_roundtrip_tests | P6-T07
+- [ ] F12.16 tools pak-convert/optimize（净室格式） | tests: tools_pak_roundtrip_tests | P6-T07
+- [ ] F12.17 tools filter-edit（名字/聊天过滤词编辑） | tests: tools_filter_edit_tests | P6-T08
+- [ ] F12.18 tools doctor（端口/配置/数据完整性一键体检） | tests: tools_doctor_tests | P7-T06
+- [ ] F12.19 UI 工具面板（合区/转换/过滤编辑） | tests: ui_headless_tools_panel | P6-T08
+- [ ] F12.20 远程日志查询工具等价能力（经 F8 API） | tests: log_legacy_query_tests | P3-T04
+
+## F13 跨平台游戏客户端（新增，C 轨 → openm2-client）
+
+- [ ] F13.1 Rune 窗口骨架 + 三 OS 构建绿 | tests: client_build_3os_ci | C-T01
+- [ ] F13.2 Open 握手 + 登录（文本级） | tests: client_open_login_tests | C-T01
+- [ ] F13.3 选角/建角界面（文本级） | tests: client_char_select_tests | C-T01
+- [ ] F13.4 headless 登录流程断言进三 OS CI | tests: client_headless_login_ci | C-T02
+- [ ] F13.5 素材策略 ADR + 开源示例素材包 v0（法务审查） | tests: assets_sample_v0_load_tests | C-T03
+- [ ] F13.6 WZL 净室加载器（自产样本往返一致） | tests: assets_wzl_roundtrip_tests | C-T04
+- [ ] F13.7 PAK 净室加载器 + 用户自备包导入 | tests: assets_pak_import_tests | C-T04
+- [ ] F13.8 地图渲染 + AOI 视野 | tests: client_world_render_tests | C-T05
+- [ ] F13.9 角色精灵/行走动画（与 bot 行为一致） | tests: client_sprite_anim_tests | C-T05
+- [ ] F13.10 输入/键位/相机 + 三平台实机冒烟 | tests: client_input_smoke_3os | C-T06
+- [ ] F13.11 示例素材包 v1 可玩验收（C1 DoD） | tests: e2e_client_opensource_play | C-T07
+- [ ] F13.12 战斗/技能特效（与旧客户端 diff 容差内） | tests: client_combat_diff_tests | C-T08
+- [ ] F13.13 物品/装备 UI | tests: client_item_ui_headless | C-T08
+- [ ] F13.14 NPC 对话/商店/任务 UI（等价脚本场景全过） | tests: client_npc_ui_tests | C-T09
+- [ ] F13.15 聊天频道 + 过滤行为一致 | tests: client_chat_tests | C-T10
+- [ ] F13.16 音效（跨平台音频库 ADR，三平台发声） | tests: client_audio_3os_tests | C-T10
+- [ ] F13.17 渲染性能基线（图集/精灵批处理，1080p≥60fps 目标入 ADR）+ D-CLIENT 评估 | tests: client_render_perf_baseline | C-T11
+- [ ] F13.18 行会/交易/摆摊/社交 UI | tests: client_social_ui_tests | C-T12
+- [ ] F13.19 设置/键位/DPI/多分辨率 + F13 清单清零 | tests: client_settings_tests | C-T13
+- [ ] F13.20 三平台 rune bundle 打包 + 实机游玩冒烟 | tests: client_bundle_smoke_3os | C-T14

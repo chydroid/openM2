@@ -1,0 +1,54 @@
+//! xtask：项目自动化任务入口（详细规划 §2.1/§10.1）。
+//! 子命令：features-check（FEATURES 矩阵校验）、portability-check（跨平台纪律扫描）、
+//! record / replay（P0-T05/T07 黄金回放录制与回放）。后续扩展：发布打包（P7-T06）。
+
+mod features;
+mod portability;
+mod recordreplay;
+mod replay;
+
+use std::path::PathBuf;
+use std::process::ExitCode;
+
+fn usage() {
+    eprintln!("用法: cargo run -p xtask -- <子命令>");
+    eprintln!("子命令:");
+    eprintln!("  features-check      校验 FEATURES.md 格式与「已验收必须有测试」规则");
+    eprintln!("  portability-check   扫描 crates/ 与 xtask/ 的跨平台纪律违规（§2.5）");
+    eprintln!(
+        "  record              录制代理抓帧（--listen --target --out --name [--sanitize f=r]）"
+    );
+    eprintln!(
+        "  replay              黄金回放 + 流级 diff（--session --target [--speed] [--quiet-ms]）"
+    );
+}
+
+/// 定位 workspace 根：xtask 的 CARGO_MANIFEST_DIR 的上一级。
+fn workspace_root() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .expect("xtask manifest dir must have a parent")
+        .to_path_buf()
+}
+
+fn main() -> ExitCode {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let root = workspace_root();
+    let result = match args.first().map(String::as_str) {
+        Some("features-check") => features::run(&root.join("FEATURES.md")),
+        Some("portability-check") => portability::run(&root),
+        Some("record") => recordreplay::run_record(&args[1..]),
+        Some("replay") => recordreplay::run_replay(&args[1..]),
+        _ => {
+            usage();
+            return ExitCode::from(2);
+        }
+    };
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("错误: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}

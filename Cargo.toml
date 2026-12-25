@@ -1,0 +1,53 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/proto",
+    "crates/core",
+    "crates/net",
+    "crates/gate",
+    "crates/login",
+    "crates/db",
+    "crates/m2",
+    "crates/script",
+    "crates/log",
+    "crates/center",
+    "crates/update",
+    "crates/launchgen",
+    "crates/listsrv",
+    "crates/tools",
+    "crates/admin-api",
+    "crates/ui",
+    "crates/client",
+    "crates/assets",
+    "crates/platform",
+    "xtask",
+]
+
+[workspace.package]
+version = "0.0.1"
+edition = "2021"
+license = "AGPL-3.0-only"
+repository = "https://github.com/openm2/openm2"
+
+# 统一依赖版本（详细规划 §2.1/§3.3）。骨架阶段各 crate 暂不互引，
+# 依赖方向规划：core <- proto <- net <- {gate,login,db,m2,...} <- admin-api <- ui；
+# script 只依赖 core + ScriptHost trait；client 只依赖 core/proto/assets；assets 被 client/tools 共用。
+[workspace.dependencies]
+openm2-core = { path = "crates/core" }
+openm2-proto = { path = "crates/proto" }
+openm2-net = { path = "crates/net" }
+openm2-script = { path = "crates/script" }
+openm2-assets = { path = "crates/assets" }
+openm2-platform = { path = "crates/platform" }
+openm2-launchgen = { path = "crates/launchgen" }
+openm2-admin-api = { path = "crates/admin-api" }
+# 后续阶段按需启用：tokio / bytes / thiserror / anyhow / tracing / sqlx / encoding_rs / axum / tonic / rhai / wasmtime
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# Gate-0（P0-T03）pin：全 workspace 统一 rev，升级走独立 PR + headless 回归（§2.1/§7.1）。
+# 证据：.sinocode/gate0_report.md、.sinocode/gate0/rune_pin.txt（2026-12-25 ls-remote dev HEAD）。
+rune = { git = "https://github.com/anomalyco/rune", rev = "fe9b5cfd5409a32d66958d3ecad4645197ae2c75" }
+
+[profile.release]
+lto = "thin"
+codegen-units = 1

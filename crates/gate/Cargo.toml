@@ -1,0 +1,11 @@
+[package]
+name = "openm2-gate"
+description = "三合一网关 --mode login|sel|run（F3/F4/F5）"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+# 规划依赖（§3.3）：openm2-core/proto/net。骨架暂不互引。
+
+[[bin]]
+name = "openm2-gate"
+path = "src/main.rs"

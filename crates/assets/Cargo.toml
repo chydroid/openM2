@@ -1,0 +1,11 @@
+[package]
+name = "openm2-assets"
+description = "净室 WZL/PAK 格式解析 + 开源示例素材包（C-T04/P6-T07，client 与 tools 共用）"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+# 规划依赖（§3.3）：openm2-core；被 client 与 tools 共用。骨架暂不互引。
+
+[lib]
+name = "openm2_assets"
+path = "src/lib.rs"
