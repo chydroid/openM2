@@ -5,7 +5,8 @@
 ## 总结论
 
 **Windows-GNU：通过。** hello 示例 GNU 工具链构建成功，headless PNG 渲染 + 元素树导出 + headless 单测全部通过。无 D-UI 阻断。
-**macOS/Linux：本机无法实测，待三 OS CI 冒烟验证**（书面风险评估见 §5，代码与上游 CI 证据显示风险可控）。
+**Linux：通过（2026-12-25 WSL2 Ubuntu 实测，见 §5.1）。** 全 workspace 测试 + headless PNG/元素树 + features/portability-check 全绿；并检出且修复了一个真实跨平台缺陷（xtask mock 分块敏感，commit 2ac4ed0）。
+**macOS：本机无 Mac 硬件，待 GitHub macos-latest CI 冒烟验证**（书面风险评估见 §5，代码与上游 CI 证据显示风险可控）。
 
 ## 1. Pin rev
 
@@ -148,6 +149,18 @@ write_png(&out_path, PW, PH, &px).unwrap(); // crates/rune-host/src/render/offsc
 - **macOS：低风险。** Metal 是一等后端（大量 macOS 专属特性：系统材质、原生菜单、IOSurface），上游 macOS CI 常跑。待验证项：`cargo build -p hello` + `--snap/--tree` 在 macos-latest（arm64）冒烟。
 - **Linux：中低风险。** Wayland 代码量约为 X11 的 2.4 倍（lean 示例 hello-400k 甚至 Wayland-only），X11 相对薄。headless `--snap` **无需显示服务器**（crates/rune/README.md:79）；无 Vulkan 驱动时可见窗口回退 CpuPainter。运行时 `dlopen` libxkbcommon.so.0 / libwayland-client.so.0（无链接期依赖），CI 装 `libxkbcommon0 libwayland-client0`（X11/Xvfb 另加 libxkbcommon-x11-0、mesa-vulkan-drivers）。待验证项：ubuntu-latest 上 headless 冒烟 + 软件 Vulkan（lavapipe）下 GPU 路径。
 - **共性风险：** pre-release、dev 分支演进快（必须 pin）；文本/字体栈自带（embedded-fonts 默认开），三 OS 渲染像素一致性需 PNG 基线 diff 阈值管理；windows-gnu 属上游 CI 盲区，升级 rev 时 OpenM2 CI 是唯一 GNU 回归防线。
+
+## 5.1 Linux 实测（2026-12-25，WSL2 Ubuntu，rustc 1.100.1）
+
+复刻 ci.yml Linux 步骤（脚本 `.sinocode/wsl_linux_smoke.sh`，独立 `CARGO_TARGET_DIR` 避免与 Windows 构建互斥）：
+
+- `cargo fmt --all -- --check`：通过。
+- `cargo test --workspace`：全绿（含 xtask 21、ui status_panel 5、proto 7 等）。
+- headless 冒烟：`openm2-status-panel --snap/--tree` 两场景 PNG（36,156 / 37,461 字节）+ 元素树 JSON（17,385 字节，service-list/dot-db/refresh 断言全过）。WSL 无 GPU 直通，走 CpuPainter 软渲染回退——恰好验证了无 Vulkan 驱动路径。
+- `features-check` / `portability-check`：OK，0 违规。
+- 终态输出 `LINUX_SMOKE_ALL_GREEN`（日志 `.sinocode/background/bg-48.log`）。
+
+**检出并修复的跨平台缺陷**：`replay::tests::record_then_replay_self_consistent_diff_zero` 在 Linux 上失败（expected 37 / actual 34，首差 @22）。根因：测试 mock server 按收到的 TCP chunk 回包（每 chunk 加 3 字节头），而回放 speed=100 时两帧几乎同时发出，Linux 内核合并为一次 read → 少一个头；Windows 时序恰好分开才碰巧通过。这违背「字节流级 diff，分块边界不稳定」的设计决策——是测试 mock 缺陷而非产品缺陷。修复：mock 改为每连接只发一次 3 字节头、其余逐字节回显（commit 2ac4ed0），Windows/Linux 双侧复证全绿。
 
 ## 6. 产物清单
 
