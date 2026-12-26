@@ -6,6 +6,11 @@ edition.workspace = true
 license.workspace = true
 # 规划依赖（§3.3）：openm2-core；被 client 与 tools 共用。骨架暂不互引。
 
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+
 [lib]
 name = "openm2_assets"
 path = "src/lib.rs"

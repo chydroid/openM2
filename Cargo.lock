@@ -1103,6 +1103,11 @@ dependencies = [
 [[package]]
 name = "openm2-assets"
 version = "0.0.1"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror",
+]
 
 [[package]]
 name = "openm2-bot"
