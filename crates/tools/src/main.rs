@@ -7,8 +7,8 @@
 //! 合区交换格式见 docs/protocol/merge-zone.md（account|/char|/guild| 行文本）。
 
 use openm2_tools::{
-    add_need_level, batch_merge, dbc_to_sql, idx_sort, import_bytes, parse_dbc, GuildPolicy,
-    IniKind, ZoneData,
+    add_need_level, batch_merge, dbc_to_sql, idx_sort, import_bytes, parse_dbc, parse_pak_txt,
+    to_png, GuildPolicy, IniKind, Wzl, ZoneData,
 };
 
 fn main() {
@@ -17,6 +17,9 @@ fn main() {
         Some("import-ini") => import_ini_main(&args),
         Some("merge-zone") => merge_zone_main(&args),
         Some("convert-dbc") => convert_dbc_main(&args),
+        Some("wzl-info") => wzl_info_main(&args),
+        Some("wzl-export") => wzl_export_main(&args),
+        Some("pak-list") => pak_list_main(&args),
         _ => {
             eprintln!(
                 "usage: openm2-tools import-ini --kind gate|login|db <input.ini> [-o out.toml]\n\
@@ -141,6 +144,91 @@ fn convert_dbc_main(args: &[String]) {
         }
         None => print!("{sql}"),
     }
+}
+
+fn read_wzl(path: &str) -> Wzl {
+    let bytes = std::fs::read(path).unwrap_or_else(|e| {
+        eprintln!("read {path} failed: {e}");
+        std::process::exit(1);
+    });
+    Wzl::from_bytes(&bytes).unwrap_or_else(|e| {
+        eprintln!("parse {path} failed: {e} (openwzl format only; encrypted legacy containers unsupported)");
+        std::process::exit(1);
+    })
+}
+
+fn wzl_info_main(args: &[String]) {
+    // openm2-tools wzl-info <file.openwzl>
+    let Some(input) = args.get(2) else {
+        eprintln!("usage: openm2-tools wzl-info <file>");
+        std::process::exit(2);
+    };
+    let w = read_wzl(input);
+    println!("title: {}", w.title);
+    println!("images: {}", w.images.len());
+    for (i, img) in w.images.iter().enumerate() {
+        println!("[{i}] {}x{} offset=({},{})", img.w, img.h, img.px, img.py);
+    }
+}
+
+fn wzl_export_main(args: &[String]) {
+    // openm2-tools wzl-export <file> <idx> -o out.png
+    let mut output: Option<String> = None;
+    let mut pos: Vec<&String> = Vec::new();
+    let mut i = 2;
+    while i < args.len() {
+        if args[i] == "-o" {
+            i += 1;
+            output = args.get(i).cloned();
+        } else {
+            pos.push(&args[i]);
+        }
+        i += 1;
+    }
+    let (Some(input), Some(idx_s), Some(output)) = (pos.first(), pos.get(1), output) else {
+        eprintln!("usage: openm2-tools wzl-export <file> <idx> -o out.png");
+        std::process::exit(2);
+    };
+    let idx: usize = idx_s.parse().unwrap_or_else(|_| {
+        eprintln!("invalid index: {idx_s}");
+        std::process::exit(2);
+    });
+    let w = read_wzl(input);
+    let Some(img) = w.images.get(idx) else {
+        eprintln!("index {idx} out of range (0..{})", w.images.len());
+        std::process::exit(1);
+    };
+    let png = to_png(img).unwrap_or_else(|e| {
+        eprintln!("encode failed: {e}");
+        std::process::exit(1);
+    });
+    if let Err(e) = std::fs::write(&output, &png) {
+        eprintln!("write {output} failed: {e}");
+        std::process::exit(1);
+    }
+    println!(
+        "exported [{idx}] {}x{} -> {output} ({} bytes)",
+        img.w,
+        img.h,
+        png.len()
+    );
+}
+
+fn pak_list_main(args: &[String]) {
+    // openm2-tools pak-list <pak.txt>
+    let Some(input) = args.get(2) else {
+        eprintln!("usage: openm2-tools pak-list <pak.txt>");
+        std::process::exit(2);
+    };
+    let text = std::fs::read_to_string(input).unwrap_or_else(|e| {
+        eprintln!("read {input} failed: {e}");
+        std::process::exit(1);
+    });
+    let entries = parse_pak_txt(&text);
+    for e in &entries {
+        println!("{}", e.display());
+    }
+    eprintln!("{} entries (passwords masked)", entries.len());
 }
 
 fn read_zone(path: &str) -> ZoneData {
