@@ -193,8 +193,15 @@ impl ResourceSrv {
 
     /// 路径校验：仅 Normal 组件（拒绝 `..`/绝对路径/盘符）。
     fn resolve(&self, rel: &str) -> Result<PathBuf, UpdateError> {
+        let bytes = rel.as_bytes();
+        let drive_prefix = bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':';
         let p = Path::new(rel);
-        if rel.is_empty() || p.components().any(|c| !matches!(c, Component::Normal(_))) {
+        if rel.is_empty()
+            || drive_prefix
+            || rel.contains('\\')
+            || rel.split('/').any(|seg| seg == "..")
+            || p.components().any(|c| !matches!(c, Component::Normal(_)))
+        {
             return Err(UpdateError::BadPath(rel.into()));
         }
         Ok(self.root.join(p))

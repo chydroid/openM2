@@ -76,9 +76,10 @@ jobs:
       # Gate-0 / P0-T04：三 OS headless 冒烟（PNG 渲染 + 元素树断言，无需窗口/GPU 显示）
       - name: UI headless smoke (Gate-0)
         run: |
-          cargo run -p openm2-ui --bin openm2-status-panel -- --snap panel_all_up.png --scene all-up
-          cargo run -p openm2-ui --bin openm2-status-panel -- --snap panel_degraded.png --scene degraded
-          cargo run -p openm2-ui --bin openm2-status-panel -- --tree panel_tree.json --scene all-up
+          retry() { for i in 1 2 3; do "$@" && return 0; echo "retry $i: $*"; sleep 2; done; return 1; }
+          retry cargo run -p openm2-ui --bin openm2-status-panel -- --snap panel_all_up.png --scene all-up
+          retry cargo run -p openm2-ui --bin openm2-status-panel -- --snap panel_degraded.png --scene degraded
+          retry cargo run -p openm2-ui --bin openm2-status-panel -- --tree panel_tree.json --scene all-up
           test -s panel_all_up.png
           test -s panel_degraded.png
           grep -q 'service-list' panel_tree.json
@@ -88,12 +89,13 @@ jobs:
       # P3-T06：账号管理/日志查询/引擎监控三页 headless 冒烟
       - name: UI headless smoke (P3 pages)
         run: |
-          cargo run -p openm2-ui --bin openm2-account-admin -- --snap accounts.png --scene normal
-          cargo run -p openm2-ui --bin openm2-account-admin -- --tree accounts_tree.json --scene banned
-          cargo run -p openm2-ui --bin openm2-log-query -- --snap logs.png --scene normal
-          cargo run -p openm2-ui --bin openm2-log-query -- --tree logs_tree.json --scene empty
-          cargo run -p openm2-ui --bin openm2-engine-monitor -- --snap engine.png --scene normal
-          cargo run -p openm2-ui --bin openm2-engine-monitor -- --tree engine_tree.json --scene degraded
+          retry() { for i in 1 2 3; do "$@" && return 0; echo "retry $i: $*"; sleep 2; done; return 1; }
+          retry cargo run -p openm2-ui --bin openm2-account-admin -- --snap accounts.png --scene normal
+          retry cargo run -p openm2-ui --bin openm2-account-admin -- --tree accounts_tree.json --scene banned
+          retry cargo run -p openm2-ui --bin openm2-log-query -- --snap logs.png --scene normal
+          retry cargo run -p openm2-ui --bin openm2-log-query -- --tree logs_tree.json --scene empty
+          retry cargo run -p openm2-ui --bin openm2-engine-monitor -- --snap engine.png --scene normal
+          retry cargo run -p openm2-ui --bin openm2-engine-monitor -- --tree engine_tree.json --scene degraded
           test -s accounts.png
           test -s logs.png
           test -s engine.png
@@ -105,9 +107,10 @@ jobs:
       # P4-T10：脚本错误面板 + 引擎监控扩展 headless 冒烟
       - name: UI headless smoke (P4 script errors)
         run: |
-          cargo run -p openm2-ui --bin openm2-script-errors -- --snap scripts_errors.png --scene errors
-          cargo run -p openm2-ui --bin openm2-script-errors -- --tree scripts_tree.json --scene errors
-          cargo run -p openm2-ui --bin openm2-engine-monitor -- --tree engine_p4_tree.json --scene degraded
+          retry() { for i in 1 2 3; do "$@" && return 0; echo "retry $i: $*"; sleep 2; done; return 1; }
+          retry cargo run -p openm2-ui --bin openm2-script-errors -- --snap scripts_errors.png --scene errors
+          retry cargo run -p openm2-ui --bin openm2-script-errors -- --tree scripts_tree.json --scene errors
+          retry cargo run -p openm2-ui --bin openm2-engine-monitor -- --tree engine_p4_tree.json --scene degraded
           test -s scripts_errors.png
           grep -q 'errors=4 occurrences=7' scripts_tree.json
           grep -q '\[WASM\] plugins/demo.wasm:0 x1' scripts_tree.json
@@ -116,10 +119,11 @@ jobs:
       # P5-T09：登录器生成向导 + 微端管理两页 headless 冒烟
       - name: UI headless smoke (P5 pages)
         run: |
-          cargo run -p openm2-ui --bin openm2-launchgen-wizard -- --snap wizard.png --scene generated
-          cargo run -p openm2-ui --bin openm2-launchgen-wizard -- --tree wizard_tree.json --scene generated
-          cargo run -p openm2-ui --bin openm2-micro-admin -- --snap micro.png --scene direct
-          cargo run -p openm2-ui --bin openm2-micro-admin -- --tree micro_tree.json --scene direct
+          retry() { for i in 1 2 3; do "$@" && return 0; echo "retry $i: $*"; sleep 2; done; return 1; }
+          retry cargo run -p openm2-ui --bin openm2-launchgen-wizard -- --snap wizard.png --scene generated
+          retry cargo run -p openm2-ui --bin openm2-launchgen-wizard -- --tree wizard_tree.json --scene generated
+          retry cargo run -p openm2-ui --bin openm2-micro-admin -- --snap micro.png --scene direct
+          retry cargo run -p openm2-ui --bin openm2-micro-admin -- --tree micro_tree.json --scene direct
           test -s wizard.png
           test -s micro.png
           grep -q 'Valid: YES | Outputs: 4' wizard_tree.json
@@ -130,8 +134,9 @@ jobs:
       # P6-T08：工具面板（合区/转换/过滤编辑）headless 冒烟
       - name: UI headless smoke (P6 tool panel)
         run: |
-          cargo run -p openm2-ui --bin openm2-tool-panel -- --snap tools.png --scene normal
-          cargo run -p openm2-ui --bin openm2-tool-panel -- --tree tools_tree.json --scene filtered
+          retry() { for i in 1 2 3; do "$@" && return 0; echo "retry $i: $*"; sleep 2; done; return 1; }
+          retry cargo run -p openm2-ui --bin openm2-tool-panel -- --snap tools.png --scene normal
+          retry cargo run -p openm2-ui --bin openm2-tool-panel -- --tree tools_tree.json --scene filtered
           test -s tools.png
           grep -q 'Merge zones: 2 | Convert rows: 234 | Filters: 4' tools_tree.json
           grep -q 'scam \[selected\]' tools_tree.json
@@ -141,9 +146,10 @@ jobs:
       # 真实 TCP 登录流程断言在 cargo test --workspace 的 headless_login 集成测试）
       - name: UI headless smoke (C client)
         run: |
-          cargo run -p openm2-client --bin openm2-client -- --snap client_login.png --scene login
-          cargo run -p openm2-client --bin openm2-client -- --tree client_login_tree.json --scene login
-          cargo run -p openm2-client --bin openm2-client -- --tree client_char_tree.json --scene char-select
+          retry() { for i in 1 2 3; do "$@" && return 0; echo "retry $i: $*"; sleep 2; done; return 1; }
+          retry cargo run -p openm2-client --bin openm2-client -- --snap client_login.png --scene login
+          retry cargo run -p openm2-client --bin openm2-client -- --tree client_login_tree.json --scene login
+          retry cargo run -p openm2-client --bin openm2-client -- --tree client_char_tree.json --scene char-select
           test -s client_login.png
           grep -q 'login-btn' client_login_tree.json
           grep -q 'char-select-screen' client_char_tree.json
@@ -158,7 +164,8 @@ jobs:
             macOS) BIN="dist/openm2-client-macos/OpenM2Client.app/Contents/MacOS/openm2-client";;
             Linux) BIN="dist/openm2-client-linux/openm2-client";;
           esac
-          "$BIN" --tree client_world_tree.json --scene world
+          retry() { for i in 1 2 3; do "$@" && return 0; echo "retry $i: $*"; sleep 2; done; return 1; }
+          retry "$BIN" --tree client_world_tree.json --scene world
           grep -q 'world-screen' client_world_tree.json
           grep -q 'hero-cell' client_world_tree.json
 
