@@ -8,6 +8,7 @@ pub mod character;
 pub mod convert;
 pub mod error;
 pub mod import_accounts;
+pub mod item_instance;
 pub mod moderation;
 pub mod password;
 pub mod std_tables;
@@ -17,5 +18,6 @@ pub use character::{
     Character, CharacterStore, NewCharacter, Progress, RankKind, MAX_CHARS_PER_ACCOUNT,
 };
 pub use error::DbError;
+pub use item_instance::{ItemRow, ItemStore, NewItem};
 pub use moderation::{DenyLists, Moderation, ModerationSwitches, NameFilter};
 pub use std_tables::{StdMagic, StdMap, StdMonster, StdTables};
