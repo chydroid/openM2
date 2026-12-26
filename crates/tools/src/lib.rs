@@ -2,6 +2,7 @@
 
 pub mod asset_tools;
 pub mod convert_dbc;
+pub mod doctor;
 pub mod filter_edit;
 pub mod import_ini;
 pub mod ipdb;

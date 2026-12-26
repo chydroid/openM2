@@ -199,7 +199,7 @@
 - [x] F12.15 tools wzl-view/convert（净室格式，自产样本往返一致） | tests: tools::asset_tools::tests::roundtrip_multi_image, tools::asset_tools::tests::roundtrip_large_image_multi_deflate_blocks, tools::asset_tools::tests::png_structure_and_checksums, tools::asset_tools::tests::validation_errors_explicit | P6-T07
 - [ ] F12.16 tools pak-convert/optimize（净室格式） | tests: tools_pak_roundtrip_tests | P6-T07
 - [x] F12.17 tools filter-edit（名字/聊天过滤词编辑） | tests: tools::filter_edit::tests::list_dedup_and_comments_ignored, tools::filter_edit::tests::add_idempotent_and_appends, tools::filter_edit::tests::remove_case_insensitive_keeps_comments, tools::filter_edit::tests::add_remove_roundtrip + CLI 冒烟 | P6-T08
-- [ ] F12.18 tools doctor（端口/配置/数据完整性一键体检） | tests: tools_doctor_tests | P7-T06
+- [x] F12.18 tools doctor（端口/配置/数据完整性一键体检） | tests: tools::doctor::tests::port_conflicts_and_zero, tools::doctor::tests::config_parse_and_required_keys, tools::doctor::tests::wordlist_duplicates_detected, tools::doctor::tests::all_green_summary + CLI 双场景冒烟（健康 exit 0/冲突 exit 1） | P7-T06
 - [x] F12.19 UI 工具面板（合区/转换/过滤编辑） | tests: ui::tool_panel::tests::sections_and_actions_exist, ui::tool_panel::tests::merged_scene_updates_audit, ui::tool_panel::tests::filtered_scene_adds_word | P6-T08
 - [x] F12.20 远程日志查询工具等价能力（经 F8 API） | tests: admin-api::lib::tests::logs_query_contract, ui::log_query::tests::query_form_and_results_rendered | P3-T04
 

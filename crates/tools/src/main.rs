@@ -26,6 +26,7 @@ fn main() {
         Some("sound-split") => sound_split_main(&args),
         Some("sound-merge") => sound_merge_main(&args),
         Some("filter-edit") => filter_edit_main(&args),
+        Some("doctor") => doctor_main(&args),
         _ => {
             eprintln!(
                 "usage: openm2-tools import-ini --kind gate|login|db <input.ini> [-o out.toml]\n\
@@ -33,6 +34,69 @@ fn main() {
             );
             std::process::exit(2);
         }
+    }
+}
+
+fn doctor_main(args: &[String]) {
+    // openm2-tools doctor [--port name=port ...] [--config file.toml ...] [--words file.txt ...]
+    use openm2_tools::doctor::{check_config, check_ports, check_wordlist, summarize, Check};
+    let mut ports: Vec<(String, u16)> = Vec::new();
+    let mut checks: Vec<Check> = Vec::new();
+    let mut i = 2;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--port" => {
+                i += 1;
+                let Some(spec) = args.get(i) else {
+                    eprintln!("--port needs name=port");
+                    std::process::exit(2);
+                };
+                let Some((name, port_s)) = spec.split_once('=') else {
+                    eprintln!("--port expects name=port, got '{spec}'");
+                    std::process::exit(2);
+                };
+                match port_s.parse::<u16>() {
+                    Ok(p) => ports.push((name.to_string(), p)),
+                    Err(_) => {
+                        eprintln!("invalid port '{port_s}'");
+                        std::process::exit(2);
+                    }
+                }
+            }
+            "--config" | "--words" => {
+                let is_config = args[i] == "--config";
+                i += 1;
+                let Some(path) = args.get(i) else {
+                    eprintln!("--config/--words needs a file path");
+                    std::process::exit(2);
+                };
+                let text = std::fs::read_to_string(path).unwrap_or_else(|e| {
+                    eprintln!("read {path} failed: {e}");
+                    std::process::exit(1);
+                });
+                checks.push(if is_config {
+                    check_config(path, &text, &[])
+                } else {
+                    check_wordlist(path, &text)
+                });
+            }
+            other => {
+                eprintln!("unknown doctor arg '{other}'");
+                std::process::exit(2);
+            }
+        }
+        i += 1;
+    }
+    if ports.is_empty() && checks.is_empty() {
+        eprintln!("usage: openm2-tools doctor [--port name=port ...] [--config f.toml ...] [--words f.txt ...]");
+        std::process::exit(2);
+    }
+    let mut all = check_ports(&ports);
+    all.extend(checks);
+    let (healthy, report) = summarize(&all);
+    print!("{report}");
+    if !healthy {
+        std::process::exit(1);
     }
 }
 
