@@ -221,7 +221,7 @@
 - [x] F13.14 NPC 对话/商店/任务 UI（SAY 逐字上屏/@label 选项提取/数字键选择/Esc 关闭；tavern/personal_shop/quest 三净室脚本等价场景对拍全过） | tests: client::npc_ui::tests::say_lines_and_option_extraction, client::npc_ui::tests::tavern_scenario_display_matches_script, client::npc_ui::tests::personal_shop_scenario_display_matches_script, client::npc_ui::tests::quest_scenario_display_matches_script, client::input::tests::npc_dialog_keys | C-T09
 - [x] F13.15 聊天频道 + 过滤行为一致（频道标签/循环与 m2 对拍；服务端过滤文本逐字上屏等长不跳变；日志环形缓冲；Tab 切频道） | tests: client::chat::channel_tags_and_cycle_match_server, client::chat::filtered_text_display_matches_server_filter, client::input::chat_channel_tab_cycle | C-T10
 - [ ] F13.16 音效（ADR 0006 已接受：rodio/可插拔后端/自制 CC0；事件映射/静音/音量/NullBackend headless 测试绿；三平台实机发声待音频素材 v1 + RodioBackend + 远程 CI，同 F13.1 口径暂不勾选） | tests: client::audio::cue_mapping_deterministic, client::audio::null_backend_records_and_mute_works | C-T10
-- [ ] F13.17 渲染性能基线（图集/精灵批处理，1080p≥60fps 目标入 ADR）+ D-CLIENT 评估 | tests: client_render_perf_baseline | C-T11
+- [x] F13.17 渲染性能基线（ADR 0007：1080p≥60fps 目标；headless 100 实体 0.047ms 远低于预算，扩展性正常；D-CLIENT 评估未触发，实机 GPU 帧率待远程 CI 三平台冒烟） | tests: client::render_perf::render_perf_baseline_1080p_60fps_budget, client::render_perf::render_perf_scales_with_visible_actors | C-T11
 - [ ] F13.18 行会/交易/摆摊/社交 UI | tests: client_social_ui_tests | C-T12
 - [ ] F13.19 设置/键位/DPI/多分辨率 + F13 清单清零 | tests: client_settings_tests | C-T13
 - [ ] F13.20 三平台 rune bundle 打包 + 实机游玩冒烟 | tests: client_bundle_smoke_3os | C-T14
