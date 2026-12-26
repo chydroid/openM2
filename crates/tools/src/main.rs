@@ -1,18 +1,29 @@
 //! openm2-tools 入口：运维工具 CLI（F12）。
 //!
-//! 用法：openm2-tools import-ini --kind gate|login|db <input.ini> [-o output.toml]
-//! GBK INI → UTF-8 TOML；敏感键（ControlPassword 等）剔除并打印审计清单。
+//! 用法：
+//!   openm2-tools import-ini --kind gate|login|db <input.ini> [-o output.toml]
+//!   openm2-tools merge-zone --base <base.txt> --zone <id>=<file> [--zone ...]
+//!        [--policy rename|merge|reject] [-o output.txt]
+//! 合区交换格式见 docs/protocol/merge-zone.md（account|/char|/guild| 行文本）。
 
-use openm2_tools::{import_bytes, IniKind};
+use openm2_tools::{batch_merge, import_bytes, GuildPolicy, IniKind, ZoneData};
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
-    if args.len() < 2 || args[1] != "import-ini" {
-        eprintln!(
-            "usage: openm2-tools import-ini --kind gate|login|db <input.ini> [-o output.toml]"
-        );
-        std::process::exit(2);
+    match args.get(1).map(String::as_str) {
+        Some("import-ini") => import_ini_main(&args),
+        Some("merge-zone") => merge_zone_main(&args),
+        _ => {
+            eprintln!(
+                "usage: openm2-tools import-ini --kind gate|login|db <input.ini> [-o out.toml]\n\
+                 usage: openm2-tools merge-zone --base <base.txt> --zone <id>=<file> [--policy rename|merge|reject] [-o out.txt]"
+            );
+            std::process::exit(2);
+        }
     }
+}
+
+fn import_ini_main(args: &[String]) {
     let mut kind: Option<IniKind> = None;
     let mut input: Option<String> = None;
     let mut output: Option<String> = None;
@@ -61,5 +72,103 @@ fn main() {
             println!("imported {input} -> {path}");
         }
         None => print!("{}", report.toml_text),
+    }
+}
+
+fn read_zone(path: &str) -> ZoneData {
+    let text = std::fs::read_to_string(path).unwrap_or_else(|e| {
+        eprintln!("read {path} failed: {e}");
+        std::process::exit(1);
+    });
+    ZoneData::parse(&text).unwrap_or_else(|e| {
+        eprintln!("parse {path} failed: {e}");
+        std::process::exit(1);
+    })
+}
+
+fn merge_zone_main(args: &[String]) {
+    let mut base: Option<String> = None;
+    let mut zones: Vec<(String, String)> = Vec::new();
+    let mut policy = GuildPolicy::Rename;
+    let mut output: Option<String> = None;
+    let mut i = 2;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--base" => {
+                i += 1;
+                base = args.get(i).cloned();
+            }
+            "--zone" => {
+                i += 1;
+                let Some(spec) = args.get(i) else {
+                    eprintln!("--zone needs <id>=<file>");
+                    std::process::exit(2);
+                };
+                let Some((id, file)) = spec.split_once('=') else {
+                    eprintln!("--zone expects <id>=<file>, got {spec}");
+                    std::process::exit(2);
+                };
+                zones.push((id.to_string(), file.to_string()));
+            }
+            "--policy" => {
+                i += 1;
+                policy = match args.get(i).map(String::as_str) {
+                    Some("rename") => GuildPolicy::Rename,
+                    Some("merge") => GuildPolicy::Merge,
+                    Some("reject") => GuildPolicy::Reject,
+                    _ => {
+                        eprintln!("invalid --policy (rename|merge|reject)");
+                        std::process::exit(2);
+                    }
+                };
+            }
+            "-o" => {
+                i += 1;
+                output = args.get(i).cloned();
+            }
+            other => {
+                eprintln!("unknown arg: {other}");
+                std::process::exit(2);
+            }
+        }
+        i += 1;
+    }
+    let (Some(base), false) = (base, zones.is_empty()) else {
+        eprintln!("merge-zone needs --base and at least one --zone <id>=<file>");
+        std::process::exit(2);
+    };
+    let mut all = vec![read_zone(&base)];
+    let mut ids: Vec<String> = vec!["base".to_string()];
+    for (id, file) in &zones {
+        all.push(read_zone(file));
+        ids.push(id.clone());
+    }
+    let id_refs: Vec<&str> = ids.iter().map(String::as_str).collect();
+    let (merged, audits) = batch_merge(&all, &id_refs, policy).unwrap_or_else(|e| {
+        eprintln!("merge failed: {e}");
+        std::process::exit(1);
+    });
+    for (n, a) in audits.iter().enumerate() {
+        eprintln!(
+            "step {}: renames acc={} char={} guild={}, guilds merged={}",
+            n + 1,
+            a.account_renames.len(),
+            a.char_renames.len(),
+            a.guild_renames.len(),
+            a.guilds_merged.len()
+        );
+    }
+    let (na, nc, nm, gold) = merged.totals();
+    eprintln!("totals: accounts={na} chars={nc} guild-members={nm} gold={gold}");
+    let text = merged.export();
+    match output {
+        Some(path) => {
+            if let Err(e) = std::fs::write(&path, &text) {
+                eprintln!("write {path} failed: {e}");
+                std::process::exit(1);
+            }
+            println!("merged {} zones -> {path}", all.len());
+        }
+        None => print!("{text}"),
     }
 }
