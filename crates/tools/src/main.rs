@@ -6,13 +6,17 @@
 //!        [--policy rename|merge|reject] [-o output.txt]
 //! 合区交换格式见 docs/protocol/merge-zone.md（account|/char|/guild| 行文本）。
 
-use openm2_tools::{batch_merge, import_bytes, GuildPolicy, IniKind, ZoneData};
+use openm2_tools::{
+    add_need_level, batch_merge, dbc_to_sql, idx_sort, import_bytes, parse_dbc, GuildPolicy,
+    IniKind, ZoneData,
+};
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     match args.get(1).map(String::as_str) {
         Some("import-ini") => import_ini_main(&args),
         Some("merge-zone") => merge_zone_main(&args),
+        Some("convert-dbc") => convert_dbc_main(&args),
         _ => {
             eprintln!(
                 "usage: openm2-tools import-ini --kind gate|login|db <input.ini> [-o out.toml]\n\
@@ -72,6 +76,70 @@ fn import_ini_main(args: &[String]) {
             println!("imported {input} -> {path}");
         }
         None => print!("{}", report.toml_text),
+    }
+}
+
+fn convert_dbc_main(args: &[String]) {
+    // openm2-tools convert-dbc <input.DB> [--table name] [--no-sort] [-o out.sql]
+    let mut input: Option<String> = None;
+    let mut table: Option<String> = None;
+    let mut output: Option<String> = None;
+    let mut sort = true;
+    let mut i = 2;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--table" => {
+                i += 1;
+                table = args.get(i).cloned();
+            }
+            "--no-sort" => sort = false,
+            "-o" => {
+                i += 1;
+                output = args.get(i).cloned();
+            }
+            other => input = Some(other.to_string()),
+        }
+        i += 1;
+    }
+    let Some(input) = input else {
+        eprintln!(
+            "usage: openm2-tools convert-dbc <input.DB> [--table name] [--no-sort] [-o out.sql]"
+        );
+        std::process::exit(2);
+    };
+    let bytes = std::fs::read(&input).unwrap_or_else(|e| {
+        eprintln!("read {input} failed: {e}");
+        std::process::exit(1);
+    });
+    let mut t = parse_dbc(&bytes).unwrap_or_else(|e| {
+        eprintln!("parse {input} failed: {e}");
+        std::process::exit(1);
+    });
+    if sort {
+        idx_sort(&mut t);
+    }
+    add_need_level(&mut t);
+    let name = table.unwrap_or_else(|| {
+        std::path::Path::new(&input)
+            .file_stem()
+            .map(|s| s.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "data".to_string())
+    });
+    let sql = dbc_to_sql(&t, &name);
+    eprintln!(
+        "converted {} rows, {} fields -> table {name}",
+        t.rows.len(),
+        t.fields.len()
+    );
+    match output {
+        Some(path) => {
+            if let Err(e) = std::fs::write(&path, &sql) {
+                eprintln!("write {path} failed: {e}");
+                std::process::exit(1);
+            }
+            println!("converted {input} -> {path}");
+        }
+        None => print!("{sql}"),
     }
 }
 
