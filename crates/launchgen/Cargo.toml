@@ -4,7 +4,14 @@ description = "登录器配置生成（F10，lib + CLI，P5-T08）"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-# 规划依赖（§3.3）：openm2-core；被 tools/ui 调用。骨架暂不互引。
+
+[dependencies]
+thiserror.workspace = true
+encoding_rs.workspace = true
+
+[dev-dependencies]
+openm2-listsrv = { path = "../listsrv" }
+openm2-update = { path = "../update" }
 
 [lib]
 name = "openm2_launchgen"
