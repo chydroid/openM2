@@ -9,6 +9,8 @@ license.workspace = true
 [dependencies]
 openm2-core.workspace = true
 openm2-db.workspace = true
+openm2-center.workspace = true
+openm2-log.workspace = true
 axum.workspace = true
 tokio.workspace = true
 serde.workspace = true

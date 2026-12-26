@@ -1,11 +1,12 @@
 //! openm2-admin-api：管理 HTTP API（P1-T11，F12；供 UI 与远程工具）。
 //!
-//! 端点：GET /healthz、GET /api/accounts/{name}（脱敏视图）、GET /openapi.json。
+//! 端点：GET /healthz、GET /api/accounts/{name}（脱敏视图）、GET /openapi.json、
+//! GET /metrics（Prometheus 文本，P3-T06）、GET /api/logs（多条件查询，P3-T06）。
 //! 鉴权：可选 Bearer token（--token）；未配置则仅限本机使用（main 默认 bind 127.0.0.1）。
 //! 脱敏：不暴露 pass_hash/l2_password/密保答案（净室与安全基线）。
 //! WebSocket 推送 P2 再加（依赖方向 §3.3：db <- admin-api <- ui）。
 
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
@@ -20,6 +21,10 @@ pub struct ApiState {
     pub store: AccountStore,
     /// Some(token) 时要求 Authorization: Bearer <token>。
     pub token: Option<String>,
+    /// 日志库（P3-T06；None 时 /api/logs 返 503）。
+    pub logs: Option<openm2_log::LogStore>,
+    /// 服务状态快照（P3-T06；/metrics 数据源，center 巡检刷新）。
+    pub services: Vec<openm2_center::ServiceStatus>,
 }
 
 /// 账号脱敏视图（契约 schema：AccountView；键集由契约测试锁定）。
@@ -75,7 +80,60 @@ pub fn router(state: ApiState) -> Router {
         .route("/healthz", get(healthz))
         .route("/openapi.json", get(openapi))
         .route("/api/accounts/{name}", get(get_account))
+        .route("/metrics", get(metrics))
+        .route("/api/logs", get(get_logs))
         .with_state(shared)
+}
+
+/// Prometheus 文本指标（F1.9；center::metrics exposition）。
+async fn metrics(State(state): State<Arc<ApiState>>) -> Response {
+    (
+        [(
+            axum::http::header::CONTENT_TYPE,
+            "text/plain; version=0.0.4",
+        )],
+        openm2_center::prometheus_exposition(&state.services),
+    )
+        .into_response()
+}
+
+/// /api/logs 查询参数（键名对齐 LogQuery；缺省=不限）。
+#[derive(Debug, serde::Deserialize)]
+pub struct LogsParams {
+    pub category: Option<String>,
+    pub account: Option<String>,
+    pub char: Option<String>,
+    pub map: Option<String>,
+    pub from: Option<i64>,
+    pub to: Option<i64>,
+    pub limit: Option<u32>,
+}
+
+/// 日志多条件查询（F8.3 经 HTTP；契约同 LogStore::query）。
+async fn get_logs(
+    State(state): State<Arc<ApiState>>,
+    headers: HeaderMap,
+    Query(p): Query<LogsParams>,
+) -> Response {
+    if !authorized(&state, &headers) {
+        return err(StatusCode::UNAUTHORIZED, "invalid bearer token");
+    }
+    let Some(logs) = &state.logs else {
+        return err(StatusCode::SERVICE_UNAVAILABLE, "log store not configured");
+    };
+    let q = openm2_log::LogQuery {
+        category: p.category,
+        account: p.account,
+        char: p.char,
+        map: p.map,
+        from_ts: p.from,
+        to_ts: p.to,
+        limit: p.limit,
+    };
+    match logs.query(&q).await {
+        Ok(recs) => Json(recs).into_response(),
+        Err(e) => err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+    }
 }
 
 async fn healthz() -> impl IntoResponse {
@@ -95,6 +153,24 @@ pub fn openapi_doc() -> serde_json::Value {
         "paths": {
             "/healthz": {"get": {"operationId": "healthz", "responses": {"200": {"description": "liveness"}}}},
             "/openapi.json": {"get": {"operationId": "openapi", "responses": {"200": {"description": "this document"}}}},
+            "/metrics": {"get": {"operationId": "metrics", "responses": {"200": {"description": "Prometheus text exposition (0.0.4)"}}}},
+            "/api/logs": {"get": {
+                "operationId": "queryLogs",
+                "parameters": [
+                    {"name": "category", "in": "query", "required": false, "schema": {"type": "string"}},
+                    {"name": "account", "in": "query", "required": false, "schema": {"type": "string"}},
+                    {"name": "char", "in": "query", "required": false, "schema": {"type": "string"}},
+                    {"name": "map", "in": "query", "required": false, "schema": {"type": "string"}},
+                    {"name": "from", "in": "query", "required": false, "schema": {"type": "integer"}},
+                    {"name": "to", "in": "query", "required": false, "schema": {"type": "integer"}},
+                    {"name": "limit", "in": "query", "required": false, "schema": {"type": "integer"}}
+                ],
+                "responses": {
+                    "200": {"description": "log records (LogRecord schema, ts asc)"},
+                    "401": {"description": "missing/invalid bearer token"},
+                    "503": {"description": "log store not configured", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
+                }
+            }},
             "/api/accounts/{name}": {"get": {
                 "operationId": "getAccount",
                 "parameters": [{"name": "name", "in": "path", "required": true, "schema": {"type": "string"}}],
@@ -191,7 +267,37 @@ mod tests {
         ApiState {
             store,
             token: token.map(|s| s.to_string()),
+            logs: None,
+            services: Vec::new(),
         }
+    }
+
+    async fn test_state_with_logs() -> ApiState {
+        let mut s = test_state(None).await;
+        let logs = openm2_log::LogStore::open_memory().await.unwrap();
+        for (ts, cat) in [(100, "login"), (200, "chat"), (300, "trade")] {
+            logs.insert(&openm2_log::LogRecord {
+                ts,
+                category: cat.into(),
+                level: "info".into(),
+                account: "alice".into(),
+                char: "Hero".into(),
+                map: "0".into(),
+                conn_id: 1,
+                message: format!("{cat} event"),
+                extra: serde_json::json!({}),
+            })
+            .await
+            .unwrap();
+        }
+        s.logs = Some(logs);
+        s.services = vec![openm2_center::ServiceStatus {
+            name: "gate".into(),
+            pid: Some(42),
+            restarts: 1,
+            healthy: true,
+        }];
+        s
     }
 
     async fn send(app: Router, req: Request<Body>) -> (StatusCode, serde_json::Value) {
@@ -286,6 +392,84 @@ mod tests {
         assert_eq!(body["name"], "alice");
     }
 
+    /// P3-T06：/metrics 返回 Prometheus 文本（含服务状态）。
+    #[tokio::test]
+    async fn metrics_prometheus_text() {
+        let app = router(test_state_with_logs().await);
+        let resp = app
+            .oneshot(Request::get("/metrics").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+        let ct = resp
+            .headers()
+            .get("content-type")
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .to_string();
+        assert!(ct.starts_with("text/plain"));
+        let bytes = resp.into_body().collect().await.unwrap().to_bytes();
+        let text = String::from_utf8(bytes.to_vec()).unwrap();
+        assert!(text.contains("openm2_service_up{service=\"gate\"} 1"));
+        assert!(text.contains("openm2_service_restarts{service=\"gate\"} 1"));
+        assert!(text.contains("openm2_service_pid{service=\"gate\"} 42"));
+    }
+
+    /// P3-T06：/api/logs 多条件查询契约（AND/时间区间/limit）+ 503/401。
+    #[tokio::test]
+    async fn logs_query_contract() {
+        let state = test_state_with_logs().await;
+        // 全量：ts 升序 3 条
+        let (status, body) = send(
+            router(state.clone()),
+            Request::get("/api/logs").body(Body::empty()).unwrap(),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        let arr = body.as_array().unwrap();
+        assert_eq!(arr.len(), 3);
+        assert_eq!(arr[0]["ts"], 100);
+        assert_eq!(arr[2]["category"], "trade");
+        // 条件过滤：category=chat AND account=alice
+        let (_, body) = send(
+            router(state.clone()),
+            Request::get("/api/logs?category=chat&account=alice")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await;
+        assert_eq!(body.as_array().unwrap().len(), 1);
+        assert_eq!(body[0]["ts"], 200);
+        // 时间区间闭开 [200,300) + limit
+        let (_, body) = send(
+            router(state.clone()),
+            Request::get("/api/logs?from=200&to=300&limit=1")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await;
+        assert_eq!(body.as_array().unwrap().len(), 1);
+        assert_eq!(body[0]["ts"], 200);
+        // 未配置日志库 → 503
+        let (status, body) = send(
+            router(test_state(None).await),
+            Request::get("/api/logs").body(Body::empty()).unwrap(),
+        )
+        .await;
+        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+        assert!(body["error"].as_str().unwrap().contains("log store"));
+        // 鉴权：带 token 的 state 无凭证 → 401
+        let mut authed = state;
+        authed.token = Some("secret-token".into());
+        let (status, _) = send(
+            router(authed),
+            Request::get("/api/logs").body(Body::empty()).unwrap(),
+        )
+        .await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
+    }
+
     /// 契约测试：/openapi.json 可解析、paths 覆盖实现路由、
     /// AccountView schema 键集 == 实际响应键集（防文档漂移）。
     #[tokio::test]
@@ -298,7 +482,13 @@ mod tests {
         .await;
         assert_eq!(status, StatusCode::OK);
         assert_eq!(doc["openapi"], "3.0.3");
-        for p in ["/healthz", "/openapi.json", "/api/accounts/{name}"] {
+        for p in [
+            "/healthz",
+            "/openapi.json",
+            "/api/accounts/{name}",
+            "/metrics",
+            "/api/logs",
+        ] {
             assert!(doc["paths"].get(p).is_some(), "missing path {p}");
         }
         let schema_keys: std::collections::BTreeSet<String> = doc["components"]["schemas"]

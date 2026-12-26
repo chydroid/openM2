@@ -1,6 +1,7 @@
 //! openm2-admin-api 入口。
 //!
 //! 用法：openm2-admin-api --db <account.sqlite> [--listen 127.0.0.1:8080] [--token <bearer>]
+//!        [--log-db <log.sqlite>]（P3-T06：/api/logs 数据源；缺省 503）
 //! 默认仅绑定回环地址；对外暴露必须配 --token。
 
 use openm2_admin_api::{router, ApiState};
@@ -12,6 +13,7 @@ async fn main() {
     let mut db: Option<String> = None;
     let mut listen = "127.0.0.1:8080".to_string();
     let mut token: Option<String> = None;
+    let mut log_db: Option<String> = None;
     let mut i = 1;
     while i < args.len() {
         match args[i].as_str() {
@@ -28,6 +30,10 @@ async fn main() {
             "--token" => {
                 i += 1;
                 token = args.get(i).cloned();
+            }
+            "--log-db" => {
+                i += 1;
+                log_db = args.get(i).cloned();
             }
             other => {
                 eprintln!("unknown arg: {other}");
@@ -51,7 +57,22 @@ async fn main() {
         eprintln!("refusing non-loopback listen without --token");
         std::process::exit(2);
     }
-    let app = router(ApiState { store, token });
+    let logs = match log_db {
+        Some(path) => match openm2_log::LogStore::open(&format!("sqlite://{path}")).await {
+            Ok(s) => Some(s),
+            Err(e) => {
+                eprintln!("open log db {path} failed: {e}");
+                std::process::exit(1);
+            }
+        },
+        None => None,
+    };
+    let app = router(ApiState {
+        store,
+        token,
+        logs,
+        services: Vec::new(), // center 巡检接入后刷新（P3 后续）
+    });
     let lis = match tokio::net::TcpListener::bind(&listen).await {
         Ok(l) => l,
         Err(e) => {

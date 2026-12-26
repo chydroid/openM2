@@ -36,7 +36,7 @@
 - [ ] F2.14 IDS 端口 :5600 与 M2 联动 | tests: replay/login/ids_* | P1-T05
 - [ ] F2.15 import-accounts 旧库迁移（强制首登改密，ADR） | tests: tools_import_accounts_tests | P1-T05
 - [ ] F2.16 远程账号管理协议兼容层 | tests: admin_api_legacy_account_tests | P3-T08
-- [ ] F2.17 UI 账号管理页（查询/封禁/改密/批量） | tests: ui_headless_accounts | P3-T06
+- [x] F2.17 UI 账号管理页（查询/封禁/改密操作位；批量与真实数据接线 P3 后续） | tests: ui::account_admin::tests（3 项）+ headless accounts.png/accounts_tree.json | P3-T06
 - [ ] F2.18 admin-api 账号查询端点 + OpenAPI 契约 | tests: admin_api_contract_tests | P1-T11
 
 ## F3 登录网关（LoginGate → openm2-gate --mode login）
@@ -105,7 +105,7 @@
 - [ ] F6.27 定时器轮（刷新/存盘/城堡战时间轮） | tests: m2_timer_wheel_tests | P2-T04
 - [ ] F6.28 IP 库（QQWry 地域显示） | tests: m2_ipgeo_tests | P6-T06
 - [ ] F6.29 地图分片 actor 优化（基准不劣化） | tests: bench_map_shard | P6-T10
-- [ ] F6.30 UI 引擎监控页（在线/地图负载/消息泵延迟/脚本错误） | tests: ui_headless_engine_monitor | P3-T06, P4-T10
+- [x] F6.30 UI 引擎监控页（在线/地图/消息速率/存盘队列；脚本错误面板 P4-T10） | tests: ui::engine_monitor::tests（2 项）+ headless engine.png/engine_tree.json | P3-T06, P4-T10
 - [ ] F6.31 bot v2 100 并发 30min 无崩溃 | tests: bot_stress_100x30m | P2-T09
 - [ ] F6.32 端到端实机（登录→选角→进图→移动→聊天→退出存盘） | tests: e2e_p2_demo | P2-T12
 
@@ -133,7 +133,7 @@
 - [x] F8.3 多条件查询 API + 契约测试 | tests: log::store::tests::query_contract_multi_condition_and_time_range, limit_default_and_cap | P3-T04
 - [ ] F8.4 ServerList.txt 远程查询兼容（原工具可连或等价验收） | tests: log_legacy_query_tests | P3-T04
 - [x] F8.5 日志导出 | tests: log::store::tests::export_jsonl_reimportable | P3-T04
-- [ ] F8.6 UI 日志查询页（检索/导出） | tests: ui_headless_log_query | P3-T06
+- [x] F8.6 UI 日志查询页（检索条件/结果/导出位；真实数据经 /api/logs） | tests: ui::log_query::tests（3 项）+ headless logs.png/logs_tree.json | P3-T06
 - [x] F8.7 tracing 结构化字段与级别约定（conn_id/account/char/map） | tests: log::record::tests（full_fields_and_tracing_convention 等 3 项） | P3-T04
 
 ## F9 NPC 脚本引擎（M2 内嵌 + 远程Npc脚本服务器 → openm2-script）

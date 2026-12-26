@@ -2,8 +2,11 @@
 //! P0-T04：服务状态面板最小 Demo（静态演示数据，P2 起经 admin-api 接真实数据）。
 //! Rune pre-release：本 crate 即薄封装隔离层，rev 升级走独立 PR（§7.1）。
 
+pub mod account_admin;
 pub mod control_panel;
+pub mod engine_monitor;
 pub mod gate_monitor;
+pub mod log_query;
 pub mod status_panel;
 
 /// 界面清单骨架（§7.2 对标 LFM2 各控制台）。

@@ -999,8 +999,10 @@ version = "0.0.1"
 dependencies = [
  "axum",
  "http-body-util",
+ "openm2-center",
  "openm2-core",
  "openm2-db",
+ "openm2-log",
  "serde",
  "serde_json",
  "tokio",

@@ -41,6 +41,8 @@ openm2-db = { path = "crates/db" }
 openm2-login = { path = "crates/login" }
 openm2-gate = { path = "crates/gate" }
 openm2-m2 = { path = "crates/m2" }
+openm2-center = { path = "crates/center" }
+openm2-log = { path = "crates/log" }
 openm2-script = { path = "crates/script" }
 openm2-assets = { path = "crates/assets" }
 openm2-platform = { path = "crates/platform" }

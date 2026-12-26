@@ -85,6 +85,23 @@ jobs:
           grep -q 'dot-db' panel_tree.json
           grep -q 'refresh' panel_tree.json
 
+      # P3-T06：账号管理/日志查询/引擎监控三页 headless 冒烟
+      - name: UI headless smoke (P3 pages)
+        run: |
+          cargo run -p openm2-ui --bin openm2-account-admin -- --snap accounts.png --scene normal
+          cargo run -p openm2-ui --bin openm2-account-admin -- --tree accounts_tree.json --scene banned
+          cargo run -p openm2-ui --bin openm2-log-query -- --snap logs.png --scene normal
+          cargo run -p openm2-ui --bin openm2-log-query -- --tree logs_tree.json --scene empty
+          cargo run -p openm2-ui --bin openm2-engine-monitor -- --snap engine.png --scene normal
+          cargo run -p openm2-ui --bin openm2-engine-monitor -- --tree engine_tree.json --scene degraded
+          test -s accounts.png
+          test -s logs.png
+          test -s engine.png
+          grep -q 'Banned: 3' accounts_tree.json
+          grep -q 'Results: 0' logs_tree.json
+          grep -q 'm2-z1 DOWN' engine_tree.json
+          grep -q 'save_q=97' engine_tree.json
+
       - name: Upload headless artifacts
         if: always()
         uses: actions/upload-artifact@v4
@@ -94,6 +111,12 @@ jobs:
             panel_all_up.png
             panel_degraded.png
             panel_tree.json
+            accounts.png
+            accounts_tree.json
+            logs.png
+            logs_tree.json
+            engine.png
+            engine_tree.json
           if-no-files-found: warn
 
       - name: FEATURES matrix check

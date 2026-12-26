@@ -26,3 +26,15 @@ path = "src/bin/control_panel.rs"
 [[bin]]
 name = "openm2-gate-monitor"
 path = "src/bin/gate_monitor.rs"
+
+[[bin]]
+name = "openm2-account-admin"
+path = "src/bin/account_admin.rs"
+
+[[bin]]
+name = "openm2-log-query"
+path = "src/bin/log_query.rs"
+
+[[bin]]
+name = "openm2-engine-monitor"
+path = "src/bin/engine_monitor.rs"
