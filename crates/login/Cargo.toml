@@ -4,7 +4,21 @@ description = "账号认证服务（F2，P1-T05）"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-# 规划依赖（§3.3）：openm2-core/proto/net。骨架暂不互引。
+# 规划依赖（§3.3）：openm2-core/proto/net/db。
+
+[dependencies]
+openm2-core.workspace = true
+openm2-proto.workspace = true
+openm2-db.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["test-util"] }
+
+[lib]
+name = "openm2_login"
+path = "src/lib.rs"
 
 [[bin]]
 name = "openm2-login"

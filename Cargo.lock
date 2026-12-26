@@ -877,6 +877,13 @@ version = "0.0.1"
 [[package]]
 name = "openm2-login"
 version = "0.0.1"
+dependencies = [
+ "openm2-core",
+ "openm2-db",
+ "openm2-proto",
+ "thiserror",
+ "tokio",
+]
 
 [[package]]
 name = "openm2-m2"
