@@ -11,6 +11,7 @@ pub mod log_query;
 pub mod micro_admin;
 pub mod script_errors;
 pub mod status_panel;
+pub mod tool_panel;
 
 /// 界面清单骨架（§7.2 对标 LFM2 各控制台）。
 pub const PANELS: &[&str] = &[

@@ -127,6 +127,16 @@ jobs:
           grep -q 'Cache: Direct' micro_tree.json
           grep -q 'CRC-BAD: 1' micro_tree.json
 
+      # P6-T08：工具面板（合区/转换/过滤编辑）headless 冒烟
+      - name: UI headless smoke (P6 tool panel)
+        run: |
+          cargo run -p openm2-ui --bin openm2-tool-panel -- --snap tools.png --scene normal
+          cargo run -p openm2-ui --bin openm2-tool-panel -- --tree tools_tree.json --scene filtered
+          test -s tools.png
+          grep -q 'Merge zones: 2 | Convert rows: 234 | Filters: 4' tools_tree.json
+          grep -q 'scam \[selected\]' tools_tree.json
+          grep -q 'idx_sorted=YES need_level=YES' tools_tree.json
+
       - name: Upload headless artifacts
         if: always()
         uses: actions/upload-artifact@v4
@@ -149,6 +159,8 @@ jobs:
             scripts_errors.png
             scripts_tree.json
             engine_p4_tree.json
+            tools.png
+            tools_tree.json
           if-no-files-found: warn
 
       - name: FEATURES matrix check

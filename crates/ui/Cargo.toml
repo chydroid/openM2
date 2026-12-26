@@ -50,3 +50,7 @@ path = "src/bin/launchgen_wizard.rs"
 [[bin]]
 name = "openm2-micro-admin"
 path = "src/bin/micro_admin.rs"
+
+[[bin]]
+name = "openm2-tool-panel"
+path = "src/bin/tool_panel.rs"
