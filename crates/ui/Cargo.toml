@@ -14,6 +14,16 @@ rune = { workspace = true }
 name = "openm2_ui"
 path = "src/lib.rs"
 
+autobins = false
+
 [[bin]]
 name = "openm2-status-panel"
 path = "src/bin/status_panel.rs"
+
+[[bin]]
+name = "openm2-control-panel"
+path = "src/bin/control_panel.rs"
+
+[[bin]]
+name = "openm2-gate-monitor"
+path = "src/bin/gate_monitor.rs"
