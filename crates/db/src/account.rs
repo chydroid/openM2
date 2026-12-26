@@ -112,11 +112,15 @@ impl AccountStore {
     }
 
     /// 内存库（测试用；单连接保活）。
+    /// 必须禁用连接回收：sqlx 默认 max_lifetime=30min，回收后新建的
+    /// `sqlite::memory:` 连接是独立空库（表全丢）——soak 1800s 边界实证。
     pub async fn open_memory() -> Result<Self, DbError> {
         sqlx::any::install_default_drivers();
         let opts = sqlx::any::AnyConnectOptions::from_str("sqlite::memory:")?;
         let pool = AnyPoolOptions::new()
             .max_connections(1)
+            .max_lifetime(None)
+            .idle_timeout(None)
             .connect_with(opts)
             .await?;
         MIGRATOR.run(&pool).await?;

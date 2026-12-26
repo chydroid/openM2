@@ -206,6 +206,151 @@ mod tests {
         }
     }
 
+    /// F6.31：100 并发 × 30min soak 无崩溃（长测，默认 ignore）。
+    /// 运行：cargo test -p openm2-bot soak_100 -- --ignored --nocapture
+    /// 时长：OPENM2_SOAK_SECS 覆盖（默认 1800）；每 60s 打印进度。
+    /// 每 bot 循环：进图→往返移动+聊天→离图→存盘；事件守恒 + 落库一致。
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    #[ignore = "long soak (30min default); run with --ignored"]
+    async fn soak_100_bots_30min() {
+        let secs: u64 = std::env::var("OPENM2_SOAK_SECS")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(1800);
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(secs);
+        let fx = WorldFixture::new().await;
+        let mut seeds = Vec::new();
+        for i in 0..100u32 {
+            seeds.push(fx.seed(i).await);
+        }
+        let (h, mut out, task) = spawn(WorldFixture::engine(), 4096, 65536);
+        let drainer = tokio::spawn(async move {
+            let mut counts: HashMap<&'static str, usize> = HashMap::new();
+            while let Some(ev) = out.recv().await {
+                let k = match ev {
+                    EngineEvent::Entered { .. } => "entered",
+                    EngineEvent::Moved { .. } => "moved",
+                    EngineEvent::Chat(_) => "chat",
+                    EngineEvent::Left { .. } => "left",
+                    _ => "other",
+                };
+                *counts.entry(k).or_insert(0) += 1;
+            }
+            counts
+        });
+        let mut bots = Vec::new();
+        for (i, (aid, cid)) in seeds.iter().copied().enumerate() {
+            let h = h.clone();
+            let sel = SelService::new(fx.chars.clone());
+            let chars = fx.chars.clone();
+            bots.push(tokio::spawn(async move {
+                let entity = EntityId(i as u64 + 1);
+                let lane = i as i32;
+                let mut rounds = 0usize;
+                let mut t = 0u64;
+                let mut last_at = MapPoint::new(0, lane);
+                while tokio::time::Instant::now() < deadline {
+                    // 进图
+                    let s = sel.select(aid, cid, entity).await.unwrap();
+                    h.send(EngineMsg::Enter {
+                        id: entity,
+                        map: s.character.map.clone(),
+                        at: MapPoint::new(0, lane),
+                    })
+                    .await
+                    .unwrap();
+                    // 往返走：右 5 左 5（合规步频 600ms）
+                    let mut at = MapPoint::new(0, lane);
+                    for dir in [Direction::Right; 5]
+                        .into_iter()
+                        .chain([Direction::Left; 5])
+                    {
+                        h.send(EngineMsg::Move {
+                            id: entity,
+                            dir,
+                            kind: MoveKind::Walk,
+                            now_ms: t,
+                        })
+                        .await
+                        .unwrap();
+                        t += 600;
+                        at = at.step(dir);
+                    }
+                    h.send(EngineMsg::Chat {
+                        from: entity,
+                        channel: ChatChannel::Say,
+                        text: format!("soak r{rounds}"),
+                        target: None,
+                        now_ms: t,
+                    })
+                    .await
+                    .unwrap();
+                    h.send(EngineMsg::Leave { id: entity }).await.unwrap();
+                    // 每轮存盘（落库路径持续受压）
+                    let mut q = SaveQueue::new(chars.clone());
+                    q.mark(
+                        cid,
+                        SaveEntry {
+                            map: "0".into(),
+                            pos: at,
+                            level: 1,
+                            hp: 15,
+                            mp: 15,
+                            exp: 0,
+                            now: t as i64,
+                        },
+                    );
+                    assert_eq!(q.flush_all().await.unwrap(), 1);
+                    last_at = at;
+                    rounds += 1;
+                    // 让出调度，避免单 task 饿死其他 bot
+                    tokio::task::yield_now().await;
+                }
+                (cid, rounds, last_at)
+            }));
+        }
+        // 进度打印（每 60s）
+        let progress = tokio::spawn(async move {
+            let t0 = tokio::time::Instant::now();
+            while tokio::time::Instant::now() < deadline {
+                tokio::time::sleep(Duration::from_secs(60)).await;
+                eprintln!(
+                    "soak progress: {:.0}s / {secs}s elapsed",
+                    t0.elapsed().as_secs_f64()
+                );
+            }
+        });
+        let mut results = Vec::new();
+        for b in bots {
+            results.push(b.await.unwrap());
+        }
+        progress.abort();
+        h.send(EngineMsg::Shutdown).await.unwrap();
+        task.await.unwrap();
+        let counts = drainer.await.unwrap();
+        let total_rounds: usize = results.iter().map(|(_, r, _)| *r).sum();
+        eprintln!(
+            "soak done: {secs}s rounds={total_rounds} entered={:?} moved={:?} chat={:?} left={:?}",
+            counts.get("entered"),
+            counts.get("moved"),
+            counts.get("chat"),
+            counts.get("left")
+        );
+        // 事件守恒：每轮 1 进 / 10 移 / 1 聊 / 1 离
+        assert_eq!(counts.get("entered"), Some(&total_rounds));
+        assert_eq!(counts.get("left"), Some(&total_rounds));
+        assert_eq!(counts.get("moved"), Some(&(total_rounds * 10)));
+        assert_eq!(counts.get("chat"), Some(&total_rounds));
+        assert!(total_rounds >= 100, "each bot must complete >=1 round");
+        // 落库一致：最终位置（往返后回到 x=0）
+        for (i, (cid, _, at)) in results.iter().enumerate() {
+            let c = fx.chars.get_by_name(&format!("Hero{i:04}")).await.unwrap();
+            assert_eq!(c.id, *cid);
+            assert_eq!(c.pos, *at);
+            assert_eq!(c.pos, MapPoint::new(0, i as i32));
+        }
+    }
+
     /// 持续负载：单 bot 长时间循环（模拟 30min 压测的短版：2000 轮移动+聊天）。
     #[tokio::test]
     async fn sustained_loop_no_crash() {

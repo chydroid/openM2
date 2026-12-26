@@ -106,7 +106,7 @@
 - [x] F6.28 IP 库（QQWry 地域显示） | tests: tools::ipdb::tests::parse_and_lookup_all_modes, tools::ipdb::tests::ip_from_str_boundaries | P6-T06
 - [x] F6.29 地图分片 actor 优化（基准不劣化；ADR-0004 已接受：单 actor 372k msg/s 足够，分片暂缓含重启条件） | tests: m2::engine::tests::bench_single_actor_100_entities + docs/adr/0004-map-sharding-deferred.md | P6-T10
 - [x] F6.30 UI 引擎监控页（在线/地图/消息速率/存盘队列；脚本错误面板 P4-T10） | tests: ui::engine_monitor::tests（2 项）+ headless engine.png/engine_tree.json | P3-T06, P4-T10
-- [ ] F6.31 bot v2 100 并发 30min 无崩溃 | tests: bot_stress_100x30m | P2-T09
+- [x] F6.31 bot v2 100 并发 30min 无崩溃（实测 1800.03s 绿：事件守恒/每轮存盘落库一致；修复 open_memory 单连接池 sqlx max_lifetime 30min 回收导致空库问题） | tests: bot::world::tests::soak_100_bots_30min（--ignored 长测，OPENM2_SOAK_SECS 可覆盖）, bot::world::tests::hundred_world_bots_full_flow, bot::world::tests::sustained_loop_no_crash | P2-T09
 - [ ] F6.32 端到端实机（登录→选角→进图→移动→聊天→退出存盘） | tests: e2e_p2_demo | P2-T12
 
 ## F7 角色数据库（DBServer → openm2-db）
