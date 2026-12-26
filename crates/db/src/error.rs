@@ -1,0 +1,22 @@
+//! db 域错误。
+
+use thiserror::Error;
+
+#[derive(Debug, Error)]
+pub enum DbError {
+    /// 账号已存在（注册冲突）。
+    #[error("account already exists: {0}")]
+    AlreadyExists(String),
+    /// 账号不存在。
+    #[error("account not found: {0}")]
+    NotFound(String),
+    /// 密码哈希/校验失败。
+    #[error("password hash: {0}")]
+    Hash(String),
+    /// SQL/迁移错误。
+    #[error("sqlx: {0}")]
+    Sqlx(#[from] sqlx::Error),
+    /// 迁移错误。
+    #[error("migrate: {0}")]
+    Migrate(#[from] sqlx::migrate::MigrateError),
+}

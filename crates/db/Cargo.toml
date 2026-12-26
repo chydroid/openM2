@@ -4,7 +4,21 @@ description = "角色/账号数据服务 + 迁移 + 双后端（F7，P1-T04）"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-# 规划依赖（§3.3）：openm2-core/proto/net。骨架暂不互引。
+# 规划依赖（§3.3）：openm2-core；ADR-0003：sqlx SQLite(WAL) + argon2。
+
+[dependencies]
+openm2-core.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+sqlx.workspace = true
+argon2.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["test-util"] }
+
+[lib]
+name = "openm2_db"
+path = "src/lib.rs"
 
 [[bin]]
 name = "openm2-db"
