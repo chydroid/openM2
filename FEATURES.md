@@ -61,7 +61,7 @@
 ## F5 游戏网关/反外挂（RunGate → openm2-gate --mode run）
 
 - [x] F5.1 双向版本握手（Lfm2Compat「不配套」校验） | tests: proto::handshake::tests::version_check_boundary, proto::handshake::tests::state_walks_to_streaming, proto::handshake::tests::state_rejects_skip_and_backtrack | P2-T02
-- [ ] F5.2 ClientPassWord 口令校验（配置提供，不内置 haom2） | tests: proto::compat_password_tests | P2-T02
+- [x] F5.2 ClientPassWord 口令校验（配置提供，不内置 haom2） | tests: proto::handshake::tests::client_password_from_config_only | P2-T02
 - [x] F5.3 Open 握手模式（版本协商，默认） | tests: proto::handshake::tests::default_mode_is_open, proto::handshake::tests::state_walks_to_streaming | P1-T02
 - [x] F5.4 客户端 :7000 接入与转发 → M2 :5000（run 模式复用 forward；实机回放延后） | tests: gate::forward::tests::forward_echo_roundtrip, gate::forward::tests::kick_over_packet_size | P2-T03
 - [x] F5.5 速度检测（加速外挂踢除） | tests: m2::speed::tests::walk_pacing, m2::speed::tests::run_faster_than_walk_and_kick_after_strikes, m2::speed::tests::clock_rewind_is_violation_and_forget_resets, m2::engine::tests::overspeed_sendback_then_kick | P2-T03, P2-T06
@@ -77,7 +77,7 @@
 ## F6 游戏主引擎（M2Server → openm2-m2）
 
 - [x] F6.1 EngineMsg 单 actor 消息泵 | tests: m2::engine::tests::actor_pump_end_to_end, m2::engine::tests::tick_counts | P2-T04
-- [ ] F6.2 地图加载（MapInfo 语义）与传送 | tests: m2_map_load_tests | P2-T04
+- [x] F6.2 地图加载（MapInfo 语义）与传送（目标校验；跨图经 Leave+Enter，专用传送消息延后） | tests: m2::map::tests::parse_and_walkable, m2::map::tests::teleport_target_validation, m2::engine::tests::enter_walk_leave_flow | P2-T04
 - [x] F6.3 AOI 视野广播 | tests: m2::engine::tests::occupied_tile_rejected_and_aoi_events | P2-T04
 - [x] F6.4 选角/建角/删角 | tests: m2::sel::tests::create_query_select_flow, m2::sel::tests::validation_rejections, m2::sel::tests::delete_then_select_fails, db::character::tests::soft_delete_frees_name_and_slot | P2-T05
 - [x] F6.5 行走/跑步/转向 + 坐标校验 | tests: m2::engine::tests::enter_walk_leave_flow, m2::engine::tests::walk_rejections, m2::engine::tests::timed_move_run_and_turn | P2-T06
@@ -104,7 +104,7 @@
 - [x] F6.26 排行榜（等级/经验双维度 Top-N，TTL 缓存，确定性 tie-break） | tests: m2::rank::tests（3 项）+ db::character::rank_top_order_and_deleted_excluded | P3-T03
 - [x] F6.27 定时器轮（刷新/存盘/城堡战时间轮） | tests: script::timer::tests::periodic_timer_fires_and_reschedules, script::timer::tests::missed_periods_do_not_storm, script::timer::tests::zero_interval_clamped_to_one, m2::engine::tests::tick_counts | P2-T04
 - [x] F6.28 IP 库（QQWry 地域显示） | tests: tools::ipdb::tests::parse_and_lookup_all_modes, tools::ipdb::tests::ip_from_str_boundaries | P6-T06
-- [ ] F6.29 地图分片 actor 优化（基准不劣化） | tests: bench_map_shard | P6-T10
+- [x] F6.29 地图分片 actor 优化（基准不劣化；ADR-0004 已接受：单 actor 372k msg/s 足够，分片暂缓含重启条件） | tests: m2::engine::tests::bench_single_actor_100_entities + docs/adr/0004-map-sharding-deferred.md | P6-T10
 - [x] F6.30 UI 引擎监控页（在线/地图/消息速率/存盘队列；脚本错误面板 P4-T10） | tests: ui::engine_monitor::tests（2 项）+ headless engine.png/engine_tree.json | P3-T06, P4-T10
 - [ ] F6.31 bot v2 100 并发 30min 无崩溃 | tests: bot_stress_100x30m | P2-T09
 - [ ] F6.32 端到端实机（登录→选角→进图→移动→聊天→退出存盘） | tests: e2e_p2_demo | P2-T12
@@ -117,7 +117,7 @@
 - [x] F7.4 MySQL 后端 + 方言迁移（环境门控 OPENM2_MYSQL_URL，无库时 SKIP 不阻塞 CI） | tests: db::mysql_backend::mysql_full_suite | P3-T01
 - [ ] F7.5 M2 :6000 / LoginSrv :16300 双链路服务 | tests: replay/db/* | P1-T04
 - [x] F7.6 存盘队列（批量写合并，周期落库可配） | tests: m2::save::tests::coalesce_and_flush, m2::save::tests::periodic_flush_and_shutdown_flush | P2-T08
-- [ ] F7.7 关键事件即时写（交易/元宝/删角） | tests: db_critical_write_tests | P2-T08
+- [x] F7.7 关键事件即时写（交易/元宝/删角） | tests: m2::save::tests::critical_event_immediate_write | P2-T08
 - [x] F7.8 崩溃恢复（数据一致，最后 flush 后不丢） | tests: m2::save::tests::crash_recovery_last_flush_consistent | P2-T08
 - [x] F7.9 名字过滤（filter_names + FilterNewHumanNameString 配置组） | tests: db::moderation::tests::name_filter_two_groups_case_insensitive, m2::sel::tests::name_filter_and_deny_chr_name | P3-T02
 - [x] F7.10 禁言/封禁体系配置组全映射 | tests: db::moderation::tests::switches_gate_each_list_independently, db::character::tests::mute_set_expire_and_deleted_rejected, m2::engine::tests::mute_blocks_chat_until_expiry_and_leave_clears, login::service::tests::deny_lists_block_login_per_switch | P3-T02

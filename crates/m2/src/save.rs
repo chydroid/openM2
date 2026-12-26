@@ -47,6 +47,28 @@ impl SaveQueue {
         self.dirty.len()
     }
 
+    /// 关键事件即时写（F7.7：交易/元宝/删角等不等定时轮）：
+    /// 立即落库单条快照并清除对应脏标记；角色已删/不存在返回 false。
+    pub async fn flush_one(&mut self, id: CharacterId, entry: SaveEntry) -> Result<bool, DbError> {
+        let ok = self
+            .chars
+            .save_progress(
+                id,
+                Progress {
+                    map: &entry.map,
+                    pos: entry.pos,
+                    level: entry.level,
+                    hp: entry.hp,
+                    mp: entry.mp,
+                    exp: entry.exp,
+                    now: entry.now,
+                },
+            )
+            .await?;
+        self.dirty.remove(&id);
+        Ok(ok)
+    }
+
     /// 全量刷盘：逐条写库；失败条目保留在队列中待下轮重试。
     pub async fn flush_all(&mut self) -> Result<usize, DbError> {
         let ids: Vec<CharacterId> = self.dirty.keys().copied().collect();
@@ -169,6 +191,23 @@ mod tests {
         q.mark(cid, entry(9, 40));
         assert_eq!(q.flush_all().await.unwrap(), 0);
         assert_eq!(q.dirty_len(), 0);
+    }
+
+    #[tokio::test]
+    async fn critical_event_immediate_write() {
+        let (chars, cid) = fixture().await;
+        let mut q = SaveQueue::new(chars.clone());
+        q.mark(cid, entry(1, 10));
+        // 即时写：不等定时轮，新快照立即落库且覆盖旧脏标记
+        assert!(q.flush_one(cid, entry(8, 50)).await.unwrap());
+        assert_eq!(q.dirty_len(), 0);
+        let c = chars.get_by_name("SaveHero").await.unwrap();
+        assert_eq!(c.pos, MapPoint::new(8, 0));
+        assert_eq!(c.last_online, 50);
+        // 已删角色：即时写返回 false 不重试
+        let acc_id = c.account_id;
+        assert!(chars.soft_delete(cid, acc_id, 60).await.unwrap());
+        assert!(!q.flush_one(cid, entry(9, 70)).await.unwrap());
     }
 
     #[tokio::test]

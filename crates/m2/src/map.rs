@@ -118,6 +118,12 @@ impl MapSet {
     pub fn is_empty(&self) -> bool {
         self.maps.is_empty()
     }
+
+    /// 传送目标校验（F6.2：MapInfo 语义——目标图存在且落点可走）。
+    /// 名字大小写规范化与 get 一致；非法目标由调用方拒绝并回发原位。
+    pub fn teleport_ok(&self, map: &str, at: MapPoint) -> bool {
+        self.get(map).is_some_and(|m| m.walkable(at))
+    }
 }
 
 #[cfg(test)]
@@ -161,5 +167,17 @@ mod tests {
         assert!(set.get("testmap").is_some());
         assert!(set.get("TESTMAP").is_some());
         assert_eq!(set.len(), 2);
+    }
+
+    #[test]
+    fn teleport_target_validation() {
+        let mut set = MapSet::default();
+        set.insert(sample());
+        // 存在且可走
+        assert!(set.teleport_ok("0", MapPoint::new(0, 0)));
+        // 阻挡格/越界/未知图：拒绝
+        assert!(!set.teleport_ok("0", MapPoint::new(1, 1)));
+        assert!(!set.teleport_ok("0", MapPoint::new(9, 9)));
+        assert!(!set.teleport_ok("nosuch", MapPoint::new(0, 0)));
     }
 }

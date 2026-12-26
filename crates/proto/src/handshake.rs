@@ -76,6 +76,15 @@ impl VersionCheck {
     }
 }
 
+/// ClientPassWord 口令校验（login.md §3.3；口令由配置提供，不内置出厂值，ADR-0001）。
+/// 未配置（None/空串）= 不校验；配置后必须逐字匹配。
+pub fn client_password_ok(configured: Option<&str>, given: &str) -> bool {
+    match configured {
+        None | Some("") => true,
+        Some(pw) => pw == given,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -119,5 +128,16 @@ mod tests {
         assert_eq!(vc.decide(100), SM_PROTOCOL_ACCEPT);
         assert_eq!(vc.decide(0), SM_PROTOCOL_REJECT);
         assert_eq!(vc.decide(-1), SM_PROTOCOL_REJECT);
+    }
+
+    #[test]
+    fn client_password_from_config_only() {
+        // 未配置：不校验（不内置 haom2 等出厂值）
+        assert!(client_password_ok(None, "anything"));
+        assert!(client_password_ok(Some(""), "anything"));
+        // 配置后：逐字匹配
+        assert!(client_password_ok(Some("cfg-pw"), "cfg-pw"));
+        assert!(!client_password_ok(Some("cfg-pw"), "wrong"));
+        assert!(!client_password_ok(Some("cfg-pw"), ""));
     }
 }
