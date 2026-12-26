@@ -4,7 +4,14 @@ description = "TCP 列表服务器 :1923 兼容（F12，P5-T07）"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-# 规划依赖（§3.3）：openm2-core/proto/net。骨架暂不互引。
+
+[dependencies]
+thiserror.workspace = true
+encoding_rs.workspace = true
+
+[lib]
+name = "openm2_listsrv"
+path = "src/lib.rs"
 
 [[bin]]
 name = "openm2-listsrv"
