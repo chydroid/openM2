@@ -6,6 +6,8 @@
 //! 脱敏：不暴露 pass_hash/l2_password/密保答案（净室与安全基线）。
 //! WebSocket 推送 P2 再加（依赖方向 §3.3：db <- admin-api <- ui）。
 
+pub mod legacy;
+
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};

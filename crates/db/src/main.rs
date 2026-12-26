@@ -20,17 +20,17 @@ async fn main() {
     let sub = args.get(1).map(String::as_str).unwrap_or("");
     let result: Result<(), String> = match sub {
         "convert" => {
-            let (Some(from), Some(to)) = (
-                arg_value(&args, "--from"),
-                arg_value(&args, "--to"),
-            ) else {
+            let (Some(from), Some(to)) = (arg_value(&args, "--from"), arg_value(&args, "--to"))
+            else {
                 eprintln!("usage: openm2-db convert --from <URL> --to <URL>");
                 std::process::exit(2);
             };
             async {
                 let src = convert::open_pool(&from).await.map_err(|e| e.to_string())?;
                 let dst = convert::open_pool(&to).await.map_err(|e| e.to_string())?;
-                let r = convert::convert(&src, &dst).await.map_err(|e| e.to_string())?;
+                let r = convert::convert(&src, &dst)
+                    .await
+                    .map_err(|e| e.to_string())?;
                 println!(
                     "convert: accounts={} characters={} checksum={}",
                     r.accounts, r.characters, r.checksum
@@ -52,7 +52,9 @@ async fn main() {
         _ => {
             let db_path = arg_value(&args, "--db").unwrap_or_else(|| "sqlite://account.db".into());
             async {
-                let store = AccountStore::open(&db_path).await.map_err(|e| e.to_string())?;
+                let store = AccountStore::open(&db_path)
+                    .await
+                    .map_err(|e| e.to_string())?;
                 let n = store.count().await.map_err(|e| e.to_string())?;
                 println!("openm2-db: migrations applied, accounts={n}, db={db_path}");
                 Ok(())

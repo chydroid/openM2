@@ -284,6 +284,34 @@ impl AccountStore {
             .await?;
         Ok(row.get::<i64, _>("n"))
     }
+
+    /// 解锁账号（P3-T08）：清错误计数。
+    /// 语义对应原版 SqliteAccountDB `unlock_Account`
+    /// （update Account set LastActionTick=0, ErrorCount=0 where Account=?，
+    /// 证据 LoginSrv_fullmem.bin+0xf3f9c）；OpenM2 无 LastActionTick 列，仅清 error_count。
+    pub async fn unlock(&self, name: &str) -> Result<(), DbError> {
+        let r = sqlx::query("UPDATE account SET error_count = 0 WHERE name = ?")
+            .bind(name)
+            .execute(&self.pool)
+            .await?;
+        if r.rows_affected() == 0 {
+            return Err(DbError::NotFound(name.to_string()));
+        }
+        Ok(())
+    }
+
+    /// 账号简表（P3-T08）：(name, ban_until)，按 id 升序。
+    /// 语义对应原版 `get_all_Account`（select Account, Disable from Account，
+    /// 证据 LoginSrv_fullmem.bin+0xf4008）；Disable 映射为 ban_until。
+    pub async fn list_brief(&self) -> Result<Vec<(String, i64)>, DbError> {
+        let rows = sqlx::query("SELECT name, ban_until FROM account ORDER BY id")
+            .fetch_all(&self.pool)
+            .await?;
+        Ok(rows
+            .iter()
+            .map(|r| (r.get::<String, _>("name"), r.get::<i64, _>("ban_until")))
+            .collect())
+    }
 }
 
 fn row_to_account(row: &AnyRow) -> Account {

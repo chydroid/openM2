@@ -2,6 +2,7 @@
 //!
 //! 用法：openm2-admin-api --db <account.sqlite> [--listen 127.0.0.1:8080] [--token <bearer>]
 //!        [--log-db <log.sqlite>]（P3-T06：/api/logs 数据源；缺省 503）
+//!        [--legacy-listen 127.0.0.1:3000]（P3-T08：远程账号管理兼容层，remote-admin.md）
 //! 默认仅绑定回环地址；对外暴露必须配 --token。
 
 use openm2_admin_api::{router, ApiState};
@@ -14,6 +15,7 @@ async fn main() {
     let mut listen = "127.0.0.1:8080".to_string();
     let mut token: Option<String> = None;
     let mut log_db: Option<String> = None;
+    let mut legacy_listen: Option<String> = None;
     let mut i = 1;
     while i < args.len() {
         match args[i].as_str() {
@@ -34,6 +36,10 @@ async fn main() {
             "--log-db" => {
                 i += 1;
                 log_db = args.get(i).cloned();
+            }
+            "--legacy-listen" => {
+                i += 1;
+                legacy_listen = args.get(i).cloned();
             }
             other => {
                 eprintln!("unknown arg: {other}");
@@ -68,11 +74,30 @@ async fn main() {
         None => None,
     };
     let app = router(ApiState {
-        store,
-        token,
+        store: store.clone(),
+        token: token.clone(),
         logs,
         services: Vec::new(), // center 巡检接入后刷新（P3 后续）
     });
+    // P3-T08：兼容层独立监听（同库同 token；非回环同样要求 token）。
+    if let Some(addr) = legacy_listen {
+        if token.is_none() && !addr.starts_with("127.0.0.1") && !addr.starts_with("localhost") {
+            eprintln!("refusing non-loopback legacy listen without --token");
+            std::process::exit(2);
+        }
+        match tokio::net::TcpListener::bind(&addr).await {
+            Ok(l) => {
+                println!("openm2-admin-api legacy control on {addr}");
+                let s = store.clone();
+                let t = token.clone();
+                tokio::spawn(openm2_admin_api::legacy::serve_legacy(l, s, t));
+            }
+            Err(e) => {
+                eprintln!("bind legacy {addr} failed: {e}");
+                std::process::exit(1);
+            }
+        }
+    }
     let lis = match tokio::net::TcpListener::bind(&listen).await {
         Ok(l) => l,
         Err(e) => {

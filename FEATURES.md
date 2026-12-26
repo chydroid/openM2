@@ -35,7 +35,7 @@
 - [ ] F2.13 ControlPassword 监控口令（:3000，不内置出厂值，配置提供） | tests: login_monport_auth_tests | P1-T05
 - [ ] F2.14 IDS 端口 :5600 与 M2 联动 | tests: replay/login/ids_* | P1-T05
 - [ ] F2.15 import-accounts 旧库迁移（强制首登改密，ADR） | tests: tools_import_accounts_tests | P1-T05
-- [ ] F2.16 远程账号管理协议兼容层 | tests: admin_api_legacy_account_tests | P3-T08
+- [x] F2.16 远程账号管理协议兼容层（等价协议 v0，docs/protocol/remote-admin.md；原工具实连验收延后） | tests: admin_api_legacy_account_tests | P3-T08
 - [x] F2.17 UI 账号管理页（查询/封禁/改密操作位；批量与真实数据接线 P3 后续） | tests: ui::account_admin::tests（3 项）+ headless accounts.png/accounts_tree.json | P3-T06
 - [ ] F2.18 admin-api 账号查询端点 + OpenAPI 契约 | tests: admin_api_contract_tests | P1-T11
 
