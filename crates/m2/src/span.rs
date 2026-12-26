@@ -404,33 +404,42 @@ mod tests {
         })));
         let addr = spawn_master("127.0.0.1:0", core.clone()).await.unwrap();
 
-        async fn talk(stream: &mut TcpStream, line: &str) -> String {
-            stream
-                .write_all(format!("{line}\n").as_bytes())
-                .await
-                .unwrap();
-            let mut buf = vec![0u8; 256];
-            let n = stream.read(&mut buf).await.unwrap();
-            String::from_utf8_lossy(&buf[..n]).trim().to_string()
+        async fn talk(
+            stream: &mut tokio::io::BufReader<tokio::net::tcp::OwnedReadHalf>,
+            wr: &mut tokio::net::tcp::OwnedWriteHalf,
+            line: &str,
+        ) -> String {
+            use tokio::io::{AsyncBufReadExt, AsyncWriteExt};
+            wr.write_all(format!("{line}\n").as_bytes()).await.unwrap();
+            let mut buf = String::new();
+            let n = stream.read_line(&mut buf).await.unwrap();
+            assert!(n > 0, "unexpected EOF reading response to {line}");
+            buf.trim().to_string()
         }
-        use tokio::io::AsyncReadExt;
 
-        let mut a = TcpStream::connect(addr).await.unwrap();
-        assert_eq!(talk(&mut a, "HELLO 2 zoneB").await, "WELCOME 2");
+        let s = TcpStream::connect(addr).await.unwrap();
+        let (rd, mut wr) = s.into_split();
+        let mut a = tokio::io::BufReader::new(rd);
+        assert_eq!(talk(&mut a, &mut wr, "HELLO 2 zoneB").await, "WELCOME 2");
         assert_eq!(
-            talk(&mut a, "XFER-OUT hero m0 9 10 cGF5").await,
+            talk(&mut a, &mut wr, "XFER-OUT hero m0 9 10 cGF5").await,
             "XFER-OK hero"
         );
         // 断线 → relogin 标记
-        drop(a);
+        drop((a, wr));
         tokio::time::sleep(std::time::Duration::from_millis(50)).await;
         assert!(core.lock().await.visitor("hero").unwrap().relogin);
         // 重连恢复 + 回迁
-        let mut a2 = TcpStream::connect(addr).await.unwrap();
-        assert_eq!(talk(&mut a2, "HELLO 2 zoneB").await, "WELCOME 2");
-        assert_eq!(talk(&mut a2, "RELOGIN hero").await, "RELOGIN-OK hero");
+        let s2 = TcpStream::connect(addr).await.unwrap();
+        let (rd2, mut wr2) = s2.into_split();
+        let mut a2 = tokio::io::BufReader::new(rd2);
+        assert_eq!(talk(&mut a2, &mut wr2, "HELLO 2 zoneB").await, "WELCOME 2");
         assert_eq!(
-            talk(&mut a2, "XFER-BACK hero").await,
+            talk(&mut a2, &mut wr2, "RELOGIN hero").await,
+            "RELOGIN-OK hero"
+        );
+        assert_eq!(
+            talk(&mut a2, &mut wr2, "XFER-BACK hero").await,
             "BACK hero m0 9 10 cGF5"
         );
         assert_eq!(core.lock().await.visitor_count(), 0);

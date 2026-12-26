@@ -432,9 +432,11 @@ mod tests {
         // EOF(Ok(0)) 与 ConnectionReset 均证明该连接已被服务端断开。
         match flood.read(&mut buf).await {
             Ok(n) => assert_eq!(n, 0, "flood connection must be closed"),
-            Err(e) => assert_eq!(
-                e.kind(),
-                std::io::ErrorKind::ConnectionReset,
+            Err(e) => assert!(
+                matches!(
+                    e.kind(),
+                    std::io::ErrorKind::ConnectionReset | std::io::ErrorKind::ConnectionAborted
+                ),
                 "unexpected flood read error: {e}"
             ),
         }

@@ -71,7 +71,7 @@ jobs:
         run: cargo clippy --workspace --all-targets -- -D warnings
 
       - name: cargo test
-        run: cargo test --workspace
+        run: cargo test --workspace -j 2
 
       # Gate-0 / P0-T04：三 OS headless 冒烟（PNG 渲染 + 元素树断言，无需窗口/GPU 显示）
       - name: UI headless smoke (Gate-0)

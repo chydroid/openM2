@@ -181,7 +181,7 @@ pub async fn serve_legacy(listener: TcpListener, store: AccountStore, token: Opt
 #[cfg(test)]
 mod tests {
     use super::*;
-    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::io::AsyncWriteExt;
     use tokio::net::TcpStream;
 
     async fn store_with_alice() -> AccountStore {
@@ -271,23 +271,30 @@ mod tests {
         let addr = lis.local_addr().unwrap();
         tokio::spawn(serve_legacy(lis, s, Some("t0ken".into())));
 
-        let mut c = TcpStream::connect(addr).await.unwrap();
+        let c = TcpStream::connect(addr).await.unwrap();
+        let (rd, mut wr) = c.into_split();
+        let mut lines = tokio::io::BufReader::new(rd);
         // 未鉴权 → 拒绝
-        c.write_all(b"COUNT\n").await.unwrap();
-        let mut buf = [0u8; 256];
-        let n = c.read(&mut buf).await.unwrap();
-        assert_eq!(&buf[..n], b"-ERR auth\n");
+        wr.write_all(b"COUNT\n").await.unwrap();
+        let mut first = String::new();
+        tokio::io::AsyncBufReadExt::read_line(&mut lines, &mut first)
+            .await
+            .unwrap();
+        assert_eq!(first, "-ERR auth\n");
         // 鉴权 → COUNT → LIST 多行
-        c.write_all(b"AUTH t0ken\nCOUNT\nLIST\n").await.unwrap();
-        let mut acc = Vec::new();
+        wr.write_all(b"AUTH t0ken\nCOUNT\nLIST\n").await.unwrap();
+        let mut acc = String::new();
         loop {
-            let n = c.read(&mut buf).await.unwrap();
-            acc.extend_from_slice(&buf[..n]);
-            if acc.windows(5).any(|w| w == b"+END\n") {
+            let mut line = String::new();
+            tokio::io::AsyncBufReadExt::read_line(&mut lines, &mut line)
+                .await
+                .unwrap();
+            acc.push_str(&line);
+            if line.trim_end() == "+END" {
                 break;
             }
         }
-        let text = String::from_utf8(acc).unwrap();
+        let text = acc;
         assert!(
             text.starts_with("+OK\n+OK 1\n+OK 1\nalice 0\n+END\n"),
             "got {text}"
