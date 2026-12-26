@@ -4,7 +4,15 @@ description = "TCP 会话管理、限速、背压、连接池（P1-T03 填充）
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-# 规划依赖（§3.3）：openm2-core、openm2-proto；后续引 tokio。骨架暂不互引。
+# 规划依赖（§3.3）：openm2-core、openm2-proto、tokio。
+
+[dependencies]
+openm2-proto.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["test-util"] }
 
 [lib]
 name = "openm2_net"
