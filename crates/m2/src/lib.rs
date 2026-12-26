@@ -7,6 +7,7 @@ pub mod aoi;
 pub mod chat;
 pub mod combat;
 pub mod engine;
+pub mod item;
 pub mod map;
 pub mod mob;
 pub mod offline;
@@ -22,6 +23,10 @@ pub use combat::{
     ShieldAbsorb, SpellOutcome, MAGIC_TABLE,
 };
 pub use engine::{spawn, Engine, EngineEvent, EngineHandle, EngineMsg};
+pub use item::{
+    make_instance, repair, roll_drops, roll_superior, wear, DropRule, EquipAttrs, EquipDef,
+    EquipSet, GroundItem, GroundWorld, ItemError, SLOT_COUNT,
+};
 pub use map::{Map, MapError, MapSet, Tile};
 pub use mob::{MobEvent, MobId, MobTemplate, MobWorld, MonGenRule, PlayerPos};
 pub use offline::{OfflineGain, OfflinePolicy};
