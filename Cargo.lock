@@ -1136,9 +1136,12 @@ dependencies = [
 name = "openm2-client"
 version = "0.0.1"
 dependencies = [
+ "openm2-assets",
+ "openm2-core",
  "openm2-db",
  "openm2-gate",
  "openm2-login",
+ "openm2-m2",
  "openm2-proto",
  "rune",
  "thiserror",

@@ -212,8 +212,8 @@
 - [x] F13.5 素材策略 ADR + 开源示例素材包 v0（法务清单自动校验；发布前人工法务复核另列风险登记册） | tests: assets::tests::sample_v0_embedded_loads, assets::tests::sample_v0_dir_load_matches_embedded, assets::tests::rejects_non_cc0_license | C-T03
 - [x] F13.6 WZL 净室加载器（自产样本往返一致；与 F12 工具共用 openm2-assets） | tests: assets::container::tests::roundtrip_multi_image, assets::container::tests::validation_errors_explicit | C-T04
 - [x] F13.7 PAK 净室加载器 + 用户自备包导入（不入库不分发，ADR 0005 D2） | tests: assets::container::tests::pak_roundtrip_multi_file, assets::tests::user_pak_import_roundtrip, assets::tests::resolve_user_overrides_sample | C-T04
-- [ ] F13.8 地图渲染 + AOI 视野 | tests: client_world_render_tests | C-T05
-- [ ] F13.9 角色精灵/行走动画（与 bot 行为一致） | tests: client_sprite_anim_tests | C-T05
+- [x] F13.8 地图渲染 + AOI 视野（tile 网格+实体着色；AOI 与 m2::Aoi 逐实体对拍一致） | tests: client::world::tests::aoi_matches_server_semantics, client::world::tests::tile_colors_from_sample_pack, client::world::tests::bounds_and_actor_lookup | C-T05
+- [x] F13.9 角色精灵/行走动画（2 帧交替，sample-v0 素材色；与 bot 行走语义一致） | tests: client::world::tests::walk_frame_alternates_with_time | C-T05
 - [ ] F13.10 输入/键位/相机 + 三平台实机冒烟 | tests: client_input_smoke_3os | C-T06
 - [ ] F13.11 示例素材包 v1 可玩验收（C1 DoD） | tests: e2e_client_opensource_play | C-T07
 - [ ] F13.12 战斗/技能特效（与旧客户端 diff 容差内） | tests: client_combat_diff_tests | C-T08

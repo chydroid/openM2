@@ -8,6 +8,7 @@
 #![forbid(unsafe_code)]
 
 use openm2_client::ui::{scene_char_select, scene_login_filled, view, AppState};
+use openm2_client::world::scene_world;
 use rune::AppSpec;
 
 fn main() {
@@ -16,6 +17,7 @@ fn main() {
             ("login", |_s| {}),
             ("login-filled", scene_login_filled),
             ("char-select", scene_char_select),
+            ("world", scene_world),
         ],
         ..AppSpec::new("OpenM2 Client", (420.0, 360.0), AppState::default, view)
     });

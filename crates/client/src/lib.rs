@@ -6,6 +6,7 @@
 
 pub mod session;
 pub mod ui;
+pub mod world;
 
 pub use session::{register_and_login, ClientError, ClientSession};
 pub use ui::{AppState, Screen};

@@ -5,13 +5,17 @@
 //! （m2.md §4），选角列表 C-T02 起从 2014 载荷解析，当前由外部注入。
 
 use rune::tok::{self, motion, type_};
-use rune::{col, el, text, Cx, El};
+use rune::{col, el, row, text, Cx, El};
+
+use crate::world::{tile_colors, WorldState, GRID_RADIUS};
+use openm2_core::MapPoint;
 
 /// 当前画面。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Screen {
     Login,
     CharSelect,
+    World,
 }
 
 /// 客户端 UI 状态（文本级）。
@@ -29,6 +33,8 @@ pub struct AppState {
     pub login_requested: bool,
     /// 选角按钮意图（外部驱动消费后清零）。
     pub select_requested: bool,
+    /// 世界画面状态（C-T05；选角确认后进入）。
+    pub world: WorldState,
 }
 
 impl Default for AppState {
@@ -42,6 +48,7 @@ impl Default for AppState {
             selected: None,
             login_requested: false,
             select_requested: false,
+            world: WorldState::default(),
         }
     }
 }
@@ -60,6 +67,13 @@ impl AppState {
     pub fn on_login_err(&mut self, msg: &str) {
         self.message = msg.to_string();
         self.login_requested = false;
+    }
+
+    /// 选角确认：进入世界画面（C-T05；run 线 ident 延后，外部驱动调用）。
+    pub fn on_enter_world(&mut self) {
+        self.screen = Screen::World;
+        self.select_requested = false;
+        self.message = "in world: AOI view".into();
     }
 }
 
@@ -130,6 +144,55 @@ pub fn view(s: &AppState, _: &mut Cx<AppState>) -> El {
                 .gap(10.0)
                 .child(list)
                 .child(create)
+        }
+        Screen::World => {
+            let w = &s.world;
+            let pack = openm2_assets::SamplePack::sample_v0().ok();
+            let (c0, c1) = tile_colors(pack.as_ref());
+            let to_color = |b: [u8; 4]| {
+                rune::hex(&format!(
+                    "#{:02x}{:02x}{:02x}{:02x}",
+                    b[0], b[1], b[2], b[3]
+                ))
+                .unwrap()
+            };
+            let mut grid = col().key("world-grid").gap(0.0);
+            for dy in -GRID_RADIUS..=GRID_RADIUS {
+                let mut r = row().gap(0.0);
+                for dx in -GRID_RADIUS..=GRID_RADIUS {
+                    let p = MapPoint::new(w.hero.x + dx, w.hero.y + dy);
+                    let actor = w.actor_at(p);
+                    let (key, color) = if p == w.hero {
+                        ("hero-cell".to_string(), to_color([230, 190, 150, 255]))
+                    } else if let Some(a) = actor {
+                        let c = if w.walk_frame(a.walking) == 0 {
+                            [60, 90, 200, 255]
+                        } else {
+                            [120, 150, 240, 255]
+                        };
+                        (format!("actor-{}", a.id), to_color(c))
+                    } else {
+                        let base = if (p.x + p.y).rem_euclid(2) == 0 {
+                            c0
+                        } else {
+                            c1
+                        };
+                        (format!("tile-{dx}-{dy}"), to_color(base))
+                    };
+                    r = r.child(el().key(&key).size(12.0, 12.0).fill(color));
+                }
+                grid = grid.child(r);
+            }
+            let info = text(format!(
+                "pos=({},{}) visible={} frame={}",
+                w.hero.x,
+                w.hero.y,
+                w.visible().len(),
+                w.walk_frame(true)
+            ))
+            .font(type_::BODY)
+            .color(t.text);
+            col().key("world-screen").gap(8.0).child(grid).child(info)
         }
     };
     col()
