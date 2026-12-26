@@ -21,6 +21,8 @@ pub struct LoginOk {
     pub account_id: AccountId,
     pub must_change_pw: bool,
     pub l2_required: bool,
+    /// F2.9：防沉迷状态（登录时在线时长按 0 起算；引擎侧累计后重判）。
+    pub addiction: crate::addiction::AddictionState,
 }
 
 pub struct LoginService {
@@ -133,6 +135,7 @@ impl LoginService {
             account_id: acc.id,
             must_change_pw: acc.must_change_pw,
             l2_required: self.cfg.enabled_l2_password && !acc.l2_password.is_empty(),
+            addiction: crate::addiction::classify(self.cfg.addiction_enabled, 0),
         })
     }
 

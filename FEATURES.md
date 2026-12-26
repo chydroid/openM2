@@ -28,10 +28,10 @@
 - [x] F2.6 密码策略开关组（长度/复杂度/试错锁定） | tests: login::service::tests::wrong_password_counts_to_lockout, login::service::tests::registration_disabled_and_validation, login::service::tests::rate_limit_3000ms | P1-T05
 - [x] F2.7 账号解锁（UnLockAccount 语义） | tests: db::account::tests::login_record_error_count_ban（unlock 后 ban_until 归零） | P1-T05
 - [ ] F2.8 实名认证 URL 对接 | tests: — | P1-T05
-- [ ] F2.9 防沉迷标记与开关 | tests: login_addiction_tests | P1-T05
+- [x] F2.9 防沉迷标记与开关 | tests: login::addiction::tests::switch_off_always_disabled, login::addiction::tests::thresholds_boundary, login::addiction::tests::config_switch_maps_from_ini（LoginOk.addiction 接线；净室自定分级，阈值标注） | P1-T05
 - [x] F2.10 封禁到期与解封 | tests: login::service::tests::unknown_account_and_ban, db::account::tests::login_record_error_count_ban | P3-T02
 - [x] F2.11 注册/最后登录 IP+时间记录 | tests: db::account::tests::login_record_error_count_ban, db::account::tests::create_get_verify_delete | P1-T05
-- [ ] F2.12 Logsrv.ini 前 40 开关逐项映射 | tests: login_switch_matrix_tests | P1-T05
+- [x] F2.12 Logsrv.ini 前 40 开关逐项映射 | tests: login::config::tests::switch_matrix_first40（39 键全落点，ControlPassword 不导入；端口/地址/布尔/数值四组矩阵） | P1-T05
 - [x] F2.13 ControlPassword 监控口令（:3000，不内置出厂值，配置提供；等价文本协议，原 wire 实连延后） | tests: admin-api::legacy::tests::auth_state_machine, admin-api::legacy::tests::tcp_roundtrip | P1-T05, P3-T08
 - [ ] F2.14 IDS 端口 :5600 与 M2 联动 | tests: replay/login/ids_* | P1-T05
 - [ ] F2.15 import-accounts 旧库迁移（强制首登改密，ADR） | tests: tools_import_accounts_tests | P1-T05

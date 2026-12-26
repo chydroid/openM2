@@ -37,6 +37,56 @@ pub struct LoginConfig {
     pub op_interval_ms: u64,
     /// 服务器名（ServerName）。
     pub server_name: String,
+    // ---- F2.12：Logsrv.ini [Server] 前 40 键其余项（ControlPassword 不导入）----
+    /// ShowBlockIPLog：记录封禁 IP 日志。
+    pub show_block_ip_log: bool,
+    /// GetbackPasswordCheckAll：找回密码须两组密保全对。
+    pub getback_password_check_all: bool,
+    /// sIdentDisableL2SamePassword：二级密码不得与账号相同（变体键）。
+    pub ident_disable_l2_same_password: bool,
+    /// AutoClearID：自动清理长期未登录账号。
+    pub auto_clear_id: bool,
+    /// AutoClearTime：自动清理阈值（天）。
+    pub auto_clear_time: i64,
+    /// UnLockAccountTime：自助解锁冷却（秒语义，样本未确证单位，仅记录）。
+    pub unlock_account_time: i64,
+    /// DynamicIPMode：动态 IP 模式。
+    pub dynamic_ip_mode: bool,
+    /// RandCodeLogin：登录验证码。
+    pub rand_code_login: bool,
+    /// RandCodeLoginReg：注册验证码。
+    pub rand_code_login_reg: bool,
+    /// RandCodePwdGetback：找回密码验证码。
+    pub rand_code_pwd_getback: bool,
+    /// RandCodePwdChange：改密验证码。
+    pub rand_code_pwd_change: bool,
+    /// LoginWaveValue：登录波动值（限流语义，仅记录）。
+    pub login_wave_value: i64,
+    /// OtherWaveValue：其它操作波动值。
+    pub other_wave_value: i64,
+    /// RandomCodeErrorMaxCount：验证码错误上限。
+    pub random_code_error_max_count: i64,
+    /// RandomCodeRefreshMaxCount：验证码刷新上限。
+    pub random_code_refresh_max_count: i64,
+    /// ReadyServers：就绪服务数。
+    pub ready_servers: i64,
+    /// 端口组（样本：GatePort=5500/ServerPort=5600/MonPort=3000/DBSPort=16300/FeePort=16301/LogPort=16301）。
+    pub gate_port: u16,
+    pub server_port: u16,
+    pub mon_port: u16,
+    pub control_port: u16,
+    pub dbs_port: u16,
+    pub fee_port: u16,
+    pub log_port: u16,
+    /// 地址组（DBServer/FeeServer/LogServer/GateAddr/ServerAddr/MonAddr）。
+    pub db_server: String,
+    pub fee_server: String,
+    pub log_server: String,
+    pub gate_addr: String,
+    pub server_addr: String,
+    pub mon_addr: String,
+    /// F2.9：防沉迷开关（净室自定键 EnableAddictionCheck，LFM2 无对应证据）。
+    pub addiction_enabled: bool,
 }
 
 impl Default for LoginConfig {
@@ -56,6 +106,36 @@ impl Default for LoginConfig {
             max_login_errors: 5,
             op_interval_ms: 3000,
             server_name: "OpenM2".to_string(),
+            show_block_ip_log: false,
+            getback_password_check_all: true,
+            ident_disable_l2_same_password: false,
+            auto_clear_id: false,
+            auto_clear_time: 0,
+            unlock_account_time: 0,
+            dynamic_ip_mode: false,
+            rand_code_login: false,
+            rand_code_login_reg: false,
+            rand_code_pwd_getback: false,
+            rand_code_pwd_change: false,
+            login_wave_value: 0,
+            other_wave_value: 0,
+            random_code_error_max_count: 5,
+            random_code_refresh_max_count: 3,
+            ready_servers: 0,
+            gate_port: 5500,
+            server_port: 5600,
+            mon_port: 3000,
+            control_port: 0,
+            dbs_port: 16300,
+            fee_port: 16301,
+            log_port: 16301,
+            db_server: "127.0.0.1".to_string(),
+            fee_server: "127.0.0.1".to_string(),
+            log_server: "127.0.0.1".to_string(),
+            gate_addr: "127.0.0.1".to_string(),
+            server_addr: "127.0.0.1".to_string(),
+            mon_addr: "127.0.0.1".to_string(),
+            addiction_enabled: false,
         }
     }
 }
@@ -105,6 +185,56 @@ impl LoginConfig {
         if let Some(v) = server.get("servername") {
             cfg.server_name = v.clone();
         }
+        // F2.12：前 40 键其余项逐项映射
+        cfg.show_block_ip_log = flag("showblockiplog", cfg.show_block_ip_log);
+        cfg.getback_password_check_all =
+            flag("getbackpasswordcheckall", cfg.getback_password_check_all);
+        cfg.ident_disable_l2_same_password =
+            flag("sidentdisablel2samepassword", cfg.ident_disable_l2_same_password);
+        cfg.auto_clear_id = flag("autoclearid", cfg.auto_clear_id);
+        cfg.dynamic_ip_mode = flag("dynamicipmode", cfg.dynamic_ip_mode);
+        cfg.rand_code_login = flag("randcodelogin", cfg.rand_code_login);
+        cfg.rand_code_login_reg = flag("randcodeloginreg", cfg.rand_code_login_reg);
+        cfg.rand_code_pwd_getback = flag("randcodepwdgetback", cfg.rand_code_pwd_getback);
+        cfg.rand_code_pwd_change = flag("randcodepwdchange", cfg.rand_code_pwd_change);
+        cfg.addiction_enabled = flag("enableaddictioncheck", cfg.addiction_enabled);
+        let num = |key: &str, default: i64| -> i64 {
+            server
+                .get(key)
+                .and_then(|v| v.parse::<i64>().ok())
+                .unwrap_or(default)
+        };
+        cfg.auto_clear_time = num("autocleartime", cfg.auto_clear_time);
+        cfg.unlock_account_time = num("unlockaccounttime", cfg.unlock_account_time);
+        cfg.login_wave_value = num("loginwavevalue", cfg.login_wave_value);
+        cfg.other_wave_value = num("otherwavevalue", cfg.other_wave_value);
+        cfg.random_code_error_max_count =
+            num("randomcodeerrormaxcount", cfg.random_code_error_max_count);
+        cfg.random_code_refresh_max_count =
+            num("randomcoderefreshmaxcount", cfg.random_code_refresh_max_count);
+        cfg.ready_servers = num("readyservers", cfg.ready_servers);
+        let port = |key: &str, default: u16| -> u16 {
+            server
+                .get(key)
+                .and_then(|v| v.parse::<u16>().ok())
+                .unwrap_or(default)
+        };
+        cfg.gate_port = port("gateport", cfg.gate_port);
+        cfg.server_port = port("serverport", cfg.server_port);
+        cfg.mon_port = port("monport", cfg.mon_port);
+        cfg.control_port = port("controlport", cfg.control_port);
+        cfg.dbs_port = port("dbsport", cfg.dbs_port);
+        cfg.fee_port = port("feeport", cfg.fee_port);
+        cfg.log_port = port("logport", cfg.log_port);
+        let addr = |key: &str, default: &str| -> String {
+            server.get(key).cloned().unwrap_or_else(|| default.to_string())
+        };
+        cfg.db_server = addr("dbserver", &cfg.db_server);
+        cfg.fee_server = addr("feeserver", &cfg.fee_server);
+        cfg.log_server = addr("logserver", &cfg.log_server);
+        cfg.gate_addr = addr("gateaddr", &cfg.gate_addr);
+        cfg.server_addr = addr("serveraddr", &cfg.server_addr);
+        cfg.mon_addr = addr("monaddr", &cfg.mon_addr);
         cfg
     }
 }
@@ -154,5 +284,104 @@ mod tests {
         let c = LoginConfig::from_ini_str(ini);
         assert!(!c.enable_making_id);
         assert!(c.enabled_l2_password); // 非 0 即 true
+    }
+
+    /// F2.12：Logsrv.ini [Server] 前 40 键逐项映射矩阵（真实样本键序）。
+    /// ControlPassword（第 11 键）不导入；其余 39 键全部有落点。
+    #[test]
+    fn switch_matrix_first40() {
+        let ini = "[Server]\n\
+                   DBServer=10.0.0.1\n\
+                   FeeServer=10.0.0.2\n\
+                   LogServer=10.0.0.3\n\
+                   GateAddr=10.0.0.4\n\
+                   GatePort=5501\n\
+                   ServerAddr=10.0.0.5\n\
+                   ServerName=MatrixSrv\n\
+                   ServerPort=5601\n\
+                   MonAddr=10.0.0.6\n\
+                   MonPort=3001\n\
+                   ControlPassword=never-imported\n\
+                   ControlPort=3002\n\
+                   ShowBlockIPLog=1\n\
+                   DBSPort=16310\n\
+                   FeePort=16311\n\
+                   LogPort=16312\n\
+                   ReadyServers=3\n\
+                   EnableMakingID=0\n\
+                   TestServer=1\n\
+                   GetbackPassword=0\n\
+                   GetbackPasswordCheckAll=0\n\
+                   DisableIDSamePassword=1\n\
+                   DisableQuizSameAnswer=1\n\
+                   DisableIDSameL2Password=1\n\
+                   sIdentDisableL2SamePassword=1\n\
+                   DisablePasswordSameChr=1\n\
+                   DisablePasswordAllNum=1\n\
+                   DisablePasswordAllLetter=1\n\
+                   AutoClearID=1\n\
+                   AutoClearTime=90\n\
+                   UnLockAccount=0\n\
+                   UnLockAccountTime=600\n\
+                   DynamicIPMode=1\n\
+                   RandCodeLogin=1\n\
+                   RandCodeLoginReg=1\n\
+                   RandCodePwdGetback=1\n\
+                   RandCodePwdChange=1\n\
+                   LoginWaveValue=7\n\
+                   OtherWaveValue=9\n\
+                   RandomCodeErrorMaxCount=4\n";
+        let c = LoginConfig::from_ini_str(ini);
+        // 地址组
+        assert_eq!(c.db_server, "10.0.0.1");
+        assert_eq!(c.fee_server, "10.0.0.2");
+        assert_eq!(c.log_server, "10.0.0.3");
+        assert_eq!(c.gate_addr, "10.0.0.4");
+        assert_eq!(c.server_addr, "10.0.0.5");
+        assert_eq!(c.mon_addr, "10.0.0.6");
+        assert_eq!(c.server_name, "MatrixSrv");
+        // 端口组
+        assert_eq!(c.gate_port, 5501);
+        assert_eq!(c.server_port, 5601);
+        assert_eq!(c.mon_port, 3001);
+        assert_eq!(c.control_port, 3002);
+        assert_eq!(c.dbs_port, 16310);
+        assert_eq!(c.fee_port, 16311);
+        assert_eq!(c.log_port, 16312);
+        // 布尔开关组
+        assert!(c.show_block_ip_log);
+        assert!(!c.enable_making_id);
+        assert!(c.test_server);
+        assert!(!c.getback_password);
+        assert!(!c.getback_password_check_all);
+        assert!(c.disable_id_same_password);
+        assert!(c.disable_quiz_same_answer);
+        assert!(c.disable_id_same_l2_password);
+        assert!(c.ident_disable_l2_same_password);
+        assert!(c.disable_password_same_chr);
+        assert!(c.disable_password_all_num);
+        assert!(c.disable_password_all_letter);
+        assert!(c.auto_clear_id);
+        assert!(!c.unlock_account);
+        assert!(c.dynamic_ip_mode);
+        assert!(c.rand_code_login);
+        assert!(c.rand_code_login_reg);
+        assert!(c.rand_code_pwd_getback);
+        assert!(c.rand_code_pwd_change);
+        // 数值组
+        assert_eq!(c.ready_servers, 3);
+        assert_eq!(c.auto_clear_time, 90);
+        assert_eq!(c.unlock_account_time, 600);
+        assert_eq!(c.login_wave_value, 7);
+        assert_eq!(c.other_wave_value, 9);
+        assert_eq!(c.random_code_error_max_count, 4);
+        // 未出现的第 41 键保持默认；ControlPassword 无落点（净室）
+        assert_eq!(c.random_code_refresh_max_count, 3);
+        // 缺省全默认（39 键均有安全侧默认值）
+        let d = LoginConfig::from_ini_str("[Server]\n");
+        assert_eq!(d.gate_port, 5500);
+        assert_eq!(d.server_port, 5600);
+        assert!(!d.show_block_ip_log);
+        assert!(d.getback_password_check_all);
     }
 }

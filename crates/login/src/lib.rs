@@ -4,11 +4,13 @@
 //! service：注册/登录/改密/找回/二级密码编排（限频+错误计数）。
 //! 网络接入（proto 帧 ↔ service）由 gate P1-T06 / center P1-T08 接线。
 
+pub mod addiction;
 pub mod config;
 pub mod error;
 pub mod policy;
 pub mod service;
 
+pub use addiction::{classify as addiction_classify, AddictionState};
 pub use config::LoginConfig;
 pub use error::LoginError;
 pub use policy::Registration;
