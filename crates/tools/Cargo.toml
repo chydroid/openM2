@@ -4,7 +4,15 @@ description = "运维工具 CLI 子命令（F12，P1-T10 起）"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-# 规划依赖（§3.3）：openm2-core/assets。骨架暂不互引。
+# 规划依赖（§3.3）：import-ini 用 encoding_rs（GBK 边界）+ toml。
+
+[dependencies]
+encoding_rs.workspace = true
+toml.workspace = true
+
+[lib]
+name = "openm2_tools"
+path = "src/lib.rs"
 
 [[bin]]
 name = "openm2-tools"

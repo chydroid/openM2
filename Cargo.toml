@@ -50,6 +50,9 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"
 proptest = "1"
+# §2.5：GBK↔UTF-8 仅在 proto/import-ini 边界；toml 为 OpenM2 配置目标格式。
+encoding_rs = "0.8"
+toml = "0.8"
 tokio = { version = "1", features = ["rt-multi-thread", "net", "io-util", "sync", "time", "macros", "signal", "process"] }
 # ADR-0003：sqlx SQLite(WAL) 默认；MySQL 后端 P3-T01 再加 feature。
 # 查询用运行时 API（sqlx::query），不依赖编译期 DATABASE_URL。
