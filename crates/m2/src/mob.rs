@@ -131,6 +131,13 @@ impl MobWorld {
             .map(|m| m.at)
     }
 
+    /// 怪物模板名（掉落表按名匹配；死亡占位期仍可查）。
+    pub fn name_of(&self, mob: MobId) -> Option<&str> {
+        self.mobs
+            .get(&mob)
+            .map(|m| self.rules[m.rule].template.name.as_str())
+    }
+
     pub fn hp(&self, mob: MobId) -> Option<i64> {
         self.mobs
             .get(&mob)

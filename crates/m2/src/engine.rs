@@ -11,6 +11,12 @@ use tokio::sync::mpsc;
 
 use crate::aoi::{Aoi, AoiEvent};
 use crate::chat::{ChatChannel, ChatDelivery, WordFilter};
+use crate::combat::{
+    magic_by_id, CombatAttrs, CombatConfig, CombatResolver, HitOutcome, MagicKind,
+};
+use crate::item::{
+    make_instance, roll_drops, wear, DropRule, EquipDef, EquipSet, GroundWorld, ItemError,
+};
 use crate::map::{Map, MapSet};
 use crate::mob::{MobEvent, MobId, MobWorld, PlayerPos};
 use crate::speed::{MoveKind, SpeedDetector, Verdict};
@@ -53,6 +59,32 @@ pub enum EngineMsg {
         mob: MobId,
         damage: i64,
     },
+    /// 设置战斗快照（P5：IO 层从角色/装备聚合注入；hp/mp 为当前值兼上限）。
+    SetCombat {
+        id: EntityId,
+        attrs: CombatAttrs,
+        hp: i64,
+        mp: i64,
+    },
+    /// 物理攻击怪物（P5-T02：引擎内裁决命中/伤害/幸运，替代外部算好的 MobHit）。
+    Attack { id: EntityId, mob: MobId },
+    /// 施法（P5-T02：MP 校验；伤害/治疗/盾/物理增强按 MagicKind 分派）。
+    Spell {
+        id: EntityId,
+        magic_id: u16,
+        level: u32,
+        mob: Option<MobId>,
+    },
+    /// 拾取地面物品（P5-T03：归属保护期判定）。
+    PickUp {
+        id: EntityId,
+        ground: u64,
+        now_ms: u64,
+    },
+    /// 穿戴装备（P5-T03：等级/槽位校验）。
+    Equip { id: EntityId, instance: u64 },
+    /// 卸下装备。
+    TakeOff { id: EntityId, slot: usize },
     /// 定时心跳（P2 仅计数；定时器轮 P3 扩展）。
     Tick { seq: u64 },
     /// 关闭消息泵。
@@ -101,6 +133,55 @@ pub enum EngineEvent {
     Aoi(AoiEvent),
     /// 怪物事件（P4-T04：刷新/移动/攻击/死亡）。
     Mob(MobEvent),
+    /// 受击裁决结果（P5-T02；missed=true 时 dmg=0）。
+    Struck {
+        mob: MobId,
+        dmg: u32,
+        lucky: bool,
+        missed: bool,
+    },
+    /// 魔法盾开启。
+    ShieldOn {
+        id: EntityId,
+        shield: u32,
+    },
+    /// 治疗生效。
+    Healed {
+        id: EntityId,
+        amount: u32,
+    },
+    /// 盾吸收（对应 ServerSendMagicshieldStruck 独立路径）。
+    ShieldStruck {
+        target: EntityId,
+        absorbed: u32,
+        hp_dmg: u32,
+        shield_left: u32,
+    },
+    /// 地面物品生成（击杀掉落）。
+    GroundSpawned {
+        ground: u64,
+        std_idx: u32,
+        count: u32,
+        at: MapPoint,
+    },
+    /// 拾取成功（实例已入引擎物品表）。
+    PickedUp {
+        id: EntityId,
+        instance: u64,
+        std_idx: u32,
+        count: u32,
+    },
+    /// 穿戴/卸下生效。
+    Equipped {
+        id: EntityId,
+        slot: usize,
+        instance: u64,
+    },
+    TakenOff {
+        id: EntityId,
+        slot: usize,
+        instance: u64,
+    },
     Ticked {
         seq: u64,
     },
@@ -111,6 +192,28 @@ pub enum EngineEvent {
 struct EntityLoc {
     map: String,
     at: MapPoint,
+}
+
+/// 实体战斗快照（P5：base 为裸属性，攻击时叠加装备聚合）。
+#[derive(Debug, Clone)]
+struct CombatState {
+    base: CombatAttrs,
+    hp: i64,
+    max_hp: i64,
+    mp: i64,
+    shield: u32,
+}
+
+impl Default for CombatState {
+    fn default() -> Self {
+        Self {
+            base: CombatAttrs::default(),
+            hp: 100,
+            max_hp: 100,
+            mp: 100,
+            shield: 0,
+        }
+    }
 }
 
 /// 引擎状态（单 actor 独占，无锁）。
@@ -126,6 +229,16 @@ pub struct Engine {
     next_entity: u64,
     ticks: u64,
     mobs: MobWorld,
+    /// P5：战斗裁决器（确定性种子）。
+    resolver: CombatResolver,
+    combat: HashMap<EntityId, CombatState>,
+    equips: HashMap<EntityId, EquipSet>,
+    equip_defs: std::collections::BTreeMap<u32, EquipDef>,
+    instances: std::collections::BTreeMap<u64, openm2_core::item::ItemInstance>,
+    next_instance: u64,
+    ground: GroundWorld,
+    drops: Vec<DropRule>,
+    loot_rng: u64,
 }
 
 impl Engine {
@@ -141,6 +254,15 @@ impl Engine {
             next_entity: 1,
             ticks: 0,
             mobs: MobWorld::new(),
+            resolver: CombatResolver::new(1, CombatConfig::default()),
+            combat: HashMap::new(),
+            equips: HashMap::new(),
+            equip_defs: std::collections::BTreeMap::new(),
+            instances: std::collections::BTreeMap::new(),
+            next_instance: 0,
+            ground: GroundWorld::default(),
+            drops: Vec::new(),
+            loot_rng: 7,
         }
     }
 
@@ -151,6 +273,90 @@ impl Engine {
 
     pub fn mobs(&self) -> &MobWorld {
         &self.mobs
+    }
+
+    /// P5：战斗种子/参数（回放可复现）。
+    pub fn with_combat(mut self, seed: u64, cfg: CombatConfig) -> Self {
+        self.resolver = CombatResolver::new(seed, cfg);
+        self.loot_rng = seed;
+        self
+    }
+
+    pub fn equip_defs_mut(&mut self) -> &mut std::collections::BTreeMap<u32, EquipDef> {
+        &mut self.equip_defs
+    }
+
+    pub fn instances_mut(
+        &mut self,
+    ) -> &mut std::collections::BTreeMap<u64, openm2_core::item::ItemInstance> {
+        &mut self.instances
+    }
+
+    pub fn drops_mut(&mut self) -> &mut Vec<DropRule> {
+        &mut self.drops
+    }
+
+    pub fn ground(&self) -> &GroundWorld {
+        &self.ground
+    }
+
+    pub fn combat_state(&self, id: EntityId) -> Option<(i64, i64, u32)> {
+        self.combat.get(&id).map(|c| (c.hp, c.mp, c.shield))
+    }
+
+    /// 裸属性 + 装备聚合（损坏装备属性失效由 EquipSet::aggregate 保证）。
+    fn effective_attrs(&self, id: EntityId) -> CombatAttrs {
+        let base = self.combat.get(&id).map(|c| c.base).unwrap_or_default();
+        let eq = self
+            .equips
+            .get(&id)
+            .map(|s| s.aggregate(&self.equip_defs, &self.instances))
+            .unwrap_or_default();
+        CombatAttrs {
+            dc: crate::combat::AttrRange::new(base.dc.lo + eq.dc.lo, base.dc.hi + eq.dc.hi),
+            mc: crate::combat::AttrRange::new(base.mc.lo + eq.mc.lo, base.mc.hi + eq.mc.hi),
+            sc: crate::combat::AttrRange::new(base.sc.lo + eq.sc.lo, base.sc.hi + eq.sc.hi),
+            ac: crate::combat::AttrRange::new(base.ac.lo + eq.ac.lo, base.ac.hi + eq.ac.hi),
+            mac: crate::combat::AttrRange::new(base.mac.lo + eq.mac.lo, base.mac.hi + eq.mac.hi),
+            hit: base.hit + eq.hit,
+            speed: base.speed + eq.speed,
+            luck: base.luck + eq.luck,
+            level: base.level,
+        }
+    }
+
+    /// 击杀掉落：按怪物名 roll 掉落表，地面生成（归属=击杀者）。
+    fn on_mob_died(&mut self, mob: MobId, killer: EntityId, at: MapPoint) -> Vec<EngineEvent> {
+        let Some(name) = self.mobs.name_of(mob).map(str::to_owned) else {
+            return Vec::new();
+        };
+        let map = self.map_of(killer).unwrap_or("0").to_owned();
+        let drops = roll_drops(&self.drops, &name, &mut self.loot_rng);
+        let mut events = Vec::new();
+        for (std_idx, count) in drops {
+            let g = self
+                .ground
+                .spawn(&map, at, std_idx, count, killer.0, self.ticks);
+            events.push(EngineEvent::GroundSpawned {
+                ground: g,
+                std_idx,
+                count,
+                at,
+            });
+        }
+        events
+    }
+
+    /// 对怪施加伤害；击杀时追加 Died + 掉落事件。
+    fn damage_mob(&mut self, id: EntityId, mob: MobId, dmg: u32, at: MapPoint) -> Vec<EngineEvent> {
+        match self.mobs.hit(mob, dmg as i64, id, self.ticks) {
+            Some(ev) => {
+                let mut events = vec![EngineEvent::Mob(ev)];
+                events.extend(self.on_mob_died(mob, id, at));
+                events
+            }
+            None => Vec::new(),
+        }
     }
 
     /// 自定义速度策略（测试/配置用）。
@@ -245,6 +451,262 @@ impl Engine {
                     None => Vec::new(),
                 }
             }
+            EngineMsg::SetCombat { id, attrs, hp, mp } => {
+                self.combat.insert(
+                    id,
+                    CombatState {
+                        base: attrs,
+                        hp,
+                        max_hp: hp,
+                        mp,
+                        shield: 0,
+                    },
+                );
+                Vec::new()
+            }
+            EngineMsg::Attack { id, mob } => {
+                if !self.entities.contains_key(&id) {
+                    return vec![EngineEvent::MoveRejected {
+                        id,
+                        reason: "not-in-world",
+                    }];
+                }
+                let Some(at) = self.mobs.position(mob) else {
+                    return vec![EngineEvent::MoveRejected {
+                        id,
+                        reason: "no-such-mob",
+                    }];
+                };
+                let attrs = self.effective_attrs(id);
+                let mob_def = CombatAttrs {
+                    level: 0,
+                    hit: 0,
+                    speed: 0,
+                    ..Default::default()
+                };
+                let outcome = self.resolver.physical(&attrs, &mob_def);
+                // 武器耐久损耗（槽 1；1/20 概率）
+                if let Some(wid) = self.equips.get(&id).and_then(|s| s.get(1)) {
+                    if let Some(inst) = self.instances.get_mut(&wid) {
+                        wear(inst, &mut self.loot_rng, 20);
+                    }
+                }
+                match outcome {
+                    HitOutcome::Miss => vec![EngineEvent::Struck {
+                        mob,
+                        dmg: 0,
+                        lucky: false,
+                        missed: true,
+                    }],
+                    HitOutcome::Hit { dmg, lucky } => {
+                        let mut events = vec![EngineEvent::Struck {
+                            mob,
+                            dmg,
+                            lucky,
+                            missed: false,
+                        }];
+                        events.extend(self.damage_mob(id, mob, dmg, at));
+                        events
+                    }
+                }
+            }
+            EngineMsg::Spell {
+                id,
+                magic_id,
+                level,
+                mob,
+            } => {
+                if !self.entities.contains_key(&id) {
+                    return vec![EngineEvent::MoveRejected {
+                        id,
+                        reason: "not-in-world",
+                    }];
+                }
+                let Some(magic) = magic_by_id(magic_id) else {
+                    return vec![EngineEvent::MoveRejected {
+                        id,
+                        reason: "unknown-magic",
+                    }];
+                };
+                let state = self.combat.entry(id).or_default();
+                if state.mp < magic.mp_cost as i64 {
+                    return vec![EngineEvent::MoveRejected {
+                        id,
+                        reason: "no-mp",
+                    }];
+                }
+                state.mp -= magic.mp_cost as i64;
+                let attrs = self.effective_attrs(id);
+                let mob_def = CombatAttrs {
+                    level: 0,
+                    hit: 0,
+                    speed: 0,
+                    ..Default::default()
+                };
+                match magic.kind {
+                    MagicKind::Shield => {
+                        let out = self.resolver.spell(&attrs, &mob_def, magic, level);
+                        self.combat.get_mut(&id).unwrap().shield = out.amount;
+                        vec![EngineEvent::ShieldOn {
+                            id,
+                            shield: out.amount,
+                        }]
+                    }
+                    MagicKind::Heal => {
+                        let out = self.resolver.spell(&attrs, &mob_def, magic, level);
+                        let st = self.combat.get_mut(&id).unwrap();
+                        st.hp = (st.hp + out.amount as i64).min(st.max_hp);
+                        vec![EngineEvent::Healed {
+                            id,
+                            amount: out.amount,
+                        }]
+                    }
+                    MagicKind::PhysicalBoost => {
+                        let Some(m) = mob else {
+                            return vec![EngineEvent::MoveRejected {
+                                id,
+                                reason: "spell-no-target",
+                            }];
+                        };
+                        let Some(at) = self.mobs.position(m) else {
+                            return vec![EngineEvent::MoveRejected {
+                                id,
+                                reason: "no-such-mob",
+                            }];
+                        };
+                        match self.resolver.physical_boost(&attrs, &mob_def, magic, level) {
+                            HitOutcome::Miss => vec![EngineEvent::Struck {
+                                mob: m,
+                                dmg: 0,
+                                lucky: false,
+                                missed: true,
+                            }],
+                            HitOutcome::Hit { dmg, lucky } => {
+                                let mut events = vec![EngineEvent::Struck {
+                                    mob: m,
+                                    dmg,
+                                    lucky,
+                                    missed: false,
+                                }];
+                                events.extend(self.damage_mob(id, m, dmg, at));
+                                events
+                            }
+                        }
+                    }
+                    MagicKind::DamageMc | MagicKind::DamageSc => {
+                        let Some(m) = mob else {
+                            return vec![EngineEvent::MoveRejected {
+                                id,
+                                reason: "spell-no-target",
+                            }];
+                        };
+                        let Some(at) = self.mobs.position(m) else {
+                            return vec![EngineEvent::MoveRejected {
+                                id,
+                                reason: "no-such-mob",
+                            }];
+                        };
+                        let out = self.resolver.spell(&attrs, &mob_def, magic, level);
+                        let mut events = vec![EngineEvent::Struck {
+                            mob: m,
+                            dmg: out.amount,
+                            lucky: false,
+                            missed: false,
+                        }];
+                        events.extend(self.damage_mob(id, m, out.amount, at));
+                        events
+                    }
+                }
+            }
+            EngineMsg::PickUp { id, ground, now_ms } => {
+                if !self.entities.contains_key(&id) {
+                    return vec![EngineEvent::MoveRejected {
+                        id,
+                        reason: "not-in-world",
+                    }];
+                }
+                match self.ground.pickup(ground, id.0, now_ms) {
+                    Ok(g) => {
+                        self.next_instance += 1;
+                        let iid = self.next_instance;
+                        let std = openm2_core::item::StdItem {
+                            std_idx: g.std_idx,
+                            name: format!("item-{}", g.std_idx),
+                            weight: 1,
+                            dura_max: 0,
+                            stackable: true,
+                            overlap: u32::MAX,
+                        };
+                        if let Ok(inst) = make_instance(iid, &std, g.count) {
+                            self.instances.insert(iid, inst);
+                        }
+                        vec![EngineEvent::PickedUp {
+                            id,
+                            instance: iid,
+                            std_idx: g.std_idx,
+                            count: g.count,
+                        }]
+                    }
+                    Err(ItemError::Protected(_)) => vec![EngineEvent::MoveRejected {
+                        id,
+                        reason: "ground-protected",
+                    }],
+                    Err(_) => vec![EngineEvent::MoveRejected {
+                        id,
+                        reason: "ground-gone",
+                    }],
+                }
+            }
+            EngineMsg::Equip { id, instance } => {
+                if !self.entities.contains_key(&id) {
+                    return vec![EngineEvent::MoveRejected {
+                        id,
+                        reason: "not-in-world",
+                    }];
+                }
+                let Some(inst) = self.instances.get(&instance) else {
+                    return vec![EngineEvent::MoveRejected {
+                        id,
+                        reason: "no-such-instance",
+                    }];
+                };
+                let Some(def) = self.equip_defs.get(&inst.std_idx).cloned() else {
+                    return vec![EngineEvent::MoveRejected {
+                        id,
+                        reason: "not-equippable",
+                    }];
+                };
+                let level = self.combat.get(&id).map(|c| c.base.level).unwrap_or(1);
+                let set = self.equips.entry(id).or_default();
+                match set.equip(&def, instance, level) {
+                    Ok(()) => vec![EngineEvent::Equipped {
+                        id,
+                        slot: def.slot,
+                        instance,
+                    }],
+                    Err(ItemError::LevelTooLow { .. }) => vec![EngineEvent::MoveRejected {
+                        id,
+                        reason: "level-too-low",
+                    }],
+                    Err(ItemError::SlotOccupied(_)) => vec![EngineEvent::MoveRejected {
+                        id,
+                        reason: "slot-occupied",
+                    }],
+                    Err(_) => vec![EngineEvent::MoveRejected {
+                        id,
+                        reason: "bad-slot",
+                    }],
+                }
+            }
+            EngineMsg::TakeOff { id, slot } => {
+                match self.equips.get_mut(&id).and_then(|s| s.take_off(slot)) {
+                    Some(instance) => vec![EngineEvent::TakenOff { id, slot, instance }],
+                    None => vec![EngineEvent::MoveRejected {
+                        id,
+                        reason: "slot-empty",
+                    }],
+                }
+            }
             EngineMsg::Tick { seq } => {
                 self.ticks += 1;
                 let players: Vec<PlayerPos> = self
@@ -265,6 +727,29 @@ impl Engine {
                     .into_iter()
                     .map(EngineEvent::Mob)
                     .collect();
+                // 盾吸收：怪物攻击先扣盾（P5-T02，ServerSendMagicshieldStruck 语义）。
+                let mut extra = Vec::new();
+                for ev in &events {
+                    if let EngineEvent::Mob(MobEvent::Attack { target, damage, .. }) = ev {
+                        if let Some(st) = self.combat.get_mut(target) {
+                            if st.shield > 0 && *damage > 0 {
+                                let a = self.resolver.shield_absorb(st.shield, *damage as u32);
+                                st.shield = a.shield_left;
+                                st.hp -= a.hp_dmg as i64;
+                                extra.push(EngineEvent::ShieldStruck {
+                                    target: *target,
+                                    absorbed: a.absorbed,
+                                    hp_dmg: a.hp_dmg,
+                                    shield_left: a.shield_left,
+                                });
+                            } else {
+                                st.hp -= (*damage).max(0);
+                            }
+                        }
+                    }
+                }
+                events.extend(extra);
+                self.ground.tick_expire(self.ticks);
                 events.push(EngineEvent::Ticked { seq });
                 events
             }
@@ -314,6 +799,8 @@ impl Engine {
         self.facing.remove(&id);
         self.speed.forget(id);
         self.mutes.remove(&id);
+        self.combat.remove(&id);
+        self.equips.remove(&id);
         events
     }
 
@@ -1095,5 +1582,366 @@ mod tests {
             dir: Direction::Down
         }));
         assert!(got.contains(&EngineEvent::Ticked { seq: 1 }));
+    }
+
+    /// P5-T02/T03 验收：Attack 裁决 → 击杀掉落 → 归属保护 → 拾取。
+    #[test]
+    fn attack_drop_pickup_flow() {
+        use crate::combat::{AttrRange, CombatAttrs, CombatConfig};
+        use crate::item::DropRule;
+        use crate::mob::{MobTemplate, MonGenRule};
+        let mut e = engine().with_combat(42, CombatConfig::default());
+        let id = e.alloc_entity();
+        let other = e.alloc_entity();
+        e.handle(EngineMsg::Enter {
+            id,
+            map: "0".into(),
+            at: MapPoint::new(1, 1),
+        });
+        e.handle(EngineMsg::Enter {
+            id: other,
+            map: "0".into(),
+            at: MapPoint::new(3, 3),
+        });
+        e.handle(EngineMsg::SetCombat {
+            id,
+            attrs: CombatAttrs {
+                level: 20,
+                dc: AttrRange::new(10, 30),
+                hit: 50,
+                ..Default::default()
+            },
+            hp: 100,
+            mp: 100,
+        });
+        e.mobs_mut().add_rule(MonGenRule {
+            map: "0".into(),
+            center: MapPoint::new(6, 6),
+            radius: 0,
+            count: 2,
+            respawn_ticks: 100,
+            template: MobTemplate {
+                name: "Scarecrow".into(),
+                hp: 20,
+                damage: 0,
+                aggressive: false,
+                aggro_radius: 0,
+                patrol_radius: 0,
+                move_every: 100,
+            },
+        });
+        e.drops_mut().push(DropRule {
+            monster: "Scarecrow".into(),
+            std_idx: 7,
+            chance_n: 1,
+            count: 1,
+        });
+        let ev = e.handle(EngineMsg::Tick { seq: 1 });
+        let mobs: Vec<MobId> = ev
+            .iter()
+            .filter_map(|x| match x {
+                EngineEvent::Mob(MobEvent::Spawned { mob, .. }) => Some(*mob),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(mobs.len(), 2);
+
+        // 击杀第一只：Struck + Died + GroundSpawned 同批
+        let mut g1 = None;
+        for _ in 0..50 {
+            let ev = e.handle(EngineMsg::Attack { id, mob: mobs[0] });
+            assert!(ev.iter().any(|x| matches!(x, EngineEvent::Struck { .. })));
+            if let Some(g) = ev.iter().find_map(|x| match x {
+                EngineEvent::GroundSpawned { ground, .. } => Some(*ground),
+                _ => None,
+            }) {
+                assert!(ev
+                    .iter()
+                    .any(|x| matches!(x, EngineEvent::Mob(MobEvent::Died { .. }))));
+                g1 = Some(g);
+                break;
+            }
+        }
+        let g1 = g1.expect("N=1 必掉落");
+        // 击杀者保护期内可拾
+        let ev = e.handle(EngineMsg::PickUp {
+            id,
+            ground: g1,
+            now_ms: e.ticks(),
+        });
+        assert!(matches!(
+            ev[0],
+            EngineEvent::PickedUp {
+                std_idx: 7,
+                count: 1,
+                ..
+            }
+        ));
+        // 已拾走的再拾 → ground-gone
+        let ev = e.handle(EngineMsg::PickUp {
+            id,
+            ground: g1,
+            now_ms: e.ticks(),
+        });
+        assert_eq!(
+            ev,
+            vec![EngineEvent::MoveRejected {
+                id,
+                reason: "ground-gone"
+            }]
+        );
+
+        // 击杀第二只：他人保护期内被拒，归属者可拾
+        let mut g2 = None;
+        for _ in 0..50 {
+            let ev = e.handle(EngineMsg::Attack { id, mob: mobs[1] });
+            if let Some(g) = ev.iter().find_map(|x| match x {
+                EngineEvent::GroundSpawned { ground, .. } => Some(*ground),
+                _ => None,
+            }) {
+                g2 = Some(g);
+                break;
+            }
+        }
+        let g2 = g2.expect("第二只也应掉落");
+        let ev = e.handle(EngineMsg::PickUp {
+            id: other,
+            ground: g2,
+            now_ms: e.ticks(),
+        });
+        assert_eq!(
+            ev,
+            vec![EngineEvent::MoveRejected {
+                id: other,
+                reason: "ground-protected"
+            }]
+        );
+        let ev = e.handle(EngineMsg::PickUp {
+            id,
+            ground: g2,
+            now_ms: e.ticks(),
+        });
+        assert!(matches!(ev[0], EngineEvent::PickedUp { .. }));
+        // 死亡怪不可再攻击
+        let ev = e.handle(EngineMsg::Attack { id, mob: mobs[0] });
+        assert_eq!(
+            ev,
+            vec![EngineEvent::MoveRejected {
+                id,
+                reason: "no-such-mob"
+            }]
+        );
+    }
+
+    /// P5-T02 验收：魔法盾开启 → 怪物攻击盾吸收 → 治疗 → MP 耗尽拒绝。
+    #[test]
+    fn spell_shield_heal_flow() {
+        use crate::combat::{CombatAttrs, CombatConfig};
+        use crate::mob::{MobTemplate, MonGenRule};
+        let mut e = engine().with_combat(7, CombatConfig::default());
+        let id = e.alloc_entity();
+        e.handle(EngineMsg::Enter {
+            id,
+            map: "0".into(),
+            at: MapPoint::new(1, 1),
+        });
+        e.handle(EngineMsg::SetCombat {
+            id,
+            attrs: CombatAttrs {
+                level: 10,
+                ..Default::default()
+            },
+            hp: 100,
+            mp: 100,
+        });
+        // 魔法盾（id 9，level 0 → 盾 60，MP -20）
+        let ev = e.handle(EngineMsg::Spell {
+            id,
+            magic_id: 9,
+            level: 0,
+            mob: None,
+        });
+        assert_eq!(ev, vec![EngineEvent::ShieldOn { id, shield: 60 }]);
+        assert_eq!(e.combat_state(id).unwrap().1, 80);
+        // 主动怪贴身攻击 → 盾吸收 6，HP 扣 4
+        e.mobs_mut().add_rule(MonGenRule {
+            map: "0".into(),
+            center: MapPoint::new(1, 1),
+            radius: 0,
+            count: 1,
+            respawn_ticks: 100,
+            template: MobTemplate {
+                name: "Wolf".into(),
+                hp: 50,
+                damage: 10,
+                aggressive: true,
+                aggro_radius: 1,
+                patrol_radius: 0,
+                move_every: 1,
+            },
+        });
+        let ev = e.handle(EngineMsg::Tick { seq: 1 });
+        let ss = ev
+            .iter()
+            .find_map(|x| match x {
+                EngineEvent::ShieldStruck {
+                    absorbed,
+                    hp_dmg,
+                    shield_left,
+                    ..
+                } => Some((*absorbed, *hp_dmg, *shield_left)),
+                _ => None,
+            })
+            .expect("应有盾吸收事件");
+        assert_eq!(ss, (6, 4, 54));
+        assert_eq!(e.combat_state(id).unwrap().0, 96);
+        // 治疗（id 7，level 0，SC=0 → +10，封顶 100）
+        let ev = e.handle(EngineMsg::Spell {
+            id,
+            magic_id: 7,
+            level: 0,
+            mob: None,
+        });
+        assert!(matches!(ev[0], EngineEvent::Healed { amount: 10, .. }));
+        assert_eq!(e.combat_state(id).unwrap().0, 100);
+        // MP 耗尽
+        e.handle(EngineMsg::SetCombat {
+            id,
+            attrs: CombatAttrs::default(),
+            hp: 50,
+            mp: 0,
+        });
+        let ev = e.handle(EngineMsg::Spell {
+            id,
+            magic_id: 1,
+            level: 0,
+            mob: None,
+        });
+        assert_eq!(
+            ev,
+            vec![EngineEvent::MoveRejected {
+                id,
+                reason: "no-mp"
+            }]
+        );
+        // 未知魔法
+        let ev = e.handle(EngineMsg::Spell {
+            id,
+            magic_id: 999,
+            level: 0,
+            mob: None,
+        });
+        assert_eq!(
+            ev,
+            vec![EngineEvent::MoveRejected {
+                id,
+                reason: "unknown-magic"
+            }]
+        );
+    }
+
+    /// P5-T03 验收：穿戴等级/槽位校验 → 卸下 → 空槽拒绝。
+    #[test]
+    fn equip_takeoff_flow() {
+        use crate::combat::{AttrRange, CombatAttrs};
+        use crate::item::{make_instance, EquipAttrs, EquipDef};
+        use openm2_core::item::StdItem;
+        let mut e = engine();
+        let id = e.alloc_entity();
+        e.handle(EngineMsg::Enter {
+            id,
+            map: "0".into(),
+            at: MapPoint::new(1, 1),
+        });
+        let std = StdItem {
+            std_idx: 1,
+            name: "Sword".into(),
+            weight: 7,
+            dura_max: 5000,
+            stackable: false,
+            overlap: 1,
+        };
+        e.instances_mut()
+            .insert(100, make_instance(100, &std, 1).unwrap());
+        e.equip_defs_mut().insert(
+            1,
+            EquipDef {
+                std_idx: 1,
+                slot: 1,
+                need_level: 10,
+                attrs: EquipAttrs {
+                    dc: AttrRange::new(5, 12),
+                    ..Default::default()
+                },
+            },
+        );
+        e.handle(EngineMsg::SetCombat {
+            id,
+            attrs: CombatAttrs {
+                level: 5,
+                ..Default::default()
+            },
+            hp: 100,
+            mp: 100,
+        });
+        let ev = e.handle(EngineMsg::Equip { id, instance: 100 });
+        assert_eq!(
+            ev,
+            vec![EngineEvent::MoveRejected {
+                id,
+                reason: "level-too-low"
+            }]
+        );
+        e.handle(EngineMsg::SetCombat {
+            id,
+            attrs: CombatAttrs {
+                level: 10,
+                ..Default::default()
+            },
+            hp: 100,
+            mp: 100,
+        });
+        let ev = e.handle(EngineMsg::Equip { id, instance: 100 });
+        assert_eq!(
+            ev,
+            vec![EngineEvent::Equipped {
+                id,
+                slot: 1,
+                instance: 100
+            }]
+        );
+        let ev = e.handle(EngineMsg::Equip { id, instance: 100 });
+        assert_eq!(
+            ev,
+            vec![EngineEvent::MoveRejected {
+                id,
+                reason: "slot-occupied"
+            }]
+        );
+        let ev = e.handle(EngineMsg::TakeOff { id, slot: 1 });
+        assert_eq!(
+            ev,
+            vec![EngineEvent::TakenOff {
+                id,
+                slot: 1,
+                instance: 100
+            }]
+        );
+        let ev = e.handle(EngineMsg::TakeOff { id, slot: 1 });
+        assert_eq!(
+            ev,
+            vec![EngineEvent::MoveRejected {
+                id,
+                reason: "slot-empty"
+            }]
+        );
+        let ev = e.handle(EngineMsg::Equip { id, instance: 999 });
+        assert_eq!(
+            ev,
+            vec![EngineEvent::MoveRejected {
+                id,
+                reason: "no-such-instance"
+            }]
+        );
     }
 }
