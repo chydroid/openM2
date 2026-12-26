@@ -5,6 +5,7 @@
 
 pub mod aoi;
 pub mod chat;
+pub mod combat;
 pub mod engine;
 pub mod map;
 pub mod mob;
@@ -16,6 +17,10 @@ pub mod speed;
 
 pub use aoi::{Aoi, AoiEvent, VIEW_RADIUS};
 pub use chat::{ChatChannel, ChatDelivery, WordFilter};
+pub use combat::{
+    AttrRange, CombatAttrs, CombatConfig, CombatResolver, HitOutcome, MagicDef, MagicKind,
+    ShieldAbsorb, SpellOutcome, MAGIC_TABLE,
+};
 pub use engine::{spawn, Engine, EngineEvent, EngineHandle, EngineMsg};
 pub use map::{Map, MapError, MapSet, Tile};
 pub use mob::{MobEvent, MobId, MobTemplate, MobWorld, MonGenRule, PlayerPos};

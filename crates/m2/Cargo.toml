@@ -12,6 +12,9 @@ openm2-db.workspace = true
 tokio.workspace = true
 thiserror.workspace = true
 
+[dev-dependencies]
+proptest.workspace = true
+
 [lib]
 name = "openm2_m2"
 path = "src/lib.rs"
