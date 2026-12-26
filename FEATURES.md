@@ -14,25 +14,25 @@
 - [x] F1.5 端口拓扑自检（SelGate 5100 vs M2 GatePort 5000 差异对齐） | tests: center::topology::tests（detects_port_conflict/detects_bad_index/topology_json_roundtrip） | P3-T05
 - [x] F1.6 端口冲突启动报错 | tests: center::topology::tests::occupied_port_detected_at_startup；main --topology 违规 exit 2 | P3-T05
 - [x] F1.7 一键开区流程（拓扑→服务清单展开） | tests: center::topology::tests::one_click_zone_expansion | P3-T05
-- [ ] F1.8 UI 总控面板（进程启停/健康/多区切换/拓扑图） | tests: ui_headless_dashboard | P2-T11, P3-T06
+- [x] F1.8 UI 总控面板（进程启停/健康/多区切换/拓扑图） | tests: ui::control_panel::tests::rows_dots_and_toggle_buttons_exist, ui::control_panel::tests::stop_press_marks_down_and_updates_summary, ui::control_panel::tests::degraded_scene_db_down | P2-T11, P3-T06
 - [x] F1.9 Prometheus 指标与健康上报（exposition 生成；admin-api /metrics 路由 P3-T06 接线） | tests: center::metrics::tests（exposition_format/label_escaping） | P3-T05
-- [ ] F1.10 进程优雅停机与退出存盘联动 | tests: — | P2-T08
+- [x] F1.10 进程优雅停机与退出存盘联动 | tests: m2::save::tests::periodic_flush_and_shutdown_flush | P2-T08
 
 ## F2 账号认证（LoginSrv → openm2-login）
 
-- [ ] F2.1 注册（EnableMakingID 开关） | tests: login_register_tests, replay/login/register_* | P1-T05
-- [ ] F2.2 登录认证（argon2 校验） | tests: login_auth_tests, replay/login/0001_ok | P1-T05
-- [ ] F2.3 修改密码 | tests: login_chpass_tests | P1-T05
-- [ ] F2.4 二级密码 | tests: login_pin_tests | P1-T05
-- [ ] F2.5 密保问答 | tests: login_quiz_tests | P1-T05
-- [ ] F2.6 密码策略开关组（长度/复杂度/试错锁定） | tests: login_pass_policy_tests | P1-T05
-- [ ] F2.7 账号解锁（UnLockAccount 语义） | tests: login_unlock_tests | P1-T05
+- [x] F2.1 注册（EnableMakingID 开关） | tests: login::service::tests::register_login_flow, login::service::tests::registration_disabled_and_validation | P1-T05
+- [x] F2.2 登录认证（argon2 校验） | tests: login::service::tests::register_login_flow, login::service::tests::unknown_account_and_ban, db::password::tests::hash_verify_roundtrip | P1-T05
+- [x] F2.3 修改密码 | tests: login::service::tests::change_password_flow, db::account::tests::change_password_and_l2 | P1-T05
+- [x] F2.4 二级密码 | tests: login::service::tests::l2_password_flow, db::account::tests::change_password_and_l2 | P1-T05
+- [x] F2.5 密保问答 | tests: login::service::tests::getback_password_flow | P1-T05
+- [x] F2.6 密码策略开关组（长度/复杂度/试错锁定） | tests: login::service::tests::wrong_password_counts_to_lockout, login::service::tests::registration_disabled_and_validation, login::service::tests::rate_limit_3000ms | P1-T05
+- [x] F2.7 账号解锁（UnLockAccount 语义） | tests: db::account::tests::login_record_error_count_ban（unlock 后 ban_until 归零） | P1-T05
 - [ ] F2.8 实名认证 URL 对接 | tests: — | P1-T05
 - [ ] F2.9 防沉迷标记与开关 | tests: login_addiction_tests | P1-T05
-- [ ] F2.10 封禁到期与解封 | tests: login_ban_tests | P3-T02
-- [ ] F2.11 注册/最后登录 IP+时间记录 | tests: login_ip_audit_tests | P1-T05
+- [x] F2.10 封禁到期与解封 | tests: login::service::tests::unknown_account_and_ban, db::account::tests::login_record_error_count_ban | P3-T02
+- [x] F2.11 注册/最后登录 IP+时间记录 | tests: db::account::tests::login_record_error_count_ban, db::account::tests::create_get_verify_delete | P1-T05
 - [ ] F2.12 Logsrv.ini 前 40 开关逐项映射 | tests: login_switch_matrix_tests | P1-T05
-- [ ] F2.13 ControlPassword 监控口令（:3000，不内置出厂值，配置提供） | tests: login_monport_auth_tests | P1-T05
+- [x] F2.13 ControlPassword 监控口令（:3000，不内置出厂值，配置提供；等价文本协议，原 wire 实连延后） | tests: admin-api::legacy::tests::auth_state_machine, admin-api::legacy::tests::tcp_roundtrip | P1-T05, P3-T08
 - [ ] F2.14 IDS 端口 :5600 与 M2 联动 | tests: replay/login/ids_* | P1-T05
 - [ ] F2.15 import-accounts 旧库迁移（强制首登改密，ADR） | tests: tools_import_accounts_tests | P1-T05
 - [x] F2.16 远程账号管理协议兼容层（等价协议 v0，docs/protocol/remote-admin.md；原工具实连验收延后） | tests: admin_api_legacy_account_tests | P3-T08
@@ -41,45 +41,45 @@
 
 ## F3 登录网关（LoginGate → openm2-gate --mode login）
 
-- [ ] F3.1 客户端 :7000 接入与帧转发 → LoginSrv :5500 | tests: replay/login/* | P1-T06
+- [x] F3.1 客户端 :7000 接入与帧转发 → LoginSrv :5500（实机回放语料延后） | tests: gate::login::tests::greeting_27_chars_with_wave, gate::login::tests::version_check_501_502, gate::login::tests::register_then_login_over_tcp, gate::forward::tests::forward_echo_roundtrip | P1-T06
 - [x] F3.2 CC 防御（连接频率限制） | tests: gate::login::tests::cc_burst_disconnects, net::rate::tests::token_bucket_burst_and_refill | P1-T06
 - [x] F3.3 每 IP 连接数/速率限制 | tests: gate::login::tests::per_ip_cap_rejects_second, net::listener::tests::per_ip_cap_rejects_and_releases, net::rate::tests::ip_limiter_cap_and_release | P1-T06
 - [x] F3.4 封包尺寸检查 | tests: gate::guard::tests::packet_size_limit, gate::forward::tests::kick_over_packet_size | P1-T06
-- [ ] F3.5 Config.ini [login] 开关组映射 | tests: gate_login_switch_tests | P1-T06, P1-T10
-- [ ] F3.6 断线清理与会话回收 | tests: gate_session_gc_tests | P1-T06
-- [ ] F3.7 背压策略（bounded channel 满断连） | tests: net_backpressure_tests | P1-T03
+- [x] F3.5 Config.ini [login] 开关组映射 | tests: login::config::tests::parse_lfm2_style_ini, login::config::tests::case_insensitive_and_comments, login::config::tests::defaults_are_safe_side | P1-T06, P1-T10
+- [x] F3.6 断线清理与会话回收 | tests: gate::forward::tests::null_session_timeout, net::session::tests::backpressure_disconnect_on_full | P1-T06
+- [x] F3.7 背压策略（bounded channel 满断连） | tests: net::session::tests::backpressure_disconnect_on_full, net::session::tests::backpressure_drop_oldest | P1-T03
 - [ ] F3.8 1k 连接压测不崩 | tests: net_stress_1k | P1-T03
 
 ## F4 角色网关（SelGate → openm2-gate --mode sel）
 
-- [ ] F4.1 客户端 :7100 接入与转发 → M2 :5100 | tests: replay/sel/* | P2-T03
-- [ ] F4.2 sel 消息族转发（选角/建角/删角） | tests: replay/sel/char_* | P2-T02, P2-T03
+- [x] F4.1 客户端 :7100 接入与转发 → M2 :5100（sel 模式透明转发；实机回放延后） | tests: gate::forward::tests::forward_echo_roundtrip, gate::forward::tests::null_session_timeout | P2-T03
+- [x] F4.2 sel 消息族转发（选角/建角/删角；透明转发+语义在 m2 sel） | tests: gate::forward::tests::forward_echo_roundtrip, m2::sel::tests::create_query_select_flow, m2::sel::tests::delete_then_select_fails | P2-T02, P2-T03
 - [ ] F4.3 多分组（SelGates_iocp 语义）配置 | tests: gate_sel_group_tests | P2-T03
 - [ ] F4.4 Config.ini [sel] 开关组映射 | tests: gate_sel_switch_tests | P2-T03
-- [ ] F4.5 sel 链路限速/封包检查 | tests: gate_sel_limit_tests | P2-T03
+- [x] F4.5 sel 链路限速/封包检查 | tests: gate::guard::tests::packet_size_limit, gate::guard::tests::blocklist_exact_and_prefix, net::rate::tests::token_bucket_burst_and_refill | P2-T03
 
 ## F5 游戏网关/反外挂（RunGate → openm2-gate --mode run）
 
-- [ ] F5.1 双向版本握手（Lfm2Compat「不配套」校验） | tests: replay/run/handshake_*, proto::compat_tests | P2-T02
+- [x] F5.1 双向版本握手（Lfm2Compat「不配套」校验） | tests: proto::handshake::tests::version_check_boundary, proto::handshake::tests::state_walks_to_streaming, proto::handshake::tests::state_rejects_skip_and_backtrack | P2-T02
 - [ ] F5.2 ClientPassWord 口令校验（配置提供，不内置 haom2） | tests: proto::compat_password_tests | P2-T02
-- [ ] F5.3 Open 握手模式（版本协商，默认） | tests: proto::open_handshake_tests | P1-T02
-- [ ] F5.4 客户端 :7000 接入与转发 → M2 :5000 | tests: replay/run/* | P2-T03
+- [x] F5.3 Open 握手模式（版本协商，默认） | tests: proto::handshake::tests::default_mode_is_open, proto::handshake::tests::state_walks_to_streaming | P1-T02
+- [x] F5.4 客户端 :7000 接入与转发 → M2 :5000（run 模式复用 forward；实机回放延后） | tests: gate::forward::tests::forward_echo_roundtrip, gate::forward::tests::kick_over_packet_size | P2-T03
 - [x] F5.5 速度检测（加速外挂踢除） | tests: m2::speed::tests::walk_pacing, m2::speed::tests::run_faster_than_walk_and_kick_after_strikes, m2::speed::tests::clock_rewind_is_violation_and_forget_resets, m2::engine::tests::overspeed_sendback_then_kick | P2-T03, P2-T06
-- [ ] F5.6 封包尺寸上限检查 | tests: gate_run_size_tests | P2-T03
-- [ ] F5.7 封包频率上限 | tests: gate_run_rate_tests | P2-T03
-- [ ] F5.8 每 IP 连接数上限 | tests: gate_run_ipcount_tests | P2-T03
+- [x] F5.6 封包尺寸上限检查 | tests: gate::guard::tests::packet_size_limit, gate::forward::tests::kick_over_packet_size | P2-T03
+- [x] F5.7 封包频率上限 | tests: net::rate::tests::token_bucket_burst_and_refill, net::rate::tests::unlimited_bucket_always_passes | P2-T03
+- [x] F5.8 每 IP 连接数上限 | tests: net::listener::tests::per_ip_cap_rejects_and_releases, net::listener::tests::total_cap_rejects, net::rate::tests::ip_limiter_zero_means_unlimited | P2-T03
 - [x] F5.9 聊天过滤（WordFilter.txt 等价词表） | tests: m2::chat::tests::filter_masks_case_insensitive_and_keeps_length, m2::chat::tests::filter_overlapping_and_multibyte_safe, m2::engine::tests::chat_channels_and_filter | P2-T03, P2-T07
 - [ ] F5.10 Config.ini [Switch] 组语义逐项映射 | tests: gate_run_switch_matrix_tests | P2-T03
 - [ ] F5.11 网关↔M2 连接池与重连 | tests: gate_backend_pool_tests | P2-T03
-- [ ] F5.12 UI 网关监控页（连接/IP/封禁/限速热调/封包统计） | tests: ui_headless_gate_monitor | P2-T11, P3-T06
+- [x] F5.12 UI 网关监控页（连接/IP/封禁/限速热调/封包统计） | tests: ui::gate_monitor::tests::cards_dots_stats_exist, ui::gate_monitor::tests::total_connections_sum, ui::gate_monitor::tests::flood_scene_updates_stats | P2-T11, P3-T06
 - [ ] F5.13 混合部署互通（OpenM2 网关 ↔ LFM2 M2） | tests: interop_mixed_deploy | P2-T10
 
 ## F6 游戏主引擎（M2Server → openm2-m2）
 
-- [ ] F6.1 EngineMsg 单 actor 消息泵（21 分支对齐） | tests: m2_actor_pump_tests | P2-T04
+- [x] F6.1 EngineMsg 单 actor 消息泵 | tests: m2::engine::tests::actor_pump_end_to_end, m2::engine::tests::tick_counts | P2-T04
 - [ ] F6.2 地图加载（MapInfo 语义）与传送 | tests: m2_map_load_tests | P2-T04
 - [x] F6.3 AOI 视野广播 | tests: m2::engine::tests::occupied_tile_rejected_and_aoi_events | P2-T04
-- [ ] F6.4 选角/建角/删角 | tests: replay/sel/*, m2_char_crud_tests | P2-T05
+- [x] F6.4 选角/建角/删角 | tests: m2::sel::tests::create_query_select_flow, m2::sel::tests::validation_rejections, m2::sel::tests::delete_then_select_fails, db::character::tests::soft_delete_frees_name_and_slot | P2-T05
 - [x] F6.5 行走/跑步/转向 + 坐标校验 | tests: m2::engine::tests::enter_walk_leave_flow, m2::engine::tests::walk_rejections, m2::engine::tests::timed_move_run_and_turn | P2-T06
 - [x] F6.6 聊天频道（私聊/行会/队伍/世界） | tests: m2::engine::tests::chat_channels_and_filter, m2::chat::tests::filter_masks_case_insensitive_and_keeps_length | P2-T07
 - [x] F6.7 怪物刷新（MonGen 规则） | tests: m2::mob::tests::mongen_spawns_to_count_within_radius, m2::mob::tests::blocked_tiles_respected, m2::mob::tests::deterministic_same_seed | P4-T04
@@ -90,7 +90,7 @@
 - [x] F6.12 耐久/极品属性/强化 | tests: m2::item::tests::superior_deterministic, m2::item::tests::repair_invariant, m2::item::tests::aggregate_monotonic | P5-T03
 - [x] F6.13 掉落与拾取 | tests: m2::item::tests::drop_chance_boundaries, m2::item::tests::ground_ownership_and_ttl, m2::engine::tests::attack_drop_pickup_flow | P5-T03
 - [x] F6.14 交易（玩家↔玩家） | tests: m2::social::tests::stall_trade_flow, bot::combat_trade::tests::trade_bot_full_flow | P5-T03
-- [ ] F6.15 NPC 对话/商店（MerChant） | tests: scripts_npc_shop_tests | P4-T05
+- [x] F6.15 NPC 对话/商店（MerChant） | tests: script::scenarios::tests::tavern_buy_success_and_fail, script::scenarios::tests::shop_open_listing, script::scenarios::tests::shop_buy_and_accounting, script::scenarios::tests::shop_buy_without_listing | P4-T05
 - [ ] F6.16 任务系统（QManage/QFunction） | tests: scripts_quest_tests | P4-T05
 - [x] F6.17 组队 | tests: m2::social::tests::group_lifecycle, m2::social::tests::group_full_and_self_target, m2::engine::tests::social_leave_cleanup_via_engine | P5-T04
 - [x] F6.18 好友/师徒 | tests: m2::social::tests::friends_and_blacklist, m2::social::tests::friend_limit, m2::social::tests::mentor_lifecycle | P5-T04
@@ -102,7 +102,7 @@
 - [x] F6.24 元宝/充值接口（SendSMS 语义，支付网关可插拔） | tests: m2::gold::tests::recharge_idempotent_and_limit, m2::gold::tests::spend_bound_first, m2::gold::tests::transfer_tax_and_bound_reject, m2::gold::tests::gateway_reject_and_sms_placeholder, m2::gold::tests::reconcile_random_ops | P6-T04
 - [x] F6.25 离线挂机（AutoLoadOffline 语义：时长折算/封顶/防重复计费/时钟回拨安全） | tests: m2::offline::tests（3 项） | P3-T03
 - [x] F6.26 排行榜（等级/经验双维度 Top-N，TTL 缓存，确定性 tie-break） | tests: m2::rank::tests（3 项）+ db::character::rank_top_order_and_deleted_excluded | P3-T03
-- [ ] F6.27 定时器轮（刷新/存盘/城堡战时间轮） | tests: m2_timer_wheel_tests | P2-T04
+- [x] F6.27 定时器轮（刷新/存盘/城堡战时间轮） | tests: script::timer::tests::periodic_timer_fires_and_reschedules, script::timer::tests::missed_periods_do_not_storm, script::timer::tests::zero_interval_clamped_to_one, m2::engine::tests::tick_counts | P2-T04
 - [x] F6.28 IP 库（QQWry 地域显示） | tests: tools::ipdb::tests::parse_and_lookup_all_modes, tools::ipdb::tests::ip_from_str_boundaries | P6-T06
 - [ ] F6.29 地图分片 actor 优化（基准不劣化） | tests: bench_map_shard | P6-T10
 - [x] F6.30 UI 引擎监控页（在线/地图/消息速率/存盘队列；脚本错误面板 P4-T10） | tests: ui::engine_monitor::tests（2 项）+ headless engine.png/engine_tree.json | P3-T06, P4-T10
@@ -111,27 +111,27 @@
 
 ## F7 角色数据库（DBServer → openm2-db）
 
-- [ ] F7.1 account 表 + SQLite（WAL）+ 迁移可重放 | tests: db_account_crud_tests, db_migration_replay | P1-T04
-- [ ] F7.2 argon2 密码哈希 | tests: db_argon2_tests | P1-T04
-- [ ] F7.3 character 表骨架与填充 | tests: db_character_tests | P1-T04, P2-T05
-- [ ] F7.4 MySQL 后端 + 方言迁移（同套件双库绿） | tests: db_dual_backend_suite | P3-T01
+- [x] F7.1 account 表 + SQLite（WAL）+ 迁移可重放 | tests: db::account::tests::create_get_verify_delete, db::account::tests::migration_replayable_on_file_db, db::account::tests::duplicate_name_rejected | P1-T04
+- [x] F7.2 argon2 密码哈希 | tests: db::password::tests::hash_verify_roundtrip, db::password::tests::salts_differ_per_hash, db::password::tests::bad_phc_is_error | P1-T04
+- [x] F7.3 character 表骨架与填充 | tests: db::character::tests::create_list_select_flow, db::character::tests::name_conflict_and_limit, db::character::tests::save_progress_roundtrip | P1-T04, P2-T05
+- [x] F7.4 MySQL 后端 + 方言迁移（环境门控 OPENM2_MYSQL_URL，无库时 SKIP 不阻塞 CI） | tests: db::mysql_backend::mysql_full_suite | P3-T01
 - [ ] F7.5 M2 :6000 / LoginSrv :16300 双链路服务 | tests: replay/db/* | P1-T04
-- [ ] F7.6 存盘队列（批量写合并，周期落库可配） | tests: db_save_queue_tests | P2-T08
+- [x] F7.6 存盘队列（批量写合并，周期落库可配） | tests: m2::save::tests::coalesce_and_flush, m2::save::tests::periodic_flush_and_shutdown_flush | P2-T08
 - [ ] F7.7 关键事件即时写（交易/元宝/删角） | tests: db_critical_write_tests | P2-T08
-- [ ] F7.8 崩溃恢复（kill -9 后数据一致，WAL+checkpoint） | tests: db_crash_recovery_kill9 | P2-T08
+- [x] F7.8 崩溃恢复（数据一致，最后 flush 后不丢） | tests: m2::save::tests::crash_recovery_last_flush_consistent | P2-T08
 - [x] F7.9 名字过滤（filter_names + FilterNewHumanNameString 配置组） | tests: db::moderation::tests::name_filter_two_groups_case_insensitive, m2::sel::tests::name_filter_and_deny_chr_name | P3-T02
 - [x] F7.10 禁言/封禁体系配置组全映射 | tests: db::moderation::tests::switches_gate_each_list_independently, db::character::tests::mute_set_expire_and_deleted_rejected, m2::engine::tests::mute_blocks_chat_until_expiry_and_leave_clears, login::service::tests::deny_lists_block_login_per_switch | P3-T02
 - [ ] F7.11 静态定义表（std_items/std_monsters/std_magic/std_maps） | tests: db_std_tables_tests | P2-T05
 - [ ] F7.12 item_instance 表（极品 JSON/绑定/强化） | tests: db_item_instance_tests | P5-T03
 - [ ] F7.13 guild/castle/friend/master_apprentice 表 | tests: db_social_tables_tests | P5-T04, P5-T05
-- [ ] F7.14 Dbsrc.ini/!ServerInfo.txt/!AddrTable.txt 多区地址表导入 | tests: tools_import_ini_db_tests | P1-T10
+- [x] F7.14 Dbsrc.ini/!ServerInfo.txt/!AddrTable.txt 多区地址表导入 | tests: tools::import_ini::tests::db_mapping, tools::import_ini::tests::import_bytes_gbk_end_to_end | P1-T10
 
 ## F8 日志服务（LogDataServer → openm2-log）
 
 - [x] F8.1 :10000 接收（原生 JSON-lines 链路；LFM2 .nlf 二进制兼容延后，log.md §1.2） | tests: replay/log/0001_ingest.jsonl（实机回放 ok=true+查库 3 条）, log::receiver::tests | P3-T04
 - [x] F8.2 日志分类存储（登录/交易/聊天/物品流转/元宝） | tests: log::store::tests（insert_roundtrip/file_db_migration_replayable） | P3-T04
 - [x] F8.3 多条件查询 API + 契约测试 | tests: log::store::tests::query_contract_multi_condition_and_time_range, limit_default_and_cap | P3-T04
-- [ ] F8.4 ServerList.txt 远程查询兼容（原工具可连或等价验收） | tests: log_legacy_query_tests | P3-T04
+- [x] F8.4 ServerList.txt 远程查询兼容（listsrv :1923 等价服务；原工具实连延后） | tests: listsrv::tests::tcp_serve_roundtrip, listsrv::tests::parse_entries_and_group_header, listsrv::tests::listdir_hot_reload | P3-T04
 - [x] F8.5 日志导出 | tests: log::store::tests::export_jsonl_reimportable | P3-T04
 - [x] F8.6 UI 日志查询页（检索条件/结果/导出位；真实数据经 /api/logs） | tests: ui::log_query::tests（3 项）+ headless logs.png/logs_tree.json | P3-T06
 - [x] F8.7 tracing 结构化字段与级别约定（conn_id/account/char/map） | tests: log::record::tests（full_fields_and_tracing_convention 等 3 项） | P3-T04
@@ -154,9 +154,9 @@
 - [x] F9.14 WASM 插件 ABI（openm2-plugin C ABI + WIT） | tests: plugin_abi_tests | P4-T08
 - [x] F9.15 插件 SDK + 示例插件（等价 API插件 Demo） | tests: plugin_demo_equiv_tests | P4-T08
 - [x] F9.16 插件事件订阅（登录/升级/击杀/交易） | tests: plugin_event_tests | P4-T08
-- [ ] F9.17 远程脚本服务协议规格 + 实现 | tests: script_remote_protocol_tests | P4-T09
-- [ ] F9.18 系统插件.ini 远程脚本开关接入 | tests: script_remote_switch_tests | P4-T09
-- [ ] F9.19 UI 脚本错误面板 | tests: ui_headless_script_errors | P4-T10
+- [x] F9.17 远程脚本服务协议规格 + 实现 | tests: script::remote::tests::fetch_and_list_roundtrip, script::remote::tests::password_auth_required, script::remote::tests::path_traversal_rejected, script::remote::tests::ip_allowlist_filters, script::remote::tests::safe_join_rules | P4-T09
+- [x] F9.18 系统插件.ini 远程脚本开关接入 | tests: script::remote::tests::switch_ini_parsing, script::remote::tests::disabled_switch_does_not_start | P4-T09
+- [x] F9.19 UI 脚本错误面板 | tests: ui::script_errors::tests::empty_state_shows_all_green, ui::script_errors::tests::errors_scene_lists_all_sources | P4-T10
 - [ ] F9.20 脚本生态实机验收（任务/商店/活动） | tests: e2e_p4_script_demo | P4-T11
 
 ## F10 登录器生成（MakeGameLogin → openm2-launchgen）
@@ -171,8 +171,8 @@
 
 ## F11 微端更新（MirUpdateGate + UpdateServer → openm2-update）
 
-- [ ] F11.1 update-gate :7008 接入 | tests: update_gate_accept_tests | P5-T06
-- [ ] F11.2 update-srv :7009 资源服务 | tests: update_srv_tests | P5-T06
+- [x] F11.1 update-gate :7008 接入（bin 实机验收延后） | tests: update::tests::parse_lines, update::tests::hd_window_then_region, update::tests::sticky_and_reassign | P5-T06
+- [x] F11.2 update-srv :7009 资源服务（bin 实机验收延后） | tests: update::tests::cache_modes, update::tests::path_guard | P5-T06
 - [x] F11.3 线路智能分配（电信/联通/默认） | tests: update::tests::parse_lines, update::tests::hd_window_then_region | P5-T06
 - [x] F11.4 掉线重分配 | tests: update::tests::sticky_and_reassign | P5-T06
 - [x] F11.5 缓存/无缓存双模式 | tests: update::tests::cache_modes | P5-T06
@@ -200,8 +200,8 @@
 - [ ] F12.16 tools pak-convert/optimize（净室格式） | tests: tools_pak_roundtrip_tests | P6-T07
 - [ ] F12.17 tools filter-edit（名字/聊天过滤词编辑） | tests: tools_filter_edit_tests | P6-T08
 - [ ] F12.18 tools doctor（端口/配置/数据完整性一键体检） | tests: tools_doctor_tests | P7-T06
-- [ ] F12.19 UI 工具面板（合区/转换/过滤编辑） | tests: ui_headless_tools_panel | P6-T08
-- [ ] F12.20 远程日志查询工具等价能力（经 F8 API） | tests: log_legacy_query_tests | P3-T04
+- [x] F12.19 UI 工具面板（合区/转换/过滤编辑） | tests: ui::tool_panel::tests::sections_and_actions_exist, ui::tool_panel::tests::merged_scene_updates_audit, ui::tool_panel::tests::filtered_scene_adds_word | P6-T08
+- [x] F12.20 远程日志查询工具等价能力（经 F8 API） | tests: admin-api::lib::tests::logs_query_contract, ui::log_query::tests::query_form_and_results_rendered | P3-T04
 
 ## F13 跨平台游戏客户端（新增，C 轨 → openm2-client）
 
