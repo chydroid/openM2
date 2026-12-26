@@ -87,6 +87,26 @@ pub struct LoginConfig {
     pub mon_addr: String,
     /// F2.9：防沉迷开关（净室自定键 EnableAddictionCheck，LFM2 无对应证据）。
     pub addiction_enabled: bool,
+    // ---- F2.8：实名认证（样本 Logsrv.ini [Server] 47-56 行 10 键）----
+    /// OpenCertification：实名认证总开关（样本出厂 0）。
+    pub open_certification: bool,
+    /// CertificationURL：第三方核验接口（样本 eid.shumaidata.com/eid/check；
+    /// 默认空，由部署者配置，不内置第三方端点）。
+    pub certification_url: String,
+    /// CertificationAppCode：阿里云市场 APPCODE（凭据；样本为空，绝不内置出厂值）。
+    pub certification_app_code: String,
+    /// CertificationIndex：核验通道序号（样本 1；语义未确证，仅记录）。
+    pub certification_index: i64,
+    /// CertificationCardID：身份证号查询参数名（样本 idcard）。
+    pub certification_card_id: String,
+    /// CertificationName：姓名查询参数名（样本 name）。
+    pub certification_name: String,
+    /// CertificationRetFiled1/RetValue1：响应判定字段 1（样本 code=0）。
+    pub certification_ret_filed1: String,
+    pub certification_ret_value1: String,
+    /// CertificationRetFiled2/RetValue2：响应判定字段 2（样本 result.res=1，点路径）。
+    pub certification_ret_filed2: String,
+    pub certification_ret_value2: String,
 }
 
 impl Default for LoginConfig {
@@ -136,6 +156,16 @@ impl Default for LoginConfig {
             server_addr: "127.0.0.1".to_string(),
             mon_addr: "127.0.0.1".to_string(),
             addiction_enabled: false,
+            open_certification: false,
+            certification_url: String::new(),
+            certification_app_code: String::new(),
+            certification_index: 1,
+            certification_card_id: "idcard".to_string(),
+            certification_name: "name".to_string(),
+            certification_ret_filed1: "code".to_string(),
+            certification_ret_value1: "0".to_string(),
+            certification_ret_filed2: "result.res".to_string(),
+            certification_ret_value2: "1".to_string(),
         }
     }
 }
@@ -200,6 +230,8 @@ impl LoginConfig {
         cfg.rand_code_pwd_getback = flag("randcodepwdgetback", cfg.rand_code_pwd_getback);
         cfg.rand_code_pwd_change = flag("randcodepwdchange", cfg.rand_code_pwd_change);
         cfg.addiction_enabled = flag("enableaddictioncheck", cfg.addiction_enabled);
+        // F2.8：实名认证 10 键（AppCode 为凭据，仅显式配置时导入，无出厂值）
+        cfg.open_certification = flag("opencertification", cfg.open_certification);
         let num = |key: &str, default: i64| -> i64 {
             server
                 .get(key)
@@ -217,6 +249,7 @@ impl LoginConfig {
             cfg.random_code_refresh_max_count,
         );
         cfg.ready_servers = num("readyservers", cfg.ready_servers);
+        cfg.certification_index = num("certificationindex", cfg.certification_index);
         let port = |key: &str, default: u16| -> u16 {
             server
                 .get(key)
@@ -242,6 +275,18 @@ impl LoginConfig {
         cfg.gate_addr = addr("gateaddr", &cfg.gate_addr);
         cfg.server_addr = addr("serveraddr", &cfg.server_addr);
         cfg.mon_addr = addr("monaddr", &cfg.mon_addr);
+        cfg.certification_url = addr("certificationurl", &cfg.certification_url);
+        cfg.certification_app_code = addr("certificationappcode", &cfg.certification_app_code);
+        cfg.certification_card_id = addr("certificationcardid", &cfg.certification_card_id);
+        cfg.certification_name = addr("certificationname", &cfg.certification_name);
+        cfg.certification_ret_filed1 =
+            addr("certificationretfiled1", &cfg.certification_ret_filed1);
+        cfg.certification_ret_value1 =
+            addr("certificationretvalue1", &cfg.certification_ret_value1);
+        cfg.certification_ret_filed2 =
+            addr("certificationretfiled2", &cfg.certification_ret_filed2);
+        cfg.certification_ret_value2 =
+            addr("certificationretvalue2", &cfg.certification_ret_value2);
         cfg
     }
 }

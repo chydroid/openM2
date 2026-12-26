@@ -27,7 +27,7 @@
 - [x] F2.5 密保问答 | tests: login::service::tests::getback_password_flow | P1-T05
 - [x] F2.6 密码策略开关组（长度/复杂度/试错锁定） | tests: login::service::tests::wrong_password_counts_to_lockout, login::service::tests::registration_disabled_and_validation, login::service::tests::rate_limit_3000ms | P1-T05
 - [x] F2.7 账号解锁（UnLockAccount 语义） | tests: db::account::tests::login_record_error_count_ban（unlock 后 ban_until 归零） | P1-T05
-- [ ] F2.8 实名认证 URL 对接 | tests: — | P1-T05
+- [x] F2.8 实名认证 URL 对接 | tests: login::certification::tests::config_maps_ten_keys, build_request_get_and_appcode_header, judge_dot_path_both_fields, verify_full_flow_and_guards（样本 Logsrv.ini 10 键映射 + GET/APPCODE 头构造 + result.res 点路径判定；可插拔 CertTransport 不内置端点/凭据；login.md §10） | P1-T05
 - [x] F2.9 防沉迷标记与开关 | tests: login::addiction::tests::switch_off_always_disabled, login::addiction::tests::thresholds_boundary, login::addiction::tests::config_switch_maps_from_ini（LoginOk.addiction 接线；净室自定分级，阈值标注） | P1-T05
 - [x] F2.10 封禁到期与解封 | tests: login::service::tests::unknown_account_and_ban, db::account::tests::login_record_error_count_ban | P3-T02
 - [x] F2.11 注册/最后登录 IP+时间记录 | tests: db::account::tests::login_record_error_count_ban, db::account::tests::create_get_verify_delete | P1-T05

@@ -271,3 +271,29 @@ LoginSrv 内嵌 SQLite 账号库（`SqliteAccountDB.pas` 路径串@0x4f5eb8/0x4f
 - [x] 首条黄金回放对照：`tests/replay/login/0001_greeting.jsonl` 对 LFM2 实机回放
   diff=0（2026-12-25，掩码仅声明随机密钥区 0..22）；greeting/版本校验/白名单事实已回填 §3.3–§3.5。
 - [ ] 非作者对照回放评审通过（待用户评审）。
+
+## 10. 实名认证 URL 对接（F2.8，净室）
+
+证据：样本 `LoginSrv/Logsrv.ini` [Server] 47-56 行 10 键 + LoginSrv 二进制
+`https://eid.shumaidata.com/eid/check`、`idcard/name/code` 字面量、
+`Authorization:APPCODE ` 头、`?`/`=`/`&` GET 拼接、`TFrmCertificationDebug` 调试窗体。
+
+| 样本键 | LoginConfig 字段 | 默认（净室安全侧） |
+|---|---|---|
+| OpenCertification | open_certification | false（样本出厂 0） |
+| CertificationURL | certification_url | 空（不内置第三方端点） |
+| CertificationAppCode | certification_app_code | 空（凭据，绝不内置出厂值） |
+| CertificationIndex | certification_index | 1（语义未确证，仅记录） |
+| CertificationCardID | certification_card_id | "idcard"（查询参数名） |
+| CertificationName | certification_name | "name"（查询参数名） |
+| CertificationRetFiled1/RetValue1 | certification_ret_filed1/value1 | "code" / "0" |
+| CertificationRetFiled2/RetValue2 | certification_ret_filed2/value2 | "result.res" / "1"（点路径） |
+
+实现（`login/src/certification.rs`）：
+- `Certifier::build_request`：GET `<url>?<CardID>=<idcard>&<Name>=<name>` +
+  `Authorization: APPCODE <appcode>` 头；查询值 UTF-8 百分号编码（原版编码未确证，延后项）。
+- `Certifier::judge`：响应 JSON 按点路径取 RetFiled1/2，标量文本须等于 RetValue1/2
+  （样本 code=0 且 result.res=1 双条件）；缺失/不符/坏 JSON 拒绝。
+- HTTP 发送经可插拔 `CertTransport`（同 m2 gold 网关风格），不引入 HTTP 客户端依赖；
+  测试用 `MockTransport`。前置拒绝：Disabled / NotConfigured / EmptyInput。
+- 延后项：真实第三方端点联调（需部署者 APPCODE）；注册/登录流程挂接点待实机证据。
