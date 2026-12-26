@@ -14,6 +14,7 @@ pub mod offline;
 pub mod rank;
 pub mod save;
 pub mod sel;
+pub mod social;
 pub mod speed;
 
 pub use aoi::{Aoi, AoiEvent, VIEW_RADIUS};
@@ -33,4 +34,7 @@ pub use offline::{OfflineGain, OfflinePolicy};
 pub use rank::{RankBoard, RankEntry, DEFAULT_TOP_N};
 pub use save::{SaveEntry, SaveQueue};
 pub use sel::{SelError, SelService, Selected};
+pub use social::{
+    Group, PersonalShop, ShopEntry, SocialError, SocialWorld, Stall, StallEntry, MAX_GROUP,
+};
 pub use speed::{MoveKind, SpeedDetector, Verdict};

@@ -19,6 +19,7 @@ use crate::item::{
 };
 use crate::map::{Map, MapSet};
 use crate::mob::{MobEvent, MobId, MobWorld, PlayerPos};
+use crate::social::SocialWorld;
 use crate::speed::{MoveKind, SpeedDetector, Verdict};
 
 /// 引擎输入消息。
@@ -239,6 +240,7 @@ pub struct Engine {
     ground: GroundWorld,
     drops: Vec<DropRule>,
     loot_rng: u64,
+    social: SocialWorld,
 }
 
 impl Engine {
@@ -263,6 +265,7 @@ impl Engine {
             ground: GroundWorld::default(),
             drops: Vec::new(),
             loot_rng: 7,
+            social: SocialWorld::new(),
         }
     }
 
@@ -298,6 +301,15 @@ impl Engine {
 
     pub fn ground(&self) -> &GroundWorld {
         &self.ground
+    }
+
+    /// P5-T04：社交世界（组队/好友/师徒/摆摊/个人商店）。
+    pub fn social_mut(&mut self) -> &mut SocialWorld {
+        &mut self.social
+    }
+
+    pub fn social(&self) -> &SocialWorld {
+        &self.social
     }
 
     pub fn combat_state(&self, id: EntityId) -> Option<(i64, i64, u32)> {
@@ -801,6 +813,7 @@ impl Engine {
         self.mutes.remove(&id);
         self.combat.remove(&id);
         self.equips.remove(&id);
+        self.social.on_leave(id);
         events
     }
 
@@ -1943,5 +1956,46 @@ mod tests {
                 reason: "no-such-instance"
             }]
         );
+    }
+
+    /// P5-T04 验收：engine Leave → 社交清理（队长移交/收摊/金币账本移除）。
+    #[test]
+    fn social_leave_cleanup_via_engine() {
+        use crate::social::StallEntry;
+        let mut e = engine();
+        let a = e.alloc_entity();
+        let b = e.alloc_entity();
+        e.handle(EngineMsg::Enter {
+            id: a,
+            map: "0".into(),
+            at: MapPoint::new(1, 1),
+        });
+        e.handle(EngineMsg::Enter {
+            id: b,
+            map: "0".into(),
+            at: MapPoint::new(3, 3),
+        });
+        let s = e.social_mut();
+        s.group_create(a).unwrap();
+        s.group_invite(a, b).unwrap();
+        s.set_gold(a, 500);
+        s.stall_open(
+            a,
+            "0",
+            MapPoint::new(1, 1),
+            "t",
+            vec![StallEntry {
+                instance: 1,
+                count: 1,
+                price: 10,
+            }],
+        )
+        .unwrap();
+        s.friend_add("a", "b").unwrap();
+        e.handle(EngineMsg::Leave { id: a });
+        assert!(e.social().stall_of(a).is_none());
+        assert_eq!(e.social().gold(a), 0);
+        assert!(e.social().is_leader(b));
+        assert!(e.social().is_friend("a", "b")); // 持久关系不受掉线影响
     }
 }
