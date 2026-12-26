@@ -9,6 +9,7 @@ pub mod chat;
 pub mod combat;
 pub mod engine;
 pub mod guild;
+pub mod hero;
 pub mod item;
 pub mod map;
 pub mod mob;
@@ -29,6 +30,7 @@ pub use combat::{
 };
 pub use engine::{spawn, Engine, EngineEvent, EngineHandle, EngineMsg};
 pub use guild::{Guild, GuildError, GuildMember, GuildWorld, Rank as GuildRank, WareItem};
+pub use hero::{Hero, HeroConfig, HeroError, HeroJob, HeroMode, HeroOwner, HeroWorld};
 pub use item::{
     make_instance, repair, roll_drops, roll_superior, wear, DropRule, EquipAttrs, EquipDef,
     EquipSet, GroundItem, GroundWorld, ItemError, SLOT_COUNT,
