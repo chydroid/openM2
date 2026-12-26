@@ -7,15 +7,15 @@
 
 ## F1 总控/进程编排（GameCenter → openm2-center）
 
-- [ ] F1.1 进程拉起（gate/login/db/m2/log 编排） | tests: center_spawn_tests | P1-T08
-- [ ] F1.2 健康检查与心跳上报 | tests: center_health_tests | P1-T08
-- [ ] F1.3 kill 进程自动拉活 | tests: center_revive_kill9 | P1-T08, P3-T05
-- [ ] F1.4 多区配置（GateList.ini / DBPort0..8 语义映射） | tests: center_multizone_tests | P3-T05
-- [ ] F1.5 端口拓扑自检（SelGate 5100 vs M2 GatePort 5000 差异对齐） | tests: center_topology_check | P3-T05
-- [ ] F1.6 端口冲突启动报错 | tests: center_port_conflict | P3-T05
-- [ ] F1.7 一键开区流程 | tests: — | P3-T05
+- [x] F1.1 进程拉起（gate/login/db/m2/log 编排） | tests: center::supervisor::tests（spawn/退避）, topology::tests::one_click_zone_expansion | P1-T08
+- [x] F1.2 健康检查与心跳上报 | tests: center::supervisor::tests::tcp_health_probe, metrics::tests::health_report_aggregation | P1-T08
+- [x] F1.3 kill 进程自动拉活 | tests: center::supervisor::tests::killed_process_is_restarted（PID 判别） | P1-T08, P3-T05
+- [x] F1.4 多区配置（GateList.ini / DBPort0..8 语义映射） | tests: center::topology::tests::gate_list_semantic_mapping, valid_multizone_topology | P3-T05
+- [x] F1.5 端口拓扑自检（SelGate 5100 vs M2 GatePort 5000 差异对齐） | tests: center::topology::tests（detects_port_conflict/detects_bad_index/topology_json_roundtrip） | P3-T05
+- [x] F1.6 端口冲突启动报错 | tests: center::topology::tests::occupied_port_detected_at_startup；main --topology 违规 exit 2 | P3-T05
+- [x] F1.7 一键开区流程（拓扑→服务清单展开） | tests: center::topology::tests::one_click_zone_expansion | P3-T05
 - [ ] F1.8 UI 总控面板（进程启停/健康/多区切换/拓扑图） | tests: ui_headless_dashboard | P2-T11, P3-T06
-- [ ] F1.9 Prometheus 指标与健康上报 | tests: — | P3-T05
+- [x] F1.9 Prometheus 指标与健康上报（exposition 生成；admin-api /metrics 路由 P3-T06 接线） | tests: center::metrics::tests（exposition_format/label_escaping） | P3-T05
 - [ ] F1.10 进程优雅停机与退出存盘联动 | tests: — | P2-T08
 
 ## F2 账号认证（LoginSrv → openm2-login）

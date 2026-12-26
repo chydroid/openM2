@@ -1,8 +1,13 @@
-//! openm2-center：进程编排/健康监控（P1-T08，F1）。
+//! openm2-center：进程编排/健康监控（P1-T08 + P3-T05，F1）。
 //!
 //! supervisor：spawn → wait → 退避重启（kill 自动拉活）；TCP 健康探测。
-//! P2 扩展：服务拓扑/选服列表下发；admin-api 暴露状态。
+//! topology：多区配置（GateDBPortN 语义）/端口拓扑自检/启动占用探测（F1.4/5/6）。
+//! metrics：健康汇总 + Prometheus 文本指标（F1.2/F1.9，admin-api /metrics 接线）。
 
+pub mod metrics;
 pub mod supervisor;
+pub mod topology;
 
+pub use metrics::{prometheus_exposition, HealthReport};
 pub use supervisor::{backoff_delay, supervise, tcp_healthy, ServiceSpec, ServiceStatus};
+pub use topology::{parse_gate_list, SharedConfig, Topology, TopologyError, ZoneConfig};

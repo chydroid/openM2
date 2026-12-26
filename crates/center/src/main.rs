@@ -1,10 +1,11 @@
 //! openm2-center 入口：加载 center.json 服务清单并监督拉活。
 //!
-//! 用法：openm2-center [--config center.json]
+//! 用法：openm2-center [--config center.json] [--topology topology.json]
 //! center.json 格式：[{"name":"gate","program":"...","args":[...],"health_addr":"127.0.0.1:7000"}]
-//! 无配置文件时打印用法并退出（P1 不内置默认拓扑，避免臆造路径）。
+//! topology.json（可选，P3-T05）：{shared:{...},zones:[...]}；启动前自检+端口占用探测，
+//! 违规/占用即报错退出（F1.5/F1.6）。无配置文件时打印用法并退出。
 
-use openm2_center::{supervise, tcp_healthy, ServiceSpec};
+use openm2_center::{supervise, tcp_healthy, ServiceSpec, Topology};
 use std::time::Duration;
 
 #[tokio::main]
@@ -34,6 +35,40 @@ async fn main() {
     if specs.is_empty() {
         eprintln!("openm2-center: no services in {config}");
         std::process::exit(2);
+    }
+    // P3-T05：可选拓扑自检（F1.5 静态规则 + F1.6 端口占用），违规拒绝启动。
+    if let Some(path) = args
+        .iter()
+        .position(|a| a == "--topology")
+        .and_then(|i| args.get(i + 1))
+    {
+        let text = match std::fs::read_to_string(path) {
+            Ok(t) => t,
+            Err(e) => {
+                eprintln!("openm2-center: read topology {path} failed: {e}");
+                std::process::exit(2);
+            }
+        };
+        let topo: Topology = match serde_json::from_str(&text) {
+            Ok(t) => t,
+            Err(e) => {
+                eprintln!("openm2-center: parse topology {path} failed: {e}");
+                std::process::exit(2);
+            }
+        };
+        let errs = topo.validate();
+        if !errs.is_empty() {
+            for e in &errs {
+                eprintln!("openm2-center: topology error: {e}");
+            }
+            std::process::exit(2);
+        }
+        let busy = topo.occupied_ports().await;
+        if !busy.is_empty() {
+            eprintln!("openm2-center: ports already in use: {busy:?}");
+            std::process::exit(2);
+        }
+        println!("openm2-center: topology OK ({} zones)", topo.zones.len());
     }
     let mut handles = Vec::new();
     for spec in specs {
