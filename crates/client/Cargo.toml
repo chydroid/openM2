@@ -12,7 +12,9 @@ autobins = false
 openm2-core.workspace = true
 openm2-assets.workspace = true
 openm2-proto.workspace = true
-rune = { workspace = true }
+# tooling：release 构建保留 --snap/--tree headless 冒烟（rune 默认 release 不解析进程参数，
+# is_headless 恒 false 会走 GPU 窗口；C-T14 打包产物冒烟与 CI 三 OS 步骤依赖此 feature）。
+rune = { workspace = true, features = ["tooling"] }
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true

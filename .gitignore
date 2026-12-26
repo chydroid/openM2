@@ -11,4 +11,5 @@ Thumbs.db
 # headless 冒烟产物（CI 上传 artifact，不入库；PNG 基线另存 docs 指定目录）
 panel_*.png
 panel_tree.json
+client_world_tree.json
 __pycache__/
