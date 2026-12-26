@@ -237,7 +237,7 @@ M2Server 为 Delphi 2009+（RTTI 含 `TPair<System.string,System.string>` 泛型
 | CHECKITEMADDVALUEEX | cond | 0x5798b8 | — | semantics-TBD |
 | CHECKGROUPMEMBERCOUNT | cond | 0x5798ec | — | semantics-TBD |
 | CHECKTRANPOINT | cond | 0x579924 | — | semantics-TBD |
-| CHECKMAPQUEST | cond | 0x579950 | — | semantics-TBD |
+| CHECKMAPQUEST | cond | 0x579950 | 地图任务标记 == n（宿主 attrs 键 mapquest:地图名） | recorded |
 | CHECKSTATIONTIME | cond | 0x579978 | — | semantics-TBD |
 | CHECKKIMNEEDLE | cond | 0x5799a8 | — | semantics-TBD |
 | CHECKHPPER | cond | 0x5799d4 | — | semantics-TBD |
@@ -408,8 +408,8 @@ M2Server 为 Delphi 2009+（RTTI 含 `TPair<System.string,System.string>` 泛型
 | CHANGEPKPOINT | act | 0x58273c | 调整 PK 值 | recorded |
 | CHANGEEXP | act | 0x582764 | 调整经验 | recorded |
 | CHANGEJOB | act | 0x582784 | 转职 | recorded |
-| MISSION | act | 0x5827a4 | — | semantics-TBD |
-| MOBPLACE | act | 0x5827c0 | — | semantics-TBD |
+| MISSION | act | 0x5827a4 | 设定任务地图/坐标（MOBPLACE 刷怪地点） | recorded |
+| MOBPLACE | act | 0x5827c0 | 在 MISSION 地点刷任务怪（怪名支持 <$STR(Sn)>；PARAM1..4 随副作用下发） | recorded |
 | SETMEMBERTYPE | act | 0x5827e0 | — | semantics-TBD |
 | SETMEMBERLEVEL | act | 0x582808 | — | semantics-TBD |
 | GAMEGOLD | act | 0x582834 | — | semantics-TBD |

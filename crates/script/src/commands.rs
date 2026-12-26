@@ -40,6 +40,21 @@ fn set_var(ctx: &mut ExecCtx, name: &str, v: i64) -> Result<(), ScriptError> {
     ctx.vars.set_int(name, &scope, v)
 }
 
+/// 字符串参数：裸字符串变量名或 `<$STR(Sn)>` 引用按作用域解析；其余按字面展开。
+fn resolve_str(ctx: &ExecCtx, s: &str) -> Result<String, ScriptError> {
+    let inner = s
+        .strip_prefix("<$STR(")
+        .and_then(|t| t.strip_suffix(")>"))
+        .unwrap_or(s);
+    if let Ok((series, _)) = parse_var(inner) {
+        if series.is_string() {
+            let scope = ctx.scope_for(inner)?;
+            return ctx.vars.get_str(inner, &scope);
+        }
+    }
+    Ok(ctx.expand(s))
+}
+
 fn label_arg(s: &str) -> String {
     s.trim_start_matches('@').to_string()
 }
@@ -647,6 +662,116 @@ pub fn register_batch1(reg: &mut Registry) {
         "CHECKSTRINGLENGTH",
     ] {
         tail_cond(reg, name);
+    }
+
+    // ---- 任务系统（F6.16，P4-T05；QManage/QFunction 等价语义）----
+    // PARAM1..6：任务参数槽（存 builtin 上下文，供 MOBPLACE 消费）。
+    for (name, slot) in [
+        ("PARAM1", "PARAM1"),
+        ("PARAM2", "PARAM2"),
+        ("PARAM3", "PARAM3"),
+        ("PARAM4", "PARAM4"),
+        ("PARAM5", "PARAM5"),
+        ("PARAM6", "PARAM6"),
+    ] {
+        reg.act(name, move |host, ctx, args| {
+            let v = resolve_int(host, ctx, arg(args, 0)?)?;
+            ctx.builtin.insert(slot.to_string(), v.to_string());
+            Ok(Control::Continue)
+        });
+    }
+    // MISSION map x y：设定任务地图/坐标（MOBPLACE 的刷怪地点）。
+    reg.act("MISSION", |host, ctx, args| {
+        let map = arg(args, 0)?.to_string();
+        let x = num(arg(args, 1)?)?;
+        let y = num(arg(args, 2)?)?;
+        ctx.builtin.insert("MISSIONMAP".to_string(), map);
+        ctx.builtin.insert("MISSIONX".to_string(), x.to_string());
+        ctx.builtin.insert("MISSIONY".to_string(), y.to_string());
+        host.effect("MISSION", args);
+        Ok(Control::Continue)
+    });
+    // MOBPLACE 怪名：在 MISSION 地点刷任务怪，PARAM1..4 随副作用下发引擎。
+    reg.act("MOBPLACE", |host, ctx, args| {
+        let name = resolve_str(ctx, arg(args, 0)?)?;
+        let map = ctx
+            .builtin
+            .get("MISSIONMAP")
+            .cloned()
+            .unwrap_or_else(|| ctx.mapname());
+        let x = ctx
+            .builtin
+            .get("MISSIONX")
+            .cloned()
+            .unwrap_or_else(|| "0".to_string());
+        let y = ctx
+            .builtin
+            .get("MISSIONY")
+            .cloned()
+            .unwrap_or_else(|| "0".to_string());
+        let mut full = vec![name, map, x, y];
+        for i in 1..=4 {
+            full.push(
+                ctx.builtin
+                    .get(&format!("PARAM{i}"))
+                    .cloned()
+                    .unwrap_or_else(|| "0".to_string()),
+            );
+        }
+        host.effect("MOBPLACE", &full);
+        Ok(Control::Continue)
+    });
+    // GOQUEST map x y：进入任务地图。
+    reg.act("GOQUEST", |host, _ctx, args| {
+        let map = arg(args, 0)?;
+        let x = num(arg(args, 1)?)?.max(0) as u32;
+        let y = num(arg(args, 2)?)?.max(0) as u32;
+        host.map_move(map, x, y);
+        Ok(Control::Continue)
+    });
+    // ENDQUEST：结束任务（清任务上下文）。
+    reg.act("ENDQUEST", |host, ctx, args| {
+        for k in ["MISSIONMAP", "MISSIONX", "MISSIONY"] {
+            ctx.builtin.remove(k);
+        }
+        host.effect("ENDQUEST", args);
+        Ok(Control::Continue)
+    });
+    // SETMAPQUEST/CHECKMAPQUEST：地图任务标记（宿主 attrs 键 mapquest:地图名）。
+    reg.act("SETMAPQUEST", |host, ctx, args| {
+        let map = arg(args, 0)?.to_ascii_lowercase();
+        let v = resolve_int(host, ctx, arg(args, 1)?)?;
+        host.set_attr(&format!("mapquest:{map}"), v);
+        Ok(Control::Continue)
+    });
+    reg.cond("CHECKMAPQUEST", |host, ctx, args| {
+        let map = arg(args, 0)?.to_ascii_lowercase();
+        let v = resolve_int(host, ctx, arg(args, 1)?)?;
+        Ok(host.query(&format!("mapquest:{map}")) == v)
+    });
+    // RANDSETDAILYQUEST n：随机日常任务编号 [0,n) 存 D1（每日变量）。
+    reg.act("RANDSETDAILYQUEST", |host, ctx, args| {
+        let n = resolve_int(host, ctx, arg(args, 0)?)?.max(1) as u32;
+        let v = host.rand(n) as i64;
+        set_var(ctx, "D1", v)?;
+        Ok(Control::Continue)
+    });
+    // GETRANDOMLINETEXT(Ex) file Sn：名单文件随机一行存字符串变量（空文件置空串）。
+    for name in ["GETRANDOMLINETEXT", "GETRANDOMLINETEXTEX"] {
+        reg.act(name, |host, ctx, args| {
+            let file = arg(args, 0)?;
+            let var = arg(args, 1)?;
+            let count = host.list_count(file);
+            let line = if count == 0 {
+                String::new()
+            } else {
+                let idx = host.rand(count);
+                host.list_get(file, idx)
+            };
+            let scope = ctx.scope_for(var)?;
+            ctx.vars.set_str(var, &scope, &line)?;
+            Ok(Control::Continue)
+        });
     }
 }
 

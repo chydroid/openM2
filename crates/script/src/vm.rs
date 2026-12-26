@@ -31,6 +31,10 @@ pub trait ScriptHost {
     fn list_del(&mut self, file: &str, entry: &str);
     fn list_clear(&mut self, file: &str);
     fn list_count(&self, file: &str) -> u32;
+    /// 取名单文件第 idx 行（越界返回空串；GETRANDOMLINETEXT 用）。
+    fn list_get(&self, _file: &str, _idx: u32) -> String {
+        String::new()
+    }
     /// 长尾命令的通用副作用钩子（默认无操作）。
     fn effect(&mut self, _name: &str, _args: &[String]) {}
 }
@@ -443,6 +447,8 @@ pub mod tests_support {
         pub lists: BTreeMap<String, Vec<String>>,
         pub rng_state: u32,
         pub effects: Vec<(String, Vec<String>)>,
+        /// 任意属性键（mapquest:地图名 等）。
+        pub attrs: BTreeMap<String, i64>,
     }
     impl Default for TestHost {
         fn default() -> Self {
@@ -456,6 +462,7 @@ pub mod tests_support {
                 lists: BTreeMap::new(),
                 rng_state: 0,
                 effects: Vec::new(),
+                attrs: BTreeMap::new(),
             }
         }
     }
@@ -464,7 +471,7 @@ pub mod tests_support {
             match key {
                 "level" => self.level,
                 "gold" => self.gold,
-                _ => 0,
+                _ => self.attrs.get(key).copied().unwrap_or(0),
             }
         }
         fn query_str(&self, key: &str) -> String {
@@ -508,7 +515,9 @@ pub mod tests_support {
             match key {
                 "level" => self.level = v,
                 "gold" => self.gold = v,
-                _ => {}
+                _ => {
+                    self.attrs.insert(key.to_string(), v);
+                }
             }
         }
         fn rand(&mut self, n: u32) -> u32 {
@@ -538,6 +547,13 @@ pub mod tests_support {
         }
         fn list_count(&self, file: &str) -> u32 {
             self.lists.get(file).map(|v| v.len() as u32).unwrap_or(0)
+        }
+        fn list_get(&self, file: &str, idx: u32) -> String {
+            self.lists
+                .get(file)
+                .and_then(|v| v.get(idx as usize))
+                .cloned()
+                .unwrap_or_default()
         }
         fn effect(&mut self, name: &str, args: &[String]) {
             self.effects.push((name.to_string(), args.to_vec()));

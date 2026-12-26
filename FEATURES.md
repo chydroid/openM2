@@ -91,7 +91,7 @@
 - [x] F6.13 掉落与拾取 | tests: m2::item::tests::drop_chance_boundaries, m2::item::tests::ground_ownership_and_ttl, m2::engine::tests::attack_drop_pickup_flow | P5-T03
 - [x] F6.14 交易（玩家↔玩家） | tests: m2::social::tests::stall_trade_flow, bot::combat_trade::tests::trade_bot_full_flow | P5-T03
 - [x] F6.15 NPC 对话/商店（MerChant） | tests: script::scenarios::tests::tavern_buy_success_and_fail, script::scenarios::tests::shop_open_listing, script::scenarios::tests::shop_buy_and_accounting, script::scenarios::tests::shop_buy_without_listing | P4-T05
-- [ ] F6.16 任务系统（QManage/QFunction） | tests: scripts_quest_tests | P4-T05
+- [x] F6.16 任务系统（QManage/QFunction） | tests: script::scenarios::tests::quest_level_gate, script::scenarios::tests::quest_accept_and_spawn_flow, script::scenarios::tests::quest_finish_reward_and_gate, script::scenarios::tests::quest_daily_random_in_range | P4-T05
 - [x] F6.17 组队 | tests: m2::social::tests::group_lifecycle, m2::social::tests::group_full_and_self_target, m2::engine::tests::social_leave_cleanup_via_engine | P5-T04
 - [x] F6.18 好友/师徒 | tests: m2::social::tests::friends_and_blacklist, m2::social::tests::friend_limit, m2::social::tests::mentor_lifecycle | P5-T04
 - [x] F6.19 摆摊/个人商店 | tests: m2::social::tests::stall_trade_flow, m2::social::tests::stall_invalid_entries, m2::social::tests::personal_shop_flow | P5-T04

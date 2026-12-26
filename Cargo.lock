@@ -1144,6 +1144,7 @@ version = "0.0.1"
 dependencies = [
  "argon2",
  "openm2-core",
+ "serde_json",
  "sha2",
  "sqlx",
  "thiserror",

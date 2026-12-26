@@ -13,6 +13,7 @@ use crate::vm::{run, ExecCtx, Program, Registry};
 const MOWANGLING: &str = include_str!("../../../tests/scripts/mowangling.txt");
 const TAVERN: &str = include_str!("../../../tests/scripts/tavern.txt");
 const SHOP: &str = include_str!("../../../tests/scripts/personal_shop.txt");
+const QUEST: &str = include_str!("../../../tests/scripts/quest.txt");
 
 struct Rig {
     prog: Program,
@@ -209,4 +210,112 @@ fn shop_buy_without_listing() {
     let out = r.run("buy", 0);
     assert_eq!(out.say, vec!["无货或金币不足（单价 500）。"]);
     assert_eq!(r.host.items.get("金币"), Some(&500));
+}
+
+// ---- F6.16 任务系统（QManage/QFunction 等价）----
+
+#[test]
+fn quest_level_gate() {
+    let mut r = Rig::new(QUEST);
+    r.host.level = 10;
+    let out = r.run("main", 0);
+    assert_eq!(out.say, vec!["需要等级 20 才能接取任务。"]);
+    assert!(r.host.moves.is_empty());
+    assert!(out.errors.is_empty());
+}
+
+#[test]
+fn quest_accept_and_spawn_flow() {
+    let mut r = Rig::new(QUEST);
+    r.host.level = 25;
+    r.host.lists.insert(
+        "quest_mobs.txt".into(),
+        vec!["任务小怪".into(), "任务精英".into()],
+    );
+    let out = r.run("main", 0);
+    assert!(out.errors.is_empty(), "{:?}", out.errors);
+    // GOQUEST 传送 + 地图任务标记 + 波次定时器
+    assert_eq!(r.host.moves, vec![("q001".into(), 50, 60)]);
+    assert_eq!(r.host.attrs.get("mapquest:q001"), Some(&1));
+    assert_eq!(r.timers.len(), 1);
+    // 同日再接被拒
+    let out2 = r.run("main", 1);
+    assert_eq!(out2.say, vec!["今日任务已完成，明日再来。"]);
+    // 30 tick 后刷怪：随机行文本选怪 + MISSION 坐标 + PARAM 参数链
+    let due = r.timers.due(30);
+    assert_eq!(due.len(), 1);
+    assert_eq!(due[0].1, "spawn");
+    let out = r.run("spawn", 30);
+    assert!(out.errors.is_empty(), "{:?}", out.errors);
+    let mob = r
+        .host
+        .effects
+        .iter()
+        .find(|(n, _)| n == "MOBPLACE")
+        .expect("MOBPLACE 副作用");
+    assert!(
+        mob.1[0] == "任务小怪" || mob.1[0] == "任务精英",
+        "MOBPLACE args={:?}",
+        mob.1
+    );
+    assert_eq!(&mob.1[1..], ["q001", "58", "43", "31", "20", "1", "0"]);
+    // 周期顺延；M0 计数到 3 后停表
+    for t in [60, 90] {
+        assert_eq!(r.timers.due(t).len(), 1);
+        let out = r.run("spawn", t);
+        assert!(out.errors.is_empty());
+    }
+    let out = r.run("spawn", 120);
+    assert!(out.errors.is_empty());
+    assert!(r
+        .host
+        .msgs
+        .iter()
+        .any(|(_, t)| t.contains("阻击任务已结束")));
+    assert_eq!(r.timers.due(150).len(), 0);
+    assert_eq!(
+        r.host
+            .effects
+            .iter()
+            .filter(|(n, _)| n == "MOBPLACE")
+            .count(),
+        3
+    );
+}
+
+#[test]
+fn quest_finish_reward_and_gate() {
+    let mut r = Rig::new(QUEST);
+    // 未接任务：无标记被拒
+    let out = r.run("finish", 0);
+    assert_eq!(out.say, vec!["没有进行中的任务。"]);
+    assert!(!r.host.items.contains_key("任务奖章"));
+    // 接取后完成：奖励 + 标记清零 + ENDQUEST
+    r.host.level = 25;
+    r.run("main", 0);
+    let out = r.run("finish", 10);
+    assert!(out.errors.is_empty(), "{:?}", out.errors);
+    assert!(out.closed);
+    assert_eq!(r.host.items.get("任务奖章"), Some(&1));
+    assert_eq!(r.host.attrs.get("mapquest:q001"), Some(&0));
+    assert!(r.host.effects.iter().any(|(n, _)| n == "ENDQUEST"));
+    // 重复领奖被拒
+    let out2 = r.run("finish", 11);
+    assert_eq!(out2.say, vec!["没有进行中的任务。"]);
+    assert_eq!(r.host.items.get("任务奖章"), Some(&1));
+}
+
+#[test]
+fn quest_daily_random_in_range() {
+    for seed in 0u32..8 {
+        let mut r = Rig::new(QUEST);
+        r.host.rng_state = seed;
+        let out = r.run("pickdaily", 0);
+        assert!(out.errors.is_empty());
+        let v = r.vars.get_int("D1", "day:alice").unwrap();
+        assert!((0..3).contains(&v), "seed={seed}: D1={v}");
+        // 跨日清零后重新随机
+        r.vars.reset_daily();
+        assert_eq!(r.vars.get_int("D1", "day:alice").unwrap(), 0);
+    }
 }

@@ -1,0 +1,59 @@
+; 任务系统等价场景脚本（净室自建，F6.16/P4-T05；QManage/QFunction 语义）
+; 玩法：20 级门槛 → 每日一次（D2）→ GOQUEST 进任务地图 → 地图任务标记 →
+;       波次刷怪（随机行文本选怪 + MISSION 坐标 + PARAM 参数 + MOBPLACE）→ 完成奖励
+[@main]
+#IF
+CHECKLEVEL 20
+#ACT
+GOTO @daily
+#ELSESAY
+需要等级 20 才能接取任务。
+
+[@daily]
+#IF
+EQUAL D2 1
+#SAY
+今日任务已完成，明日再来。
+#ELSEACT
+SET D2 1
+GOQUEST q001 50 60
+SETMAPQUEST q001 1
+MOV M0 0
+SETONTIMER 0 30 @spawn
+SENDMSG 5 任务开始：阻击怪物！
+
+[@spawn]
+#IF
+SMALL M0 3
+#ACT
+GETRANDOMLINETEXT quest_mobs.txt S0
+MISSION q001 58 43
+PARAM1 31
+PARAM2 20
+PARAM3 1
+PARAM4 0
+MOBPLACE <$STR(S0)>
+INC M0 1
+SENDMSG 5 任务怪物出现。
+break
+#ELSEACT
+SETOFFTIMER 0
+SENDMSG 5 阻击任务已结束，回去领赏吧。
+
+[@finish]
+#IF
+CHECKMAPQUEST q001 1
+#ACT
+SETMAPQUEST q001 0
+GIVE 任务奖章 1
+CHANGEEXP +10000
+ENDQUEST
+SENDMSG 0 任务完成，获得奖励！
+CLOSE
+#ELSESAY
+没有进行中的任务。
+
+[@pickdaily]
+#ACT
+RANDSETDAILYQUEST 3
+SENDMSG 5 今日日常编号 <$INT(D1)>。
