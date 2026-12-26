@@ -10,6 +10,8 @@ pub mod moderation;
 pub mod password;
 
 pub use account::{Account, AccountStore, NewAccount, MIGRATOR};
-pub use character::{Character, CharacterStore, NewCharacter, Progress, MAX_CHARS_PER_ACCOUNT};
+pub use character::{
+    Character, CharacterStore, NewCharacter, Progress, RankKind, MAX_CHARS_PER_ACCOUNT,
+};
 pub use error::DbError;
 pub use moderation::{DenyLists, Moderation, ModerationSwitches, NameFilter};

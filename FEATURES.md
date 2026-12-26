@@ -100,8 +100,8 @@
 - [ ] F6.22 跨服 SpanRegion（:7777 协议） | tests: m2_span_dualzone_tests | P6-T02
 - [ ] F6.23 英雄系统（召唤/跟随/合击） | tests: scripts_hero_service_tests | P6-T03
 - [ ] F6.24 元宝/充值接口（SendSMS 语义，支付网关可插拔） | tests: m2_pay_reconcile_tests | P6-T04
-- [ ] F6.25 离线挂机（AutoLoadOffline 语义） | tests: m2_offline_tests | P3-T03
-- [ ] F6.26 排行榜 | tests: m2_rank_tests | P3-T03
+- [x] F6.25 离线挂机（AutoLoadOffline 语义：时长折算/封顶/防重复计费/时钟回拨安全） | tests: m2::offline::tests（3 项） | P3-T03
+- [x] F6.26 排行榜（等级/经验双维度 Top-N，TTL 缓存，确定性 tie-break） | tests: m2::rank::tests（3 项）+ db::character::rank_top_order_and_deleted_excluded | P3-T03
 - [ ] F6.27 定时器轮（刷新/存盘/城堡战时间轮） | tests: m2_timer_wheel_tests | P2-T04
 - [ ] F6.28 IP 库（QQWry 地域显示） | tests: m2_ipgeo_tests | P6-T06
 - [ ] F6.29 地图分片 actor 优化（基准不劣化） | tests: bench_map_shard | P6-T10

@@ -57,6 +57,15 @@ pub struct Progress<'a> {
     pub now: i64,
 }
 
+/// 排行榜维度（P3-T03，F6.26）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RankKind {
+    /// 等级优先，同等级比经验。
+    Level,
+    /// 经验优先，同经验比等级。
+    Exp,
+}
+
 /// 角色库句柄（与 AccountStore 同库）。
 #[derive(Clone)]
 pub struct CharacterStore {
@@ -127,6 +136,16 @@ impl CharacterStore {
         Ok(row_to_character(&row))
     }
 
+    /// 按 ID 查存活角色（无账号约束；离线结算等服务器内部路径，P3-T03）。
+    pub async fn get_by_id(&self, id: CharacterId) -> Result<Character, DbError> {
+        let row = sqlx::query("SELECT * FROM character WHERE id = ? AND deleted_at = 0")
+            .bind(id.0 as i64)
+            .fetch_optional(&self.pool)
+            .await?
+            .ok_or_else(|| DbError::NotFound(id.to_string()))?;
+        Ok(row_to_character(&row))
+    }
+
     /// 按 ID 查存活角色（选角校验：必须属于该账号）。
     pub async fn get_for_account(
         &self,
@@ -170,6 +189,20 @@ impl CharacterStore {
             .execute(&self.pool)
             .await?;
         Ok(r.rows_affected() > 0)
+    }
+
+    /// 排行榜 Top-N（仅存活角色；同分按 id 升序保证确定性，P3-T03）。
+    pub async fn top(&self, kind: RankKind, limit: u32) -> Result<Vec<Character>, DbError> {
+        let order = match kind {
+            RankKind::Level => "level DESC, exp DESC, id ASC",
+            RankKind::Exp => "exp DESC, level DESC, id ASC",
+        };
+        let sql = format!("SELECT * FROM character WHERE deleted_at = 0 ORDER BY {order} LIMIT ?");
+        let rows = sqlx::query(&sql)
+            .bind(limit as i64)
+            .fetch_all(&self.pool)
+            .await?;
+        Ok(rows.iter().map(row_to_character).collect())
     }
 
     /// 更新在线位置/等级（存盘路径 P2-T08 调用）。
@@ -312,6 +345,52 @@ mod tests {
         assert!(!chars.set_mute(c1, 9999).await.unwrap());
         // 不存在的角色
         assert!(!chars.set_mute(CharacterId(99999), 1).await.unwrap());
+    }
+
+    #[tokio::test]
+    async fn rank_top_order_and_deleted_excluded() {
+        let (acc, chars, acc_id) = fixture().await;
+        let acc2 = acc
+            .create(NewAccount {
+                name: "tester2",
+                password: "pw-123456",
+                quiz1: "q",
+                answer1: "a",
+                quiz2: "",
+                answer2: "",
+                reg_ip: "127.0.0.1",
+                reg_time: 1,
+            })
+            .await
+            .unwrap();
+        let c1 = chars.create(new_char(acc_id, "Low")).await.unwrap();
+        let c2 = chars.create(new_char(acc_id, "High")).await.unwrap();
+        let c3 = chars.create(new_char(acc2, "Mid")).await.unwrap();
+        let p = |level: i64, exp: i64, now: i64| Progress {
+            map: "0",
+            pos: MapPoint::new(1, 1),
+            level,
+            hp: 10,
+            mp: 10,
+            exp,
+            now,
+        };
+        chars.save_progress(c1, p(5, 900, 10)).await.unwrap();
+        chars.save_progress(c2, p(10, 100, 10)).await.unwrap();
+        chars.save_progress(c3, p(10, 500, 10)).await.unwrap();
+        // 等级榜：High(10,100) vs Mid(10,500) → 同级比经验 Mid 在前
+        let top = chars.top(RankKind::Level, 10).await.unwrap();
+        let names: Vec<&str> = top.iter().map(|c| c.name.as_str()).collect();
+        assert_eq!(names, ["Mid", "High", "Low"]);
+        // 经验榜：Low(900) > Mid(500) > High(100)
+        let top = chars.top(RankKind::Exp, 2).await.unwrap();
+        let names: Vec<&str> = top.iter().map(|c| c.name.as_str()).collect();
+        assert_eq!(names, ["Low", "Mid"]);
+        // 软删角色不入榜
+        chars.soft_delete(c3, acc2, 20).await.unwrap();
+        let top = chars.top(RankKind::Level, 10).await.unwrap();
+        assert_eq!(top.len(), 2);
+        assert_eq!(top[0].name, "High");
     }
 
     #[tokio::test]
