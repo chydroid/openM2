@@ -4,7 +4,9 @@ description = "共享类型：ID/坐标/物品定义/错误类型（F6 基座，
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-# 规划依赖（§3.3）：最底层，不依赖其他 openm2 crate；后续引 thiserror。
+# 规划依赖（§3.3）：最底层，不依赖其他 openm2 crate。
+[dependencies]
+thiserror.workspace = true
 
 [lib]
 name = "openm2_core"

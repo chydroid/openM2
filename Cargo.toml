@@ -44,6 +44,7 @@ openm2-admin-api = { path = "crates/admin-api" }
 # 后续阶段按需启用：tokio / bytes / thiserror / anyhow / tracing / sqlx / encoding_rs / axum / tonic / rhai / wasmtime
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+thiserror = "2"
 # Gate-0（P0-T03）pin：全 workspace 统一 rev，升级走独立 PR + headless 回归（§2.1/§7.1）。
 # 证据：.sinocode/gate0_report.md、.sinocode/gate0/rune_pin.txt（2026-12-25 ls-remote dev HEAD）。
 rune = { git = "https://github.com/anomalyco/rune", rev = "fe9b5cfd5409a32d66958d3ecad4645197ae2c75" }
