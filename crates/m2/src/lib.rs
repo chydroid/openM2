@@ -17,6 +17,7 @@ pub mod rank;
 pub mod save;
 pub mod sel;
 pub mod social;
+pub mod span;
 pub mod speed;
 
 pub use aoi::{Aoi, AoiEvent, VIEW_RADIUS};
@@ -41,4 +42,5 @@ pub use sel::{SelError, SelService, Selected};
 pub use social::{
     Group, PersonalShop, ShopEntry, SocialError, SocialWorld, Stall, StallEntry, MAX_GROUP,
 };
+pub use span::{spawn_master, MasterCore, Session as SpanSession, SpanConfig, Visitor};
 pub use speed::{MoveKind, SpeedDetector, Verdict};
