@@ -7,8 +7,10 @@ pub mod aoi;
 pub mod engine;
 pub mod map;
 pub mod sel;
+pub mod speed;
 
 pub use aoi::{Aoi, AoiEvent, VIEW_RADIUS};
 pub use engine::{spawn, Engine, EngineEvent, EngineHandle, EngineMsg};
 pub use map::{Map, MapError, MapSet, Tile};
 pub use sel::{SelError, SelService, Selected};
+pub use speed::{MoveKind, SpeedDetector, Verdict};

@@ -11,6 +11,7 @@ use tokio::sync::mpsc;
 
 use crate::aoi::{Aoi, AoiEvent};
 use crate::map::{Map, MapSet};
+use crate::speed::{MoveKind, SpeedDetector, Verdict};
 
 /// 引擎输入消息。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -23,8 +24,17 @@ pub enum EngineMsg {
     },
     /// 实体离开地图（断线/换图）。
     Leave { id: EntityId },
-    /// 沿方向走一步（坐标校验 + 阻挡判定在引擎内）。
+    /// 沿方向走一步（无时间戳兼容入口；速度检测用 Move）。
     Walk { id: EntityId, dir: Direction },
+    /// 带时间戳的移动（P2-T06：走/跑 + 速度检测；跑为快步频，P2 仍一步一格）。
+    Move {
+        id: EntityId,
+        dir: Direction,
+        kind: MoveKind,
+        now_ms: u64,
+    },
+    /// 原地转向（P2-T06）。
+    Turn { id: EntityId, dir: Direction },
     /// 定时心跳（P2 仅计数；定时器轮 P3 扩展）。
     Tick { seq: u64 },
     /// 关闭消息泵。
@@ -53,6 +63,21 @@ pub enum EngineEvent {
         id: EntityId,
         reason: &'static str,
     },
+    /// 转向生效。
+    Turned {
+        id: EntityId,
+        dir: Direction,
+    },
+    /// 超速回退（OverSpeedSendBack：客户端拉回 at）。
+    SpeedSendBack {
+        id: EntityId,
+        at: MapPoint,
+    },
+    /// 累计超速踢线（KickOverSpeed；实体已移除）。
+    Kicked {
+        id: EntityId,
+        reason: &'static str,
+    },
     Aoi(AoiEvent),
     Ticked {
         seq: u64,
@@ -71,6 +96,8 @@ pub struct Engine {
     maps: MapSet,
     entities: HashMap<EntityId, EntityLoc>,
     aois: HashMap<String, Aoi>,
+    facing: HashMap<EntityId, Direction>,
+    speed: SpeedDetector,
     next_entity: u64,
     ticks: u64,
 }
@@ -81,9 +108,21 @@ impl Engine {
             maps,
             entities: HashMap::new(),
             aois: HashMap::new(),
+            facing: HashMap::new(),
+            speed: SpeedDetector::default_policy(),
             next_entity: 1,
             ticks: 0,
         }
+    }
+
+    /// 自定义速度策略（测试/配置用）。
+    pub fn with_speed_policy(mut self, speed: SpeedDetector) -> Self {
+        self.speed = speed;
+        self
+    }
+
+    pub fn facing(&self, id: EntityId) -> Option<Direction> {
+        self.facing.get(&id).copied()
     }
 
     /// 分配新实体 ID（测试/bot 用；正式 ID 由 db 层分配）。
@@ -119,6 +158,22 @@ impl Engine {
             EngineMsg::Enter { id, map, at } => self.enter(id, &map, at),
             EngineMsg::Leave { id } => self.leave(id),
             EngineMsg::Walk { id, dir } => self.walk(id, dir),
+            EngineMsg::Move {
+                id,
+                dir,
+                kind,
+                now_ms,
+            } => self.timed_move(id, dir, kind, now_ms),
+            EngineMsg::Turn { id, dir } => {
+                if !self.entities.contains_key(&id) {
+                    return vec![EngineEvent::MoveRejected {
+                        id,
+                        reason: "not-in-world",
+                    }];
+                }
+                self.facing.insert(id, dir);
+                vec![EngineEvent::Turned { id, dir }]
+            }
             EngineMsg::Tick { seq } => {
                 self.ticks += 1;
                 vec![EngineEvent::Ticked { seq }]
@@ -166,7 +221,40 @@ impl Engine {
         if let Some(aoi) = self.aois.get_mut(&loc.map) {
             events.extend(aoi.leave(id).into_iter().map(EngineEvent::Aoi));
         }
+        self.facing.remove(&id);
+        self.speed.forget(id);
         events
+    }
+
+    /// 带速度检测的移动（P2-T06）。
+    fn timed_move(
+        &mut self,
+        id: EntityId,
+        dir: Direction,
+        kind: MoveKind,
+        now_ms: u64,
+    ) -> Vec<EngineEvent> {
+        let Some(loc) = self.entities.get(&id).cloned() else {
+            return vec![EngineEvent::MoveRejected {
+                id,
+                reason: "not-in-world",
+            }];
+        };
+        match self.speed.check(id, kind, now_ms) {
+            Verdict::Ok => {
+                self.facing.insert(id, dir);
+                self.walk(id, dir)
+            }
+            Verdict::SendBack => vec![EngineEvent::SpeedSendBack { id, at: loc.at }],
+            Verdict::Kick => {
+                let mut events = self.leave(id);
+                events.push(EngineEvent::Kicked {
+                    id,
+                    reason: "over-speed",
+                });
+                events
+            }
+        }
     }
 
     fn walk(&mut self, id: EntityId, dir: Direction) -> Vec<EngineEvent> {
@@ -438,6 +526,116 @@ mod tests {
             vec![EngineEvent::Ticked { seq: 7 }]
         );
         assert_eq!(e.ticks(), 1);
+    }
+
+    #[test]
+    fn timed_move_run_and_turn() {
+        let mut e = engine().with_speed_policy(SpeedDetector::new(600, 250, 3));
+        let id = e.alloc_entity();
+        e.handle(EngineMsg::Enter {
+            id,
+            map: "0".into(),
+            at: MapPoint::new(0, 0),
+        });
+        // 跑步节奏 250ms 合规
+        let ev = e.handle(EngineMsg::Move {
+            id,
+            dir: Direction::Right,
+            kind: MoveKind::Run,
+            now_ms: 0,
+        });
+        assert!(ev.contains(&EngineEvent::Moved {
+            id,
+            from: MapPoint::new(0, 0),
+            to: MapPoint::new(1, 0),
+            dir: Direction::Right
+        }));
+        assert_eq!(e.facing(id), Some(Direction::Right));
+        let ev = e.handle(EngineMsg::Move {
+            id,
+            dir: Direction::Down,
+            kind: MoveKind::Run,
+            now_ms: 250,
+        });
+        assert!(ev.iter().any(|ev| matches!(ev, EngineEvent::Moved { .. })));
+        // 转向：原地不动
+        let ev = e.handle(EngineMsg::Turn {
+            id,
+            dir: Direction::Up,
+        });
+        assert_eq!(
+            ev,
+            vec![EngineEvent::Turned {
+                id,
+                dir: Direction::Up
+            }]
+        );
+        assert_eq!(e.facing(id), Some(Direction::Up));
+        assert_eq!(e.position(id), Some(MapPoint::new(1, 1)));
+        // 未进图实体转向被拒
+        let ghost = e.alloc_entity();
+        assert_eq!(
+            e.handle(EngineMsg::Turn {
+                id: ghost,
+                dir: Direction::Up
+            }),
+            vec![EngineEvent::MoveRejected {
+                id: ghost,
+                reason: "not-in-world"
+            }]
+        );
+    }
+
+    #[test]
+    fn overspeed_sendback_then_kick() {
+        let mut e = engine().with_speed_policy(SpeedDetector::new(600, 250, 3));
+        let id = e.alloc_entity();
+        e.handle(EngineMsg::Enter {
+            id,
+            map: "0".into(),
+            at: MapPoint::new(0, 0),
+        });
+        e.handle(EngineMsg::Move {
+            id,
+            dir: Direction::Right,
+            kind: MoveKind::Walk,
+            now_ms: 0,
+        });
+        // 超速 → SendBack，位置不变
+        let ev = e.handle(EngineMsg::Move {
+            id,
+            dir: Direction::Down,
+            kind: MoveKind::Walk,
+            now_ms: 100,
+        });
+        assert_eq!(
+            ev,
+            vec![EngineEvent::SpeedSendBack {
+                id,
+                at: MapPoint::new(1, 0)
+            }]
+        );
+        assert_eq!(e.position(id), Some(MapPoint::new(1, 0)));
+        // 连续超速累计到阈值 → 踢线并移除实体
+        e.handle(EngineMsg::Move {
+            id,
+            dir: Direction::Down,
+            kind: MoveKind::Walk,
+            now_ms: 200,
+        });
+        let ev = e.handle(EngineMsg::Move {
+            id,
+            dir: Direction::Down,
+            kind: MoveKind::Walk,
+            now_ms: 300,
+        });
+        assert!(ev.contains(&EngineEvent::Kicked {
+            id,
+            reason: "over-speed"
+        }));
+        assert!(ev.contains(&EngineEvent::Left { id }));
+        assert_eq!(e.entity_count(), 0);
+        assert_eq!(e.facing(id), None);
     }
 
     #[tokio::test]
