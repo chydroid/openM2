@@ -212,14 +212,31 @@ pub struct GroundItem {
     pub expire_at: u64,
 }
 
-/// 地面物品世界。
-#[derive(Debug, Default)]
+/// 地面物品世界（保护期/TTL 为世界策略，item.md §4 可配）。
+#[derive(Debug)]
 pub struct GroundWorld {
     items: BTreeMap<u64, GroundItem>,
     next_id: u64,
+    protect_ms: u64,
+    ttl_ms: u64,
+}
+
+impl Default for GroundWorld {
+    fn default() -> Self {
+        Self::new(500, 2000)
+    }
 }
 
 impl GroundWorld {
+    pub fn new(protect_ms: u64, ttl_ms: u64) -> Self {
+        Self {
+            items: BTreeMap::new(),
+            next_id: 0,
+            protect_ms,
+            ttl_ms,
+        }
+    }
+
     pub fn spawn(
         &mut self,
         map: &str,
@@ -228,8 +245,6 @@ impl GroundWorld {
         count: u32,
         owner: u64,
         now: u64,
-        protect_ms: u64,
-        ttl_ms: u64,
     ) -> u64 {
         self.next_id += 1;
         let id = self.next_id;
@@ -242,8 +257,8 @@ impl GroundWorld {
                 std_idx,
                 count,
                 owner,
-                protect_until: now + protect_ms,
-                expire_at: now + ttl_ms,
+                protect_until: now + self.protect_ms,
+                expire_at: now + self.ttl_ms,
             },
         );
         id
@@ -488,16 +503,16 @@ mod tests {
     fn ground_ownership_and_ttl() {
         let mut w = GroundWorld::default();
         let p = MapPoint::new(10, 10);
-        let id = w.spawn("0", p, 1, 1, 77, 1000, 500, 2000);
+        let id = w.spawn("0", p, 1, 1, 77, 1000);
         // 保护期内他人不可拾
         assert_eq!(w.pickup(id, 88, 1200), Err(ItemError::Protected(1500)));
         // 归属者可拾（重新生成）
-        let id2 = w.spawn("0", p, 1, 1, 77, 1000, 500, 2000);
+        let id2 = w.spawn("0", p, 1, 1, 77, 1000);
         assert!(w.pickup(id2, 77, 1200).is_ok());
         // 保护期后公共可拾
         assert!(w.pickup(id, 88, 1600).is_ok());
         // TTL 过期
-        let id3 = w.spawn("0", p, 2, 5, 0, 1000, 0, 2000);
+        let id3 = w.spawn("0", p, 2, 5, 0, 1000);
         assert_eq!(w.pickup(id3, 1, 3000), Err(ItemError::UnknownGround(id3)));
         assert_eq!(w.tick_expire(3000), 1);
         assert!(w.is_empty());
