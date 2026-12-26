@@ -274,6 +274,125 @@ pub fn parse_pak_txt(text: &str) -> Vec<PakEntry> {
     out
 }
 
+/// openpak 容器（F12.16，净室自定格式）：多个 openwzl 文件的命名打包。
+///
+/// 布局：`OPAK` + version(u32=1) + count(u32) + count×(name[32] + off(u32) + len(u32)) + 数据区。
+/// 数据区内容寻址：字节相同的 openwzl 只存一份（optimize 即去重重建）。
+/// 原版加密 PAK 不在范围（净室禁止解密）；pak.txt 口令仅提示忽略。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Pak {
+    pub entries: Vec<PakFile>,
+}
+
+/// openpak 内一个命名 openwzl。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PakFile {
+    pub name: String,
+    pub wzl: Wzl,
+}
+
+const PAK_MAGIC: &[u8; 4] = b"OPAK";
+const PAK_NAME_LEN: usize = 32;
+const PAK_ENTRY_LEN: usize = PAK_NAME_LEN + 8;
+
+impl Pak {
+    /// 序列化（相同 openwzl 字节自动共享存储）。
+    pub fn to_bytes(&self) -> Result<Vec<u8>, AssetError> {
+        if self.entries.is_empty() {
+            return Err(AssetError::EmptyContainer);
+        }
+        let mut blobs: Vec<Vec<u8>> = Vec::with_capacity(self.entries.len());
+        let mut names: Vec<[u8; PAK_NAME_LEN]> = Vec::with_capacity(self.entries.len());
+        for e in &self.entries {
+            let nb = e.name.as_bytes();
+            if e.name.is_empty() || nb.len() > PAK_NAME_LEN || !e.name.is_ascii() {
+                return Err(AssetError::BadTitle);
+            }
+            let mut name = [0u8; PAK_NAME_LEN];
+            name[..nb.len()].copy_from_slice(nb);
+            names.push(name);
+            blobs.push(e.wzl.to_bytes()?);
+        }
+        let header_len = 12 + self.entries.len() * PAK_ENTRY_LEN;
+        // 内容寻址：相同字节 → 同一偏移
+        let mut shared: std::collections::HashMap<Vec<u8>, (u32, u32)> =
+            std::collections::HashMap::new();
+        let mut body = Vec::new();
+        let mut metas: Vec<(u32, u32)> = Vec::with_capacity(self.entries.len());
+        for blob in &blobs {
+            let meta = match shared.get(blob) {
+                Some(&m) => m,
+                None => {
+                    let off = (header_len + body.len()) as u32;
+                    let len = blob.len() as u32;
+                    body.extend_from_slice(blob);
+                    shared.insert(blob.clone(), (off, len));
+                    (off, len)
+                }
+            };
+            metas.push(meta);
+        }
+        let mut out = Vec::with_capacity(header_len + body.len());
+        out.extend_from_slice(PAK_MAGIC);
+        out.extend_from_slice(&1u32.to_le_bytes());
+        out.extend_from_slice(&(self.entries.len() as u32).to_le_bytes());
+        for (name, (off, len)) in names.iter().zip(&metas) {
+            out.extend_from_slice(name);
+            out.extend_from_slice(&off.to_le_bytes());
+            out.extend_from_slice(&len.to_le_bytes());
+        }
+        out.extend_from_slice(&body);
+        Ok(out)
+    }
+
+    /// 解析（允许共享偏移；每个 blob 必须是合法 openwzl）。
+    pub fn from_bytes(d: &[u8]) -> Result<Self, AssetError> {
+        if d.get(..4) != Some(PAK_MAGIC) {
+            return Err(AssetError::UnsupportedFormat);
+        }
+        if u32le(d, 4)? != 1 {
+            return Err(AssetError::UnsupportedFormat);
+        }
+        let count = u32le(d, 8)? as usize;
+        if count == 0 {
+            return Err(AssetError::EmptyContainer);
+        }
+        let header_len = 12 + count * PAK_ENTRY_LEN;
+        if header_len > d.len() {
+            return Err(AssetError::Truncated);
+        }
+        let mut entries = Vec::with_capacity(count);
+        for i in 0..count {
+            let base = 12 + i * PAK_ENTRY_LEN;
+            let name_raw = &d[base..base + PAK_NAME_LEN];
+            if !name_raw.is_ascii() {
+                return Err(AssetError::BadTitle);
+            }
+            let end = name_raw.iter().position(|&b| b == 0).unwrap_or(PAK_NAME_LEN);
+            if end == 0 {
+                return Err(AssetError::BadTitle);
+            }
+            let name = String::from_utf8_lossy(&name_raw[..end]).into_owned();
+            let off = u32le(d, base + PAK_NAME_LEN)? as usize;
+            let len = u32le(d, base + PAK_NAME_LEN + 4)? as usize;
+            if off < header_len || off + len > d.len() {
+                return Err(AssetError::BadIndex);
+            }
+            let wzl = Wzl::from_bytes(&d[off..off + len])?;
+            entries.push(PakFile { name, wzl });
+        }
+        Ok(Self { entries })
+    }
+}
+
+/// optimize：去重重建，返回 (新字节, 节省字节数)。幂等（已去重输入节省 0）。
+pub fn pak_optimize(d: &[u8]) -> Result<(Vec<u8>, usize), AssetError> {
+    let pak = Pak::from_bytes(d)?;
+    let out = pak.to_bytes()?;
+    let saved = d.len().saturating_sub(out.len());
+    Ok((out, saved))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -426,5 +545,99 @@ mod tests {
         assert_eq!(entries[3].display(), "data/D.pak|***");
         // 展示不含明文口令
         assert!(!entries.iter().any(|e| e.display().contains("secret")));
+    }
+
+    fn wzl(title: &str, seed: u8) -> Wzl {
+        Wzl {
+            title: title.into(),
+            images: vec![img(4, 3, seed)],
+        }
+    }
+
+    #[test]
+    fn pak_roundtrip_multi_file() {
+        let pak = Pak {
+            entries: vec![
+                PakFile { name: "hum.openwzl".into(), wzl: wzl("hum", 1) },
+                PakFile { name: "weapon.openwzl".into(), wzl: wzl("weapon", 9) },
+            ],
+        };
+        let bytes = pak.to_bytes().unwrap();
+        assert_eq!(&bytes[..4], b"OPAK");
+        let back = Pak::from_bytes(&bytes).unwrap();
+        assert_eq!(back, pak);
+    }
+
+    #[test]
+    fn pak_dedup_and_optimize_idempotent() {
+        // 两个名字指向相同内容 → 存储只一份
+        let same = wzl("same", 5);
+        let pak = Pak {
+            entries: vec![
+                PakFile { name: "a.openwzl".into(), wzl: same.clone() },
+                PakFile { name: "b.openwzl".into(), wzl: same.clone() },
+                PakFile { name: "c.openwzl".into(), wzl: wzl("other", 7) },
+            ],
+        };
+        let bytes = pak.to_bytes().unwrap();
+        let back = Pak::from_bytes(&bytes).unwrap();
+        assert_eq!(back.entries.len(), 3);
+        assert_eq!(back.entries[0].wzl, back.entries[1].wzl);
+        // 手工构造未去重包（每条目独立存储）→ optimize 节省一份 blob
+        let blob = same.to_bytes().unwrap();
+        let header_len = 12 + 2 * PAK_ENTRY_LEN;
+        let mut fat = Vec::new();
+        fat.extend_from_slice(PAK_MAGIC);
+        fat.extend_from_slice(&1u32.to_le_bytes());
+        fat.extend_from_slice(&2u32.to_le_bytes());
+        for (i, name) in ["a.openwzl", "b.openwzl"].iter().enumerate() {
+            let mut nb = [0u8; PAK_NAME_LEN];
+            nb[..name.len()].copy_from_slice(name.as_bytes());
+            fat.extend_from_slice(&nb);
+            let off = (header_len + i * blob.len()) as u32;
+            fat.extend_from_slice(&off.to_le_bytes());
+            fat.extend_from_slice(&(blob.len() as u32).to_le_bytes());
+        }
+        fat.extend_from_slice(&blob);
+        fat.extend_from_slice(&blob);
+        let (opt, saved) = pak_optimize(&fat).unwrap();
+        assert_eq!(saved, blob.len());
+        assert_eq!(Pak::from_bytes(&opt).unwrap().entries.len(), 2);
+        // 幂等：再优化节省 0
+        let (opt2, saved2) = pak_optimize(&opt).unwrap();
+        assert_eq!(saved2, 0);
+        assert_eq!(opt2, opt);
+    }
+
+    #[test]
+    fn pak_errors_explicit() {
+        let good = Pak {
+            entries: vec![PakFile { name: "a.openwzl".into(), wzl: wzl("a", 0) }],
+        };
+        let bytes = good.to_bytes().unwrap();
+        assert_eq!(Pak::from_bytes(&[]), Err(AssetError::UnsupportedFormat));
+        assert_eq!(Pak::from_bytes(b"XXXX"), Err(AssetError::UnsupportedFormat));
+        assert_eq!(Pak::from_bytes(&bytes[..10]), Err(AssetError::Truncated));
+        // 空容器
+        assert_eq!(
+            Pak { entries: vec![] }.to_bytes(),
+            Err(AssetError::EmptyContainer)
+        );
+        // 名字超长/非 ASCII
+        assert_eq!(
+            Pak {
+                entries: vec![PakFile { name: "x".repeat(33), wzl: wzl("a", 0) }]
+            }
+            .to_bytes(),
+            Err(AssetError::BadTitle)
+        );
+        // 偏移指向头内
+        let mut bad = bytes.clone();
+        bad[12 + PAK_NAME_LEN] = 0;
+        assert_eq!(Pak::from_bytes(&bad), Err(AssetError::BadIndex));
+        // 数据截断
+        assert!(Pak::from_bytes(&bytes[..bytes.len() - 4]).is_err());
+        // optimize 对坏输入显式报错
+        assert!(pak_optimize(b"XXXX").is_err());
     }
 }

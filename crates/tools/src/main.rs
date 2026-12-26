@@ -7,8 +7,9 @@
 //! 合区交换格式见 docs/protocol/merge-zone.md（account|/char|/guild| 行文本）。
 
 use openm2_tools::{
-    add_need_level, batch_merge, dbc_to_sql, decide_upgrade, idx_sort, import_bytes, parse_dbc,
-    parse_pak_txt, to_png, GuildPolicy, IniKind, IpDb, SoundTable, UpgradeDecision, Wzl, ZoneData,
+    add_need_level, batch_merge, dbc_to_sql, decide_upgrade, idx_sort, import_bytes, pak_optimize,
+    parse_dbc, parse_pak_txt, to_png, GuildPolicy, IniKind, IpDb, Pak, PakFile, SoundTable,
+    UpgradeDecision, Wzl, ZoneData,
 };
 
 fn main() {
@@ -20,6 +21,9 @@ fn main() {
         Some("wzl-info") => wzl_info_main(&args),
         Some("wzl-export") => wzl_export_main(&args),
         Some("pak-list") => pak_list_main(&args),
+        Some("pak-convert") => pak_convert_main(&args),
+        Some("pak-optimize") => pak_optimize_main(&args),
+        Some("pak-info") => pak_info_main(&args),
         Some("ipdb-info") => ipdb_info_main(&args),
         Some("ipdb-lookup") => ipdb_lookup_main(&args),
         Some("ipdb-upgrade") => ipdb_upgrade_main(&args),
@@ -369,6 +373,92 @@ fn pak_list_main(args: &[String]) {
         println!("{}", e.display());
     }
     eprintln!("{} entries (passwords masked)", entries.len());
+}
+
+fn pak_convert_main(args: &[String]) {
+    // openm2-tools pak-convert <name=file.openwzl> [...] -o out.openpak
+    let mut output: Option<String> = None;
+    let mut entries: Vec<PakFile> = Vec::new();
+    let mut i = 2;
+    while i < args.len() {
+        if args[i] == "-o" {
+            i += 1;
+            output = args.get(i).cloned();
+        } else {
+            let Some((name, path)) = args[i].split_once('=') else {
+                eprintln!("expected name=file.openwzl, got '{}'", args[i]);
+                std::process::exit(2);
+            };
+            entries.push(PakFile { name: name.to_string(), wzl: read_wzl(path) });
+        }
+        i += 1;
+    }
+    let (Some(output), false) = (output, entries.is_empty()) else {
+        eprintln!("usage: openm2-tools pak-convert <name=file.openwzl> [...] -o out.openpak");
+        std::process::exit(2);
+    };
+    let bytes = Pak { entries }.to_bytes().unwrap_or_else(|e| {
+        eprintln!("pack failed: {e}");
+        std::process::exit(1);
+    });
+    std::fs::write(&output, &bytes).unwrap_or_else(|e| {
+        eprintln!("write {output} failed: {e}");
+        std::process::exit(1);
+    });
+    println!("packed -> {output} ({} bytes)", bytes.len());
+}
+
+fn pak_optimize_main(args: &[String]) {
+    // openm2-tools pak-optimize <in.openpak> -o out.openpak
+    let mut output: Option<String> = None;
+    let mut input: Option<String> = None;
+    let mut i = 2;
+    while i < args.len() {
+        if args[i] == "-o" {
+            i += 1;
+            output = args.get(i).cloned();
+        } else {
+            input = Some(args[i].clone());
+        }
+        i += 1;
+    }
+    let (Some(input), Some(output)) = (input, output) else {
+        eprintln!("usage: openm2-tools pak-optimize <in.openpak> -o out.openpak");
+        std::process::exit(2);
+    };
+    let bytes = std::fs::read(&input).unwrap_or_else(|e| {
+        eprintln!("read {input} failed: {e}");
+        std::process::exit(1);
+    });
+    let (out, saved) = pak_optimize(&bytes).unwrap_or_else(|e| {
+        eprintln!("optimize failed: {e}");
+        std::process::exit(1);
+    });
+    std::fs::write(&output, &out).unwrap_or_else(|e| {
+        eprintln!("write {output} failed: {e}");
+        std::process::exit(1);
+    });
+    println!("optimized {input} -> {output}: {} -> {} bytes (saved {saved})", bytes.len(), out.len());
+}
+
+fn pak_info_main(args: &[String]) {
+    // openm2-tools pak-info <file.openpak>
+    let Some(input) = args.get(2) else {
+        eprintln!("usage: openm2-tools pak-info <file.openpak>");
+        std::process::exit(2);
+    };
+    let bytes = std::fs::read(input).unwrap_or_else(|e| {
+        eprintln!("read {input} failed: {e}");
+        std::process::exit(1);
+    });
+    let pak = Pak::from_bytes(&bytes).unwrap_or_else(|e| {
+        eprintln!("parse {input} failed: {e} (openpak format only; encrypted legacy PAK unsupported)");
+        std::process::exit(1);
+    });
+    for (i, e) in pak.entries.iter().enumerate() {
+        println!("[{i}] {} ({} images, title={})", e.name, e.wzl.images.len(), e.wzl.title);
+    }
+    eprintln!("{} entries", pak.entries.len());
 }
 
 fn read_zone(path: &str) -> ZoneData {
