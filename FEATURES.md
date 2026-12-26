@@ -189,7 +189,7 @@
 - [ ] F12.5 tools import-ini：Logsrv.ini（40+ 开关） | tests: tools_import_ini_login_tests | P1-T10
 - [ ] F12.6 tools import-ini：!Setup.txt（M2 端口差异自检） | tests: tools_import_ini_m2_tests | P1-T10
 - [ ] F12.7 tools convert-dbc（DBC2000→SQLite：StdItems/StdMonsters/Magic） | tests: tools_convert_dbc_tests | P6-T06
-- [ ] F12.8 tools convert-db（SQLite↔MySQL 互转，校验和一致） | tests: tools_convert_db_checksum | P3-T07
+- [x] F12.8 tools convert-db（SQLite↔MySQL 互转，校验和一致） | tests: tools_convert_db_checksum | P3-T07
 - [ ] F12.9 tools merge-zone（合区：名字冲突加后缀/行会合并规则可配） | tests: tools_merge_zone_tests | P6-T05
 - [ ] F12.10 tools merge-zone 批量 + 两区合区零丢失演练 | tests: tools_merge_zone_drill_zero_loss | P6-T05
 - [ ] F12.11 tools idx-sort（Idx 排序） | tests: tools_idx_sort_tests | P6-T06

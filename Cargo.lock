@@ -1053,6 +1053,7 @@ version = "0.0.1"
 dependencies = [
  "argon2",
  "openm2-core",
+ "sha2",
  "sqlx",
  "thiserror",
  "tokio",

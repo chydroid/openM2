@@ -5,6 +5,7 @@
 
 pub mod account;
 pub mod character;
+pub mod convert;
 pub mod error;
 pub mod moderation;
 pub mod password;
