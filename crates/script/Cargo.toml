@@ -12,6 +12,9 @@ path = "src/lib.rs"
 
 [dependencies]
 rhai.workspace = true
+wasmi.workspace = true
+openm2-plugin-sdk.workspace = true
 
 [dev-dependencies]
 proptest.workspace = true
+wat.workspace = true

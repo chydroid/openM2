@@ -9,6 +9,7 @@ members = [
     "crates/db",
     "crates/m2",
     "crates/script",
+    "crates/plugin-sdk",
     "crates/log",
     "crates/center",
     "crates/update",
@@ -44,6 +45,7 @@ openm2-m2 = { path = "crates/m2" }
 openm2-center = { path = "crates/center" }
 openm2-log = { path = "crates/log" }
 openm2-script = { path = "crates/script" }
+openm2-plugin-sdk = { path = "crates/plugin-sdk" }
 openm2-assets = { path = "crates/assets" }
 openm2-platform = { path = "crates/platform" }
 openm2-launchgen = { path = "crates/launchgen" }
@@ -69,6 +71,9 @@ tower = { version = "0.5", features = ["util"] }
 http-body-util = "0.1"
 # P4-T07 Rhai 宿主：纯 Rust 嵌入式脚本，资源限额由 Engine 配置强制。
 rhai = "1"
+# P4-T08 WASM 插件：wasmi 纯 Rust 解释器（三平台无 JIT，fuel 限额）；wat 仅测试编译 WAT 示例插件。
+wasmi = "0.40"
+wat = "1"
 # Gate-0（P0-T03）pin：全 workspace 统一 rev，升级走独立 PR + headless 回归（§2.1/§7.1）。
 # 证据：.sinocode/gate0_report.md、.sinocode/gate0/rune_pin.txt（2026-12-25 ls-remote dev HEAD）。
 rune = { git = "https://github.com/anomalyco/rune", rev = "fe9b5cfd5409a32d66958d3ecad4645197ae2c75" }

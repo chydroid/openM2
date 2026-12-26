@@ -1,0 +1,10 @@
+[package]
+name = "openm2-plugin-sdk"
+description = "WASM 插件 C ABI 常量 + 事件编码 + 插件侧导出宏（F9.14/F9.15，P4-T08）"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+name = "openm2_plugin_sdk"
+path = "src/lib.rs"

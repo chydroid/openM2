@@ -149,11 +149,11 @@
 - [x] F9.9 等价脚本集：酒馆场景 | tests: scripts_tavern_tests | P4-T05
 - [x] F9.10 等价脚本集：个人商店场景 | tests: scripts_personal_shop_tests | P4-T05
 - [ ] F9.11 等价脚本集：英雄服务场景 | tests: scripts_hero_service_tests | P6-T03
-- [ ] F9.12 Rhai 宿主 + API 白名单注入 | tests: script_rhai_host_tests | P4-T07
-- [ ] F9.13 Rhai 资源限额（指令数/内存/超时，死循环被杀） | tests: script_rhai_quota_tests | P4-T07
-- [ ] F9.14 WASM 插件 ABI（openm2-plugin C ABI + WIT） | tests: plugin_abi_tests | P4-T08
-- [ ] F9.15 插件 SDK + 示例插件（等价 API插件 Demo） | tests: plugin_demo_equiv_tests | P4-T08
-- [ ] F9.16 插件事件订阅（登录/升级/击杀/交易） | tests: plugin_event_tests | P4-T08
+- [x] F9.12 Rhai 宿主 + API 白名单注入 | tests: script_rhai_host_tests | P4-T07
+- [x] F9.13 Rhai 资源限额（指令数/内存/超时，死循环被杀） | tests: script_rhai_quota_tests | P4-T07
+- [x] F9.14 WASM 插件 ABI（openm2-plugin C ABI + WIT） | tests: plugin_abi_tests | P4-T08
+- [x] F9.15 插件 SDK + 示例插件（等价 API插件 Demo） | tests: plugin_demo_equiv_tests | P4-T08
+- [x] F9.16 插件事件订阅（登录/升级/击杀/交易） | tests: plugin_event_tests | P4-T08
 - [ ] F9.17 远程脚本服务协议规格 + 实现 | tests: script_remote_protocol_tests | P4-T09
 - [ ] F9.18 系统插件.ini 远程脚本开关接入 | tests: script_remote_switch_tests | P4-T09
 - [ ] F9.19 UI 脚本错误面板 | tests: ui_headless_script_errors | P4-T10

@@ -9,6 +9,7 @@ pub mod rhai_host;
 pub mod timer;
 pub mod vars;
 pub mod vm;
+pub mod wasm_host;
 
 #[cfg(test)]
 mod scenarios;
@@ -20,6 +21,7 @@ pub use rhai_host::{Effect, HostState, RhaiError, RhaiHost, RhaiLimits, RhaiOutc
 pub use timer::TimerWheel;
 pub use vars::{parse_var, Series, VarStore};
 pub use vm::{Control, ExecCtx, Program, Registry, RunOutcome, ScriptHost};
+pub use wasm_host::{PluginError, PluginLimits, WasmPlugin};
 
 /// 识别 `[@标签]` 行（Mir DSL 最小骨架，§6.1）。
 pub fn parse_label(line: &str) -> Option<&str> {
