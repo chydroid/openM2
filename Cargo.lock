@@ -1093,6 +1093,7 @@ name = "openm2-m2"
 version = "0.0.1"
 dependencies = [
  "openm2-core",
+ "openm2-db",
  "thiserror",
  "tokio",
 ]

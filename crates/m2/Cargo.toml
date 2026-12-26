@@ -4,10 +4,11 @@ description = "游戏主引擎 actor（F6，P2-T04）"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-# 依赖方向（§3.3）：core <- m2；script/net 后续任务接入。
+# 依赖方向（§3.3）：core <- m2；db 供选角/存盘编排（P2-T05/T08）。
 
 [dependencies]
 openm2-core.workspace = true
+openm2-db.workspace = true
 tokio.workspace = true
 thiserror.workspace = true
 
