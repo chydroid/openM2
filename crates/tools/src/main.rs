@@ -25,11 +25,56 @@ fn main() {
         Some("ipdb-upgrade") => ipdb_upgrade_main(&args),
         Some("sound-split") => sound_split_main(&args),
         Some("sound-merge") => sound_merge_main(&args),
+        Some("filter-edit") => filter_edit_main(&args),
         _ => {
             eprintln!(
                 "usage: openm2-tools import-ini --kind gate|login|db <input.ini> [-o out.toml]\n\
                  usage: openm2-tools merge-zone --base <base.txt> --zone <id>=<file> [--policy rename|merge|reject] [-o out.txt]"
             );
+            std::process::exit(2);
+        }
+    }
+}
+
+fn filter_edit_main(args: &[String]) {
+    // openm2-tools filter-edit <file> list|add|remove [word]
+    let (Some(file), Some(op)) = (args.get(2), args.get(3)) else {
+        eprintln!("usage: openm2-tools filter-edit <file> list|add|remove [word]");
+        std::process::exit(2);
+    };
+    // 文件不存在：list/remove 报错；add 视为空表新建
+    let text = match std::fs::read_to_string(file) {
+        Ok(t) => t,
+        Err(e) if op == "add" && e.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(e) => {
+            eprintln!("read {file} failed: {e}");
+            std::process::exit(1);
+        }
+    };
+    match op.as_str() {
+        "list" => {
+            for w in openm2_tools::filter_edit::list(&text) {
+                println!("{w}");
+            }
+        }
+        "add" | "remove" => {
+            let Some(word) = args.get(4) else {
+                eprintln!("usage: openm2-tools filter-edit <file> {op} <word>");
+                std::process::exit(2);
+            };
+            let out = if op == "add" {
+                openm2_tools::filter_edit::add(&text, word)
+            } else {
+                openm2_tools::filter_edit::remove(&text, word)
+            };
+            if let Err(e) = std::fs::write(file, &out) {
+                eprintln!("write {file} failed: {e}");
+                std::process::exit(1);
+            }
+            println!("{op} {word} -> {file} ({} words)", openm2_tools::filter_edit::list(&out).len());
+        }
+        other => {
+            eprintln!("unknown op '{other}' (list|add|remove)");
             std::process::exit(2);
         }
     }
