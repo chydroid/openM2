@@ -192,4 +192,50 @@ mod tests {
         assert_eq!(w.actor_at(MapPoint::new(51, 50)).unwrap().id, EntityId(7));
         assert!(w.actor_at(MapPoint::new(52, 50)).is_none());
     }
+
+    /// F13.11 验收（C1 DoD）：开源 sample-v1 素材可玩——
+    /// 登录→选角→进世界→走动→聊天全链路，渲染用 v1 素材色。
+    #[test]
+    fn e2e_opensource_play_with_sample_v1() {
+        use crate::input::handle_key;
+        use crate::ui::{AppState, Screen};
+        use rune::{Key, KeyEvent, Mods};
+
+        let pack = SamplePack::sample_v1().unwrap();
+        assert!(pack.playable_complete());
+        // v1 草地色驱动 tile 渲染（与素材逐像素一致）
+        let (c0, c1) = tile_colors(Some(&pack));
+        assert_eq!(c0, pack.get("tiles/grass").unwrap().pixel(0, 0));
+        assert_eq!(c1, pack.get("tiles/grass").unwrap().pixel(8, 0));
+
+        let mut s = AppState::default();
+        s.on_login_ok(vec!["HeroA".into()]);
+        assert_eq!(s.screen, Screen::CharSelect);
+        s.on_enter_world();
+        scene_world(&mut s);
+        assert_eq!(s.screen, Screen::World);
+        assert_eq!(s.world.visible(), vec![EntityId(101)]); // 102 在视野外
+
+        // 走动：意图 + 相机跟随
+        let ev = |k: Key| KeyEvent {
+            key: k,
+            mods: Mods::default(),
+        };
+        let before = s.world.hero;
+        assert!(handle_key(&mut s, &ev(Key::Right)));
+        assert_eq!(s.world.hero, before.step(openm2_core::Direction::Right));
+        assert!(s.walk_requested.is_some());
+        // 聊天：开→输入→发送
+        assert!(handle_key(&mut s, &ev(Key::Enter)));
+        assert!(handle_key(&mut s, &ev(Key::Text("hi".into()))));
+        assert!(handle_key(&mut s, &ev(Key::Enter)));
+        assert_eq!(s.chat_send_requested.as_deref(), Some("hi"));
+        // 行走动画帧可驱动（v1 两帧素材存在且不同）
+        assert_ne!(
+            pack.get("hum/walk-0").unwrap().pixels,
+            pack.get("hum/walk-1").unwrap().pixels
+        );
+        s.world.anim_t = 0.5;
+        assert_eq!(s.world.walk_frame(true), 1);
+    }
 }

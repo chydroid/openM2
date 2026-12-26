@@ -1,0 +1,74 @@
+{
+  "name": "openm2-sample-v1",
+  "version": 1,
+  "license": "CC0-1.0",
+  "tile_size": 32,
+  "entries": [
+    {
+      "name": "tiles/grass",
+      "file": "grass.rgba",
+      "width": 32,
+      "height": 32
+    },
+    {
+      "name": "tiles/water",
+      "file": "water.rgba",
+      "width": 32,
+      "height": 32
+    },
+    {
+      "name": "hum/walk-0",
+      "file": "hero-walk-0.rgba",
+      "width": 32,
+      "height": 48
+    },
+    {
+      "name": "hum/walk-1",
+      "file": "hero-walk-1.rgba",
+      "width": 32,
+      "height": 48
+    },
+    {
+      "name": "hum/attack-0",
+      "file": "hero-attack-0.rgba",
+      "width": 48,
+      "height": 48
+    },
+    {
+      "name": "hum/attack-1",
+      "file": "hero-attack-1.rgba",
+      "width": 48,
+      "height": 48
+    },
+    {
+      "name": "mon/walk-0",
+      "file": "mob-walk-0.rgba",
+      "width": 32,
+      "height": 32
+    },
+    {
+      "name": "mon/walk-1",
+      "file": "mob-walk-1.rgba",
+      "width": 32,
+      "height": 32
+    },
+    {
+      "name": "npc/stand",
+      "file": "npc-stand.rgba",
+      "width": 32,
+      "height": 48
+    },
+    {
+      "name": "item/potion",
+      "file": "item-potion.rgba",
+      "width": 16,
+      "height": 16
+    },
+    {
+      "name": "item/sword",
+      "file": "item-sword.rgba",
+      "width": 16,
+      "height": 16
+    }
+  ]
+}

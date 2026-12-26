@@ -118,6 +118,57 @@ impl SamplePack {
         })
     }
 
+    /// 内嵌 sample-v1（C-T07，C1 DoD 可玩素材集：v0 三张 + 水/攻击/怪物/NPC/物品）。
+    pub fn sample_v1() -> Result<Self, AssetError> {
+        const MANIFEST: &[u8] = include_bytes!("../../../assets/sample-v1/manifest.json");
+        const GRASS: &[u8] = include_bytes!("../../../assets/sample-v1/grass.rgba");
+        const WATER: &[u8] = include_bytes!("../../../assets/sample-v1/water.rgba");
+        const WALK0: &[u8] = include_bytes!("../../../assets/sample-v1/hero-walk-0.rgba");
+        const WALK1: &[u8] = include_bytes!("../../../assets/sample-v1/hero-walk-1.rgba");
+        const ATK0: &[u8] = include_bytes!("../../../assets/sample-v1/hero-attack-0.rgba");
+        const ATK1: &[u8] = include_bytes!("../../../assets/sample-v1/hero-attack-1.rgba");
+        const MOB0: &[u8] = include_bytes!("../../../assets/sample-v1/mob-walk-0.rgba");
+        const MOB1: &[u8] = include_bytes!("../../../assets/sample-v1/mob-walk-1.rgba");
+        const NPC: &[u8] = include_bytes!("../../../assets/sample-v1/npc-stand.rgba");
+        const POTION: &[u8] = include_bytes!("../../../assets/sample-v1/item-potion.rgba");
+        const SWORD: &[u8] = include_bytes!("../../../assets/sample-v1/item-sword.rgba");
+        let manifest: SampleManifest = serde_json::from_slice(MANIFEST)?;
+        Self::from_parts(manifest, |file| match file {
+            "grass.rgba" => Ok(GRASS.to_vec()),
+            "water.rgba" => Ok(WATER.to_vec()),
+            "hero-walk-0.rgba" => Ok(WALK0.to_vec()),
+            "hero-walk-1.rgba" => Ok(WALK1.to_vec()),
+            "hero-attack-0.rgba" => Ok(ATK0.to_vec()),
+            "hero-attack-1.rgba" => Ok(ATK1.to_vec()),
+            "mob-walk-0.rgba" => Ok(MOB0.to_vec()),
+            "mob-walk-1.rgba" => Ok(MOB1.to_vec()),
+            "npc-stand.rgba" => Ok(NPC.to_vec()),
+            "item-potion.rgba" => Ok(POTION.to_vec()),
+            "item-sword.rgba" => Ok(SWORD.to_vec()),
+            other => Err(std::io::Error::new(
+                std::io::ErrorKind::NotFound,
+                format!("embedded sample-v1 missing {other}"),
+            )),
+        })
+    }
+
+    /// 可玩素材集完备性（C1 DoD）：地形/英雄行走+攻击/怪物/NPC/物品图标齐全。
+    pub fn playable_complete(&self) -> bool {
+        const REQUIRED: &[&str] = &[
+            "tiles/grass",
+            "hum/walk-0",
+            "hum/walk-1",
+            "hum/attack-0",
+            "hum/attack-1",
+            "mon/walk-0",
+            "mon/walk-1",
+            "npc/stand",
+            "item/potion",
+            "item/sword",
+        ];
+        REQUIRED.iter().all(|n| self.get(n).is_some())
+    }
+
     fn from_parts(
         manifest: SampleManifest,
         read: impl Fn(&str) -> std::io::Result<Vec<u8>>,
@@ -290,6 +341,57 @@ mod tests {
         // 用户未提供的资源回落示例包
         assert!(resolve_sprite(&user, &sample, "hum/walk-0").is_some());
         assert!(resolve_sprite(&user, &sample, "no/such").is_none());
+    }
+
+    /// F13.11 验收：内嵌 sample-v1 可加载，11 张图可玩素材集完备。
+    #[test]
+    fn sample_v1_embedded_playable_complete() {
+        let pack = SamplePack::sample_v1().unwrap();
+        assert_eq!(pack.manifest.name, "openm2-sample-v1");
+        assert_eq!(pack.manifest.version, 1);
+        assert_eq!(pack.manifest.license, "CC0-1.0");
+        assert_eq!(pack.sprites.len(), 11);
+        assert!(pack.playable_complete());
+        // v0 三张与 v1 逐字节一致（向后兼容）
+        let v0 = SamplePack::sample_v0().unwrap();
+        assert!(!v0.playable_complete()); // v0 缺攻击/怪物/NPC/物品
+        for k in ["tiles/grass", "hum/walk-0", "hum/walk-1"] {
+            assert_eq!(
+                pack.get(k).unwrap().pixels,
+                v0.get(k).unwrap().pixels,
+                "{k}"
+            );
+        }
+        // 新增素材尺寸/关键像素
+        let water = pack.get("tiles/water").unwrap();
+        assert_eq!((water.width, water.height), (32, 32));
+        assert_eq!(water.pixel(0, 0), [30, 90, 180, 255]);
+        let atk = pack.get("hum/attack-1").unwrap();
+        assert_eq!((atk.width, atk.height), (48, 48));
+        assert_eq!(atk.pixel(30, 17), [200, 200, 210, 255]); // 剑平举
+        let mob0 = pack.get("mon/walk-0").unwrap();
+        let mob1 = pack.get("mon/walk-1").unwrap();
+        assert_ne!(mob0.pixels, mob1.pixels); // 两帧交替
+        assert_eq!(mob0.pixel(11, 13), [255, 255, 255, 255]); // 左眼
+        let npc = pack.get("npc/stand").unwrap();
+        assert_eq!(npc.pixel(15, 20), [200, 170, 40, 255]); // 黄袍
+        let potion = pack.get("item/potion").unwrap();
+        assert_eq!((potion.width, potion.height), (16, 16));
+        assert_eq!(potion.pixel(8, 8), [220, 40, 40, 255]);
+        let sword = pack.get("item/sword").unwrap();
+        assert_eq!(sword.pixel(8, 5), [200, 200, 210, 255]);
+    }
+
+    /// v1 目录加载与内嵌一致（往返）。
+    #[test]
+    fn sample_v1_dir_load_matches_embedded() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/sample-v1");
+        let from_dir = SamplePack::load(&dir).unwrap();
+        let embedded = SamplePack::sample_v1().unwrap();
+        assert_eq!(from_dir.sprites.len(), embedded.sprites.len());
+        for (k, v) in &embedded.sprites {
+            assert_eq!(from_dir.get(k).unwrap().pixels, v.pixels, "{k}");
+        }
     }
 
     /// 法务清单：非 CC0 许可拒绝入库加载。

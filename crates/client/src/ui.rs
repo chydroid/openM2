@@ -159,7 +159,7 @@ pub fn view(s: &AppState, _: &mut Cx<AppState>) -> El {
         }
         Screen::World => {
             let w = &s.world;
-            let pack = openm2_assets::SamplePack::sample_v0().ok();
+            let pack = openm2_assets::SamplePack::sample_v1().ok();
             let (c0, c1) = tile_colors(pack.as_ref());
             let to_color = |b: [u8; 4]| {
                 rune::hex(&format!(
