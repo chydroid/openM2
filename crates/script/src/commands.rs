@@ -773,6 +773,145 @@ pub fn register_batch1(reg: &mut Registry) {
             Ok(Control::Continue)
         });
     }
+
+    // ---- 英雄服务（F9.11，P6-T03；QFunction 英雄 NPC 等价语义）----
+    // 状态存宿主 attrs：heromain/herodeputy（槽占用 0/1）、herocount、
+    // heroonline（出战 0/1）、heroloyal（0..=100）、herolevel、herojob（0战1法2道）、
+    // heropkpoint、herosuckdamage。引擎侧经 effect 钩子接 m2::hero::HeroWorld。
+    fn hero_delta(
+        host: &mut dyn ScriptHost,
+        key: &str,
+        a: &str,
+        cap: Option<i64>,
+    ) -> Result<(), ScriptError> {
+        let v = if let Some(rest) = a.strip_prefix('+') {
+            host.query(key) + num(rest)?
+        } else if let Some(rest) = a.strip_prefix('-') {
+            host.query(key) - num(rest)?
+        } else {
+            num(a)?
+        };
+        let v = match cap {
+            Some(c) => v.clamp(0, c),
+            None => v.max(0),
+        };
+        host.set_attr(key, v);
+        Ok(())
+    }
+    // CREATEHERO 名 职业 [0主|1副]：槽占用则拒绝（不改状态）。
+    reg.act("CREATEHERO", |host, ctx, args| {
+        let name = ctx.expand(arg(args, 0)?);
+        let job = resolve_int(host, ctx, arg(args, 1)?)?.clamp(0, 2);
+        let deputy = args.get(2).and_then(|a| num(a).ok()).unwrap_or(0) != 0;
+        let slot = if deputy { "herodeputy" } else { "heromain" };
+        if host.query(slot) != 0 {
+            return Ok(Control::Continue);
+        }
+        host.set_attr(slot, 1);
+        host.set_attr("herocount", host.query("herocount") + 1);
+        host.set_attr("heroloyal", 100);
+        host.set_attr("herolevel", 1);
+        host.set_attr("herojob", job);
+        host.effect(
+            "CREATEHERO",
+            &[name, job.to_string(), (deputy as i64).to_string()],
+        );
+        Ok(Control::Continue)
+    });
+    // DELETEHERO [0主|1副]：清槽（出战中先收回）。
+    reg.act("DELETEHERO", |host, _ctx, args| {
+        let deputy = args.first().and_then(|a| num(a).ok()).unwrap_or(0) != 0;
+        let slot = if deputy { "herodeputy" } else { "heromain" };
+        if host.query(slot) == 0 {
+            return Ok(Control::Continue);
+        }
+        host.set_attr(slot, 0);
+        host.set_attr("herocount", (host.query("herocount") - 1).max(0));
+        host.set_attr("heroonline", 0);
+        host.effect("DELETEHERO", args);
+        Ok(Control::Continue)
+    });
+    // RECALLHERO [0主|1副]：召唤出战（须有英雄；地图禁召由引擎 effect 侧裁决）。
+    reg.act("RECALLHERO", |host, _ctx, args| {
+        if host.query("herocount") == 0 {
+            return Ok(Control::Continue);
+        }
+        host.set_attr("heroonline", 1);
+        host.effect("RECALLHERO", args);
+        Ok(Control::Continue)
+    });
+    // TAKEHERO：收回英雄。
+    reg.act("TAKEHERO", |host, _ctx, args| {
+        host.set_attr("heroonline", 0);
+        host.effect("TAKEHERO", args);
+        Ok(Control::Continue)
+    });
+    // HEROLOGINOUT n：英雄上/下线（0/1）。
+    reg.act("HEROLOGINOUT", |host, ctx, args| {
+        let v = resolve_int(host, ctx, arg(args, 0)?)?;
+        host.set_attr("heroonline", if v != 0 { 1 } else { 0 });
+        host.effect("HEROLOGINOUT", args);
+        Ok(Control::Continue)
+    });
+    // SAVEHERO：英雄存盘钩子。
+    reg.act("SAVEHERO", |host, _ctx, args| {
+        host.effect("SAVEHERO", args);
+        Ok(Control::Continue)
+    });
+    // 英雄数值调整（+n/-n 增量，裸 n 设定；忠诚上限 100）。
+    for (name, key, cap) in [
+        ("CHANGEHEROLOYAL", "heroloyal", Some(100i64)),
+        ("CHANGEHEROLEVEL", "herolevel", None),
+        ("CHANGEHEROJOB", "herojob", Some(2)),
+        ("CHANGEHEROPKPOINT", "heropkpoint", None),
+        ("SETHEROSUCKDAMAGE", "herosuckdamage", None),
+    ] {
+        reg.act(name, move |host, ctx, args| {
+            let a = resolve_str(ctx, arg(args, 0)?)?;
+            hero_delta(host, key, &a, cap)?;
+            host.effect(name, args);
+            Ok(Control::Continue)
+        });
+    }
+    // CLEARHEROALLSKILL：清空英雄技能（引擎钩子）。
+    reg.act("CLEARHEROALLSKILL", |host, _ctx, args| {
+        host.effect("CLEARHEROALLSKILL", args);
+        Ok(Control::Continue)
+    });
+    // 英雄条件（覆盖长尾通用语义）。
+    reg.cond("HAVHERO", |host, _ctx, _args| {
+        Ok(host.query("herocount") > 0)
+    });
+    reg.cond("CHECKHAVEHERO", |host, _ctx, _args| {
+        Ok(host.query("herocount") > 0)
+    });
+    reg.cond("CHECKHEROONLINE", |host, _ctx, _args| {
+        Ok(host.query("heroonline") != 0)
+    });
+    reg.cond("CHECKDEPUTYHERO", |host, _ctx, _args| {
+        Ok(host.query("herodeputy") != 0)
+    });
+    reg.cond("CHECKHEROINSTORAGE", |host, _ctx, _args| {
+        Ok(host.query("herostorage") != 0)
+    });
+    reg.cond("CHECKHEROAUTOPRACTICE", |host, _ctx, _args| {
+        Ok(host.query("heroautopractice") != 0)
+    });
+    for (name, key) in [
+        ("CHECKHEROLEVEL", "herolevel"),
+        ("CHECKHEROJOB", "herojob"),
+        ("CHECKHEROPKPOINT", "heropkpoint"),
+        ("CHECKHEROSUCKDAMAGE", "herosuckdamage"),
+    ] {
+        tail_cond_key(reg, name, key);
+    }
+}
+
+/// 长尾条件（显式 attrs 键版）：query(key) >= n。
+fn tail_cond_key(reg: &mut Registry, name: &'static str, key: &'static str) {
+    reg.cond(name, move |host, ctx, args| {
+        Ok(host.query(key) >= resolve_int(host, ctx, arg(args, 0)?)?)
+    });
 }
 
 /// 全量注册（F9.6，P4-T06）：batch1 完整语义 + 矩阵长尾通用语义。

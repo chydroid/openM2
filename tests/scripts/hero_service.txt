@@ -1,0 +1,64 @@
+; 英雄服务等价场景脚本（净室自建，F9.11/P6-T03；QFunction 英雄 NPC 语义）
+; 玩法：40 级 + 1000 金币创建英雄 → 召唤出战 → 训练（忠诚/等级/存盘）→ 解雇
+[@main]
+#IF
+HAVHERO
+#SAY
+你的英雄已随时候命。
+#ELSEACT
+GOTO @create
+
+[@create]
+#IF
+CHECKLEVEL 40
+CHECKITEM 金币 1000
+#ACT
+TAKE 金币 1000
+CREATEHERO <$USERNAME>的英雄 0
+SENDMSG 5 英雄创建成功！
+#ELSESAY
+创建英雄需要等级 40 与 1000 金币。
+
+[@recall]
+#IF
+CHECKHAVEHERO
+#ACT
+RECALLHERO
+SENDMSG 5 英雄已召唤出战。
+#ELSESAY
+你还没有英雄。
+
+[@takeback]
+#ACT
+TAKEHERO
+SENDMSG 5 英雄已收回。
+
+[@train]
+#IF
+CHECKHEROONLINE
+#ACT
+CHANGEHEROLOYAL +10
+CHANGEHEROLEVEL +1
+SAVEHERO
+SENDMSG 5 训练完成，忠诚与等级提升。
+#ELSESAY
+请先召唤英雄出战。
+
+[@betray]
+#ACT
+CHANGEHEROLOYAL -30
+#IF
+CHECKHEROLOYAL 80
+#SAY
+英雄忠诚度尚高。
+#ELSESAY
+英雄忠诚度下降，请尽快安抚。
+
+[@delete]
+#IF
+HAVHERO
+#ACT
+DELETEHERO
+SENDMSG 5 英雄已解雇。
+#ELSESAY
+你还没有英雄。

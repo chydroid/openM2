@@ -203,14 +203,14 @@ M2Server 为 Delphi 2009+（RTTI 含 `TPair<System.string,System.string>` 泛型
 | CHECKPULSELEVEL | cond | 0x5792d8 | — | semantics-TBD |
 | CHECKHUMANPULSE | cond | 0x579304 | — | semantics-TBD |
 | CHECKOPENPULSELEVEL | cond | 0x579330 | — | semantics-TBD |
-| CHECKHEROAUTOPRACTICE | cond | 0x579364 | — | semantics-TBD |
-| CHECKDEPUTYHERO | cond | 0x57939c | — | semantics-TBD |
-| CHECKHEROINSTORAGE | cond | 0x5793c8 | — | semantics-TBD |
+| CHECKHEROAUTOPRACTICE | cond | 0x579364 | 英雄自动修炼开启（attrs heroautopractice != 0） | recorded |
+| CHECKDEPUTYHERO | cond | 0x57939c | 副英雄槽占用（attrs herodeputy != 0） | recorded |
+| CHECKHEROINSTORAGE | cond | 0x5793c8 | 英雄寄存中（attrs herostorage != 0） | recorded |
 | CHECKREADSKILLNG | cond | 0x5793fc | — | semantics-TBD |
 | CHECKNGLEVEL | cond | 0x57942c | — | semantics-TBD |
 | CHECKOPENLASTSKILL | cond | 0x579454 | — | semantics-TBD |
-| CHECKHEROJOB | cond | 0x579488 | — | semantics-TBD |
-| CHECKHEROONLINE | cond | 0x5794b0 | — | semantics-TBD |
+| CHECKHEROJOB | cond | 0x579488 | 英雄职业 >= n（attrs herojob：0战1法2道） | recorded |
+| CHECKHEROONLINE | cond | 0x5794b0 | 英雄出战中（attrs heroonline != 0） | recorded |
 | CHECKINWARAREA | cond | 0x5794dc | — | semantics-TBD |
 | CHECKITEMSTATE | cond | 0x579508 | — | semantics-TBD |
 | CHECKPKPOINTEX | cond | 0x579534 | — | semantics-TBD |
@@ -222,10 +222,10 @@ M2Server 为 Delphi 2009+（RTTI 含 `TPair<System.string,System.string>` 泛型
 | CHECKTAKEOFFITEM | cond | 0x579638 | — | semantics-TBD |
 | ISHIGH | cond | 0x579668 | — | semantics-TBD |
 | CHECKHUMBAG | cond | 0x579684 | — | semantics-TBD |
-| CHECKHAVEHERO | cond | 0x5796a8 | — | semantics-TBD |
-| CHECKHEROLEVEL | cond | 0x5796d0 | — | semantics-TBD |
-| CHECKHEROPKPOINT | cond | 0x5796fc | — | semantics-TBD |
-| CHECKHEROSUCKDAMAGE | cond | 0x57972c | — | semantics-TBD |
+| CHECKHAVEHERO | cond | 0x5796a8 | 有英雄（attrs herocount > 0，同 HAVHERO） | recorded |
+| CHECKHEROLEVEL | cond | 0x5796d0 | 英雄等级 >= n（attrs herolevel） | recorded |
+| CHECKHEROPKPOINT | cond | 0x5796fc | 英雄 PK 点 >= n（attrs heropkpoint） | recorded |
+| CHECKHEROSUCKDAMAGE | cond | 0x57972c | 英雄吸血 >= n（attrs herosuckdamage） | recorded |
 | CHECKITEMUPGRADECOUNT | cond | 0x579760 | — | semantics-TBD |
 | CHECKATTACKMODE | cond | 0x579798 | — | semantics-TBD |
 | DAYOFMONTH | cond | 0x5797c4 | — | semantics-TBD |
@@ -618,8 +618,8 @@ M2Server 为 Delphi 2009+（RTTI 含 `TPair<System.string,System.string>` 泛型
 | CHANGENGLEVEL | act | 0x5847a0 | — | semantics-TBD |
 | CHANGENGEXP | act | 0x5847c8 | — | semantics-TBD |
 | OPENLASTSKILL | act | 0x5847ec | — | semantics-TBD |
-| CHANGEHEROLEVEL | act | 0x584814 | — | semantics-TBD |
-| CHANGEHEROPKPOINT | act | 0x584840 | — | semantics-TBD |
+| CHANGEHEROLEVEL | act | 0x584814 | 英雄等级 +n/-n/设定（attrs herolevel，下限 0） | recorded |
+| CHANGEHEROPKPOINT | act | 0x584840 | 英雄 PK 点 +n/-n/设定（attrs heropkpoint） | recorded |
 | GIVESTATEITEM | act | 0x584870 | — | semantics-TBD |
 | SETITEMSTATE | act | 0x584898 | — | semantics-TBD |
 | DELETESKILLNG | act | 0x5848c0 | — | semantics-TBD |
@@ -637,12 +637,12 @@ M2Server 为 Delphi 2009+（RTTI 含 `TPair<System.string,System.string>` 泛型
 | CHANGEDRESSEFFECT | act | 0x584aac | — | semantics-TBD |
 | CHANGEGUILDMASTER | act | 0x584adc | — | semantics-TBD |
 | ADDGUILD | act | 0x584b0c | — | semantics-TBD |
-| CLEARHEROALLSKILL | act | 0x584b2c | — | semantics-TBD |
+| CLEARHEROALLSKILL | act | 0x584b2c | 清空英雄技能（引擎 effect 钩子） | recorded |
 | TAKEEX | act | 0x584b5c | — | semantics-TBD |
 | RANDOMKILLMON | act | 0x584b78 | — | semantics-TBD |
 | SETSHOPITEMPRICERATE | act | 0x584ba0 | — | semantics-TBD |
 | SETITEMSLIGHT | act | 0x584bd8 | — | semantics-TBD |
-| TAKEHERO | act | 0x584c00 | — | semantics-TBD |
+| TAKEHERO | act | 0x584c00 | 收回英雄（heroonline=0 + effect 钩子） | recorded |
 | ADDTEXTLISTEX | act | 0x584c20 | — | semantics-TBD |
 | MOVEMONTOPOS | act | 0x584c48 | — | semantics-TBD |
 | FORCEDIRECTORIES | act | 0x584c70 | — | semantics-TBD |
@@ -657,7 +657,7 @@ M2Server 为 Delphi 2009+（RTTI 含 `TPair<System.string,System.string>` 泛型
 | SETCLIENTBUFF | act | 0x584dc8 | — | semantics-TBD |
 | CLOSECLIENTBUFF | act | 0x584df0 | — | semantics-TBD |
 | CHANGEITEMUPGRADECOUNT | act | 0x584e1c | — | semantics-TBD |
-| CHANGEHEROJOB | act | 0x584e58 | — | semantics-TBD |
+| CHANGEHEROJOB | act | 0x584e58 | 英雄职业 +n/-n/设定（attrs herojob，0..2） | recorded |
 | CHANGETRANPOINT | act | 0x584e80 | — | semantics-TBD |
 | SUPERMOVEMSG | act | 0x584eac | — | semantics-TBD |
 | SENDNEWLINEMSG | act | 0x584ed4 | — | semantics-TBD |

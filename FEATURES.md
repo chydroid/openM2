@@ -148,7 +148,7 @@
 - [x] F9.8 等价脚本集：魔王岭场景 | tests: scripts_mowangling_tests | P4-T05
 - [x] F9.9 等价脚本集：酒馆场景 | tests: scripts_tavern_tests | P4-T05
 - [x] F9.10 等价脚本集：个人商店场景 | tests: scripts_personal_shop_tests | P4-T05
-- [ ] F9.11 等价脚本集：英雄服务场景 | tests: scripts_hero_service_tests | P6-T03
+- [x] F9.11 等价脚本集：英雄服务场景 | tests: script::scenarios::tests::hero_create_gate, script::scenarios::tests::hero_create_recall_train_flow, script::scenarios::tests::hero_loyal_betray_and_recover, script::scenarios::tests::hero_delete_and_recreate | P6-T03
 - [x] F9.12 Rhai 宿主 + API 白名单注入 | tests: script_rhai_host_tests | P4-T07
 - [x] F9.13 Rhai 资源限额（指令数/内存/超时，死循环被杀） | tests: script_rhai_quota_tests | P4-T07
 - [x] F9.14 WASM 插件 ABI（openm2-plugin C ABI + WIT） | tests: plugin_abi_tests | P4-T08

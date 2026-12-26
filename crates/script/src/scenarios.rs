@@ -14,6 +14,7 @@ const MOWANGLING: &str = include_str!("../../../tests/scripts/mowangling.txt");
 const TAVERN: &str = include_str!("../../../tests/scripts/tavern.txt");
 const SHOP: &str = include_str!("../../../tests/scripts/personal_shop.txt");
 const QUEST: &str = include_str!("../../../tests/scripts/quest.txt");
+const HERO_SERVICE: &str = include_str!("../../../tests/scripts/hero_service.txt");
 
 struct Rig {
     prog: Program,
@@ -318,4 +319,99 @@ fn quest_daily_random_in_range() {
         r.vars.reset_daily();
         assert_eq!(r.vars.get_int("D1", "day:alice").unwrap(), 0);
     }
+}
+
+// ---- F9.11 英雄服务（QFunction 英雄 NPC 等价）----
+
+#[test]
+fn hero_create_gate() {
+    let mut r = Rig::new(HERO_SERVICE);
+    r.host.level = 10;
+    let out = r.run("main", 0);
+    assert_eq!(out.say, vec!["创建英雄需要等级 40 与 1000 金币。"]);
+    assert_eq!(r.host.attrs.get("herocount").copied().unwrap_or(0), 0);
+    assert!(out.errors.is_empty());
+}
+
+#[test]
+fn hero_create_recall_train_flow() {
+    let mut r = Rig::new(HERO_SERVICE);
+    r.host.level = 40;
+    r.host.items.insert("金币".into(), 1000);
+    let out = r.run("main", 0);
+    assert!(out.errors.is_empty(), "{:?}", out.errors);
+    assert_eq!(r.host.items.get("金币"), Some(&0));
+    assert_eq!(r.host.attrs.get("herocount"), Some(&1));
+    assert_eq!(r.host.attrs.get("heromain"), Some(&1));
+    assert_eq!(r.host.attrs.get("heroloyal"), Some(&100));
+    assert_eq!(r.host.attrs.get("herolevel"), Some(&1));
+    let create = r
+        .host
+        .effects
+        .iter()
+        .find(|(n, _)| n == "CREATEHERO")
+        .expect("CREATEHERO 副作用");
+    assert_eq!(create.1[0], "alice的英雄");
+    // 已有英雄：main 不再重复创建
+    let out2 = r.run("main", 1);
+    assert_eq!(out2.say, vec!["你的英雄已随时候命。"]);
+    assert_eq!(r.host.attrs.get("herocount"), Some(&1));
+    // 未出战训练被拒
+    let out = r.run("train", 2);
+    assert_eq!(out.say, vec!["请先召唤英雄出战。"]);
+    // 召唤 → 训练（忠诚封顶 100，等级 +1，存盘钩子）
+    let out = r.run("recall", 3);
+    assert!(out.errors.is_empty());
+    assert_eq!(r.host.attrs.get("heroonline"), Some(&1));
+    let out = r.run("train", 4);
+    assert!(out.errors.is_empty(), "{:?}", out.errors);
+    assert_eq!(r.host.attrs.get("heroloyal"), Some(&100));
+    assert_eq!(r.host.attrs.get("herolevel"), Some(&2));
+    assert!(r.host.effects.iter().any(|(n, _)| n == "SAVEHERO"));
+    // 收回后再训练被拒
+    r.run("takeback", 5);
+    assert_eq!(r.host.attrs.get("heroonline"), Some(&0));
+    let out = r.run("train", 6);
+    assert_eq!(out.say, vec!["请先召唤英雄出战。"]);
+}
+
+#[test]
+fn hero_loyal_betray_and_recover() {
+    let mut r = Rig::new(HERO_SERVICE);
+    r.host.level = 40;
+    r.host.items.insert("金币".into(), 1000);
+    r.run("main", 0);
+    // 忠诚 100 → -30 = 70 < 80：安抚提示
+    let out = r.run("betray", 1);
+    assert!(out.errors.is_empty());
+    assert_eq!(r.host.attrs.get("heroloyal"), Some(&70));
+    assert_eq!(out.say, vec!["英雄忠诚度下降，请尽快安抚。"]);
+    // +30 回到 100：忠诚尚高
+    r.host.attrs.insert("heroloyal".into(), 100);
+    let out = r.run("betray", 2);
+    assert_eq!(r.host.attrs.get("heroloyal"), Some(&70));
+    assert_eq!(out.say, vec!["英雄忠诚度下降，请尽快安抚。"]);
+}
+
+#[test]
+fn hero_delete_and_recreate() {
+    let mut r = Rig::new(HERO_SERVICE);
+    // 无英雄解雇被拒
+    let out = r.run("delete", 0);
+    assert_eq!(out.say, vec!["你还没有英雄。"]);
+    r.host.level = 40;
+    r.host.items.insert("金币".into(), 2000);
+    r.run("main", 0);
+    r.run("recall", 1);
+    let out = r.run("delete", 2);
+    assert!(out.errors.is_empty(), "{:?}", out.errors);
+    assert_eq!(r.host.attrs.get("herocount"), Some(&0));
+    assert_eq!(r.host.attrs.get("heromain"), Some(&0));
+    assert_eq!(r.host.attrs.get("heroonline"), Some(&0));
+    assert!(r.host.effects.iter().any(|(n, _)| n == "DELETEHERO"));
+    // 解雇后可重新创建（金币尚余 1000）
+    let out = r.run("main", 3);
+    assert!(out.errors.is_empty());
+    assert_eq!(r.host.attrs.get("herocount"), Some(&1));
+    assert_eq!(r.host.items.get("金币"), Some(&0));
 }
