@@ -833,6 +833,17 @@ name = "openm2-assets"
 version = "0.0.1"
 
 [[package]]
+name = "openm2-bot"
+version = "0.0.1"
+dependencies = [
+ "openm2-db",
+ "openm2-gate",
+ "openm2-login",
+ "openm2-proto",
+ "tokio",
+]
+
+[[package]]
 name = "openm2-center"
 version = "0.0.1"
 

@@ -1,0 +1,25 @@
+[package]
+name = "openm2-bot"
+description = "脚本化测试客户端/压测机器人（tests/bot，P1-T07 起持续投资）"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+# 规划 §10：复用 proto；既是集成测试载体也是压测工具。
+
+[dependencies]
+openm2-proto.workspace = true
+tokio.workspace = true
+
+[dev-dependencies]
+openm2-gate.workspace = true
+openm2-login.workspace = true
+openm2-db.workspace = true
+tokio = { workspace = true, features = ["test-util"] }
+
+[lib]
+name = "openm2_bot"
+path = "src/lib.rs"
+
+[[bin]]
+name = "openm2-bot"
+path = "src/main.rs"

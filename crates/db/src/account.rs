@@ -86,7 +86,7 @@ impl AccountStore {
 
     /// 注册：名字唯一冲突 → AlreadyExists；密码 argon2 哈希。
     pub async fn create(&self, new: NewAccount<'_>) -> Result<AccountId, DbError> {
-        let hash = password::hash_password(new.password)?;
+        let hash = password::hash_password_async(new.password).await?;
         let res = sqlx::query(
             "INSERT INTO account (name, pass_hash, quiz1, answer1, quiz2, answer2, reg_ip, reg_time)
              VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
@@ -123,12 +123,12 @@ impl AccountStore {
     /// 校验密码（不更新登录信息；登录流程由 login 服务编排）。
     pub async fn verify_password(&self, name: &str, pw: &str) -> Result<bool, DbError> {
         let acc = self.get_by_name(name).await?;
-        password::verify_password(pw, &acc.pass_hash)
+        password::verify_password_async(pw, &acc.pass_hash).await
     }
 
     /// 改密（重新哈希；清 must_change_pw）。
     pub async fn change_password(&self, name: &str, new_pw: &str) -> Result<(), DbError> {
-        let hash = password::hash_password(new_pw)?;
+        let hash = password::hash_password_async(new_pw).await?;
         let r = sqlx::query("UPDATE account SET pass_hash = ?, must_change_pw = 0 WHERE name = ?")
             .bind(&hash)
             .bind(name)
@@ -145,7 +145,7 @@ impl AccountStore {
         let stored = if l2.is_empty() {
             String::new()
         } else {
-            password::hash_password(l2)?
+            password::hash_password_async(l2).await?
         };
         let r = sqlx::query("UPDATE account SET l2_password = ? WHERE name = ?")
             .bind(&stored)
@@ -164,7 +164,7 @@ impl AccountStore {
         if acc.l2_password.is_empty() {
             return Ok(true);
         }
-        password::verify_password(l2, &acc.l2_password)
+        password::verify_password_async(l2, &acc.l2_password).await
     }
 
     /// 记录登录成功（IP/时间，清错误计数）。

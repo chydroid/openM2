@@ -21,6 +21,7 @@ members = [
     "crates/assets",
     "crates/platform",
     "xtask",
+    "tests/bot",
 ]
 
 [workspace.package]
@@ -38,6 +39,7 @@ openm2-proto = { path = "crates/proto" }
 openm2-net = { path = "crates/net" }
 openm2-db = { path = "crates/db" }
 openm2-login = { path = "crates/login" }
+openm2-gate = { path = "crates/gate" }
 openm2-script = { path = "crates/script" }
 openm2-assets = { path = "crates/assets" }
 openm2-platform = { path = "crates/platform" }

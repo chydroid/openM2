@@ -26,6 +26,24 @@ pub fn verify_password(password: &str, phc: &str) -> Result<bool, DbError> {
         .is_ok())
 }
 
+/// 异步哈希：argon2 是 CPU 密集操作，必须在 blocking 线程池执行，
+/// 否则会占死 tokio worker（100 并发注册实测超时，P1-T07 检出）。
+pub async fn hash_password_async(password: &str) -> Result<String, DbError> {
+    let pw = password.to_string();
+    tokio::task::spawn_blocking(move || hash_password(&pw))
+        .await
+        .map_err(|e| DbError::Hash(format!("join: {e}")))?
+}
+
+/// 异步校验（同上，blocking 线程池执行）。
+pub async fn verify_password_async(password: &str, phc: &str) -> Result<bool, DbError> {
+    let pw = password.to_string();
+    let phc = phc.to_string();
+    tokio::task::spawn_blocking(move || verify_password(&pw, &phc))
+        .await
+        .map_err(|e| DbError::Hash(format!("join: {e}")))?
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
