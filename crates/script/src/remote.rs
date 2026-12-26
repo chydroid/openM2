@@ -72,6 +72,11 @@ fn safe_join(root: &Path, rel: &str) -> Option<PathBuf> {
     if rel.is_empty() {
         return Some(root.to_path_buf());
     }
+    // Windows 下 \ 是分隔符，Unix 下不是；两侧都必须把 \ 视为路径分隔符检查，
+    // 否则 ..\secret.txt 在 Linux/macOS 会绕过 components 检查。
+    if rel.contains('\\') || rel.split('/').any(|seg| seg == "..") {
+        return None;
+    }
     let p = Path::new(rel);
     for c in p.components() {
         match c {

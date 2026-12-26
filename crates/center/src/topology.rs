@@ -370,6 +370,15 @@ mod tests {
         let squatter = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let busy_port = squatter.local_addr().unwrap().port();
         let mut t = topo(vec![zone("z0", 0, 7100)]);
+        // 仅保留被测端口：共享/选角等固定默认端口可能被并发测试或 TIME_WAIT 占用，
+        // 干扰 drop(squatter) 后的 is_empty() 断言。
+        t.shared.login_client_port = 0;
+        t.shared.login_server_port = 0;
+        t.shared.log_port = 0;
+        t.zones[0].sel_client_port = 0;
+        t.zones[0].sel_server_port = 0;
+        t.zones[0].run_server_port = 0;
+        t.zones[0].run_client_ports.clear();
         t.zones[0].db_port = busy_port;
         let busy = t.occupied_ports().await;
         assert_eq!(busy, vec![busy_port]);
