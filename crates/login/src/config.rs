@@ -135,7 +135,7 @@ mod tests {
                    TestServer=1\n\
                    ControlPassword=should-be-ignored\n\
                    [DB]\n\
-                   IdDir=.\\DB\\\n";
+                   IdDir=.\\DB\\\n"; // portability:allow INI 夹具数据（LFM2 格式含反斜杠，非 OS 路径拼接）
         let c = LoginConfig::from_ini_str(ini);
         assert!(!c.enable_making_id);
         assert!(c.getback_password);

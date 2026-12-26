@@ -166,13 +166,13 @@ mod tests {
 
     #[test]
     fn login_mapping_drops_control_password() {
-        let text = "[Server]\nServerName=OpenM2Test\nEnableMakingID=1\nControlPassword=secret-value\n[DB]\nIdDir=.\\DB\\\n";
+        let text = "[Server]\nServerName=OpenM2Test\nEnableMakingID=1\nControlPassword=secret-value\n[DB]\nIdDir=.\\DB\\\n"; // portability:allow INI 夹具数据（LFM2 格式含反斜杠，非 OS 路径拼接）
         let report = import_ini(&parse_ini(text), IniKind::Login);
         let doc: toml::Value = toml::from_str(&report.toml_text).unwrap();
         assert_eq!(doc["login"]["servername"].as_str(), Some("OpenM2Test"));
         assert_eq!(doc["login"]["enablemakingid"].as_integer(), Some(1));
         assert!(doc["login"].get("controlpassword").is_none());
-        assert_eq!(doc["db"]["iddir"].as_str(), Some(".\\DB\\"));
+        assert_eq!(doc["db"]["iddir"].as_str(), Some(".\\DB\\")); // portability:allow INI 夹具数据（同上）
         assert_eq!(report.dropped_keys, vec!["Server.ControlPassword"]);
         assert!(!report.toml_text.contains("secret-value"));
     }
