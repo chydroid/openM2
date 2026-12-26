@@ -26,22 +26,46 @@ pub fn verify_password(password: &str, phc: &str) -> Result<bool, DbError> {
         .is_ok())
 }
 
+/// 并发哈希上限：argon2id 默认 19 MiB/次且吃内存带宽，无上限并发（spawn_blocking
+/// 默认 512 线程）会让带宽争抢导致单次哈希超过客户端 IO_TIMEOUT（CI 三 OS 100 并发实测）。
+/// 取 8 路并发兼顾吞吐与缓存/带宽占用，不改变哈希参数与安全性。
+const HASH_CONCURRENCY: usize = 8;
+
+fn hash_permits() -> &'static tokio::sync::Semaphore {
+    static PERMITS: std::sync::OnceLock<tokio::sync::Semaphore> = std::sync::OnceLock::new();
+    PERMITS.get_or_init(|| tokio::sync::Semaphore::new(HASH_CONCURRENCY))
+}
+
 /// 异步哈希：argon2 是 CPU 密集操作，必须在 blocking 线程池执行，
 /// 否则会占死 tokio worker（100 并发注册实测超时，P1-T07 检出）。
 pub async fn hash_password_async(password: &str) -> Result<String, DbError> {
-    let pw = password.to_string();
-    tokio::task::spawn_blocking(move || hash_password(&pw))
+    let permit = hash_permits()
+        .acquire()
         .await
-        .map_err(|e| DbError::Hash(format!("join: {e}")))?
+        .map_err(|e| DbError::Hash(format!("semaphore: {e}")))?;
+    let pw = password.to_string();
+    tokio::task::spawn_blocking(move || {
+        let _permit = permit;
+        hash_password(&pw)
+    })
+    .await
+    .map_err(|e| DbError::Hash(format!("join: {e}")))?
 }
 
-/// 异步校验（同上，blocking 线程池执行）。
+/// 异步校验（同上，blocking 线程池执行并受同一并发闸门限制）。
 pub async fn verify_password_async(password: &str, phc: &str) -> Result<bool, DbError> {
+    let permit = hash_permits()
+        .acquire()
+        .await
+        .map_err(|e| DbError::Hash(format!("semaphore: {e}")))?;
     let pw = password.to_string();
     let phc = phc.to_string();
-    tokio::task::spawn_blocking(move || verify_password(&pw, &phc))
-        .await
-        .map_err(|e| DbError::Hash(format!("join: {e}")))?
+    tokio::task::spawn_blocking(move || {
+        let _permit = permit;
+        verify_password(&pw, &phc)
+    })
+    .await
+    .map_err(|e| DbError::Hash(format!("join: {e}")))?
 }
 
 #[cfg(test)]

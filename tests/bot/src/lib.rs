@@ -60,7 +60,7 @@ impl From<std::io::Error> for BotError {
     }
 }
 
-const IO_TIMEOUT: Duration = Duration::from_secs(10);
+const IO_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// 单连接 bot 客户端。
 pub struct BotClient {
