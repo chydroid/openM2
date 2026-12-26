@@ -67,6 +67,8 @@ sha2 = "0.10"
 axum = "0.8"
 tower = { version = "0.5", features = ["util"] }
 http-body-util = "0.1"
+# P4-T07 Rhai 宿主：纯 Rust 嵌入式脚本，资源限额由 Engine 配置强制。
+rhai = "1"
 # Gate-0（P0-T03）pin：全 workspace 统一 rev，升级走独立 PR + headless 回归（§2.1/§7.1）。
 # 证据：.sinocode/gate0_report.md、.sinocode/gate0/rune_pin.txt（2026-12-25 ls-remote dev HEAD）。
 rune = { git = "https://github.com/anomalyco/rune", rev = "fe9b5cfd5409a32d66958d3ecad4645197ae2c75" }

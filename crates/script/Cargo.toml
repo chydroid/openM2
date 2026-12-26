@@ -10,5 +10,8 @@ license.workspace = true
 name = "openm2_script"
 path = "src/lib.rs"
 
+[dependencies]
+rhai.workspace = true
+
 [dev-dependencies]
 proptest.workspace = true
