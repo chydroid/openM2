@@ -1,6 +1,6 @@
 # OpenM2
 
-OpenM2 是 LFM2（翎风引擎 2025-08-22 版）的开源净室复刻与超越：Rust 实现的服务端全家桶
+OpenM2 是 Rust 实现的传奇服务端全家桶
 （网关/登录/数据库/游戏引擎/脚本/日志/总控/微端/工具链）+ Rune 管理 UI + 跨平台游戏客户端（F13）。
 
 - 需求唯一来源：[FEATURES.md](FEATURES.md)（F1–F13 功能矩阵，`xtask features-check` 机械校验）。
