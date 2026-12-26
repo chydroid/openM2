@@ -8,6 +8,8 @@ use std::net::SocketAddr;
 use std::time::Duration;
 
 #[cfg(test)]
+mod combat_trade;
+#[cfg(test)]
 mod world;
 
 use openm2_proto::{ClientFrame, FrameScanner, Greeting, MessageHeader, GREETING_CHARS};
