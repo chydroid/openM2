@@ -6,6 +6,7 @@
 //! C-T08：空格 → 攻击意图 + 攻击动画；I 键开关物品面板；Esc 关面板。
 //! C-T09：NPC 对话打开时数字键 1-9 选项、Esc 关闭（屏蔽移动/攻击键）。
 //! C-T10：聊天打开时 Tab 循环切换频道（say→whisper→shout）。
+//! C-T12：G 键开关社交面板；打开时数字键 1-5 切页、Esc 关闭（屏蔽移动/攻击键）。
 
 use openm2_core::{Direction, MapPoint};
 use rune::{Key, KeyEvent};
@@ -80,6 +81,18 @@ pub fn handle_key(s: &mut AppState, ev: &KeyEvent) -> bool {
             }
             _ => false,
         }
+    } else if s.social.open {
+        match &ev.key {
+            Key::Escape => {
+                s.social.open = false;
+                true
+            }
+            Key::Text(t) if t.len() == 1 && t.as_bytes()[0].is_ascii_digit() => {
+                let n = (t.as_bytes()[0] - b'0') as usize;
+                s.social.select(n)
+            }
+            _ => false,
+        }
     } else {
         match &ev.key {
             Key::Enter => {
@@ -88,6 +101,10 @@ pub fn handle_key(s: &mut AppState, ev: &KeyEvent) -> bool {
             }
             Key::Escape if s.items.open => {
                 s.items.open = false;
+                true
+            }
+            Key::Text(t) if t.eq_ignore_ascii_case("g") => {
+                s.social.open = !s.social.open;
                 true
             }
             Key::Text(t) if t == " " => {
@@ -289,6 +306,36 @@ mod tests {
         assert!(handle_key(&mut s, &ev(Key::Tab)));
         assert_eq!(s.chat_buf, "hi");
         assert_eq!(s.chat_channel, ChatChannel::Whisper);
+    }
+
+    /// F13.18 验收：G 键开关社交面板；打开时数字键 1-5 切页、Esc 关闭、屏蔽移动。
+    #[test]
+    fn social_panel_keys() {
+        use crate::social_ui::SocialTab;
+        let mut s = world_state();
+        assert!(!s.social.open);
+        assert!(handle_key(&mut s, &ev(Key::Text("g".into()))));
+        assert!(s.social.open);
+        assert_eq!(s.social.tab, SocialTab::Guild);
+        // 数字键切页
+        assert!(handle_key(&mut s, &ev(Key::Text("4".into()))));
+        assert_eq!(s.social.tab, SocialTab::Stall);
+        assert!(handle_key(&mut s, &ev(Key::Text("5".into()))));
+        assert_eq!(s.social.tab, SocialTab::Shop);
+        // 越界数字不消费
+        assert!(!handle_key(&mut s, &ev(Key::Text("9".into()))));
+        // 打开时屏蔽移动/攻击键
+        let hero = s.world.hero;
+        assert!(!handle_key(&mut s, &ev(Key::Up)));
+        assert_eq!(s.world.hero, hero);
+        assert!(!handle_key(&mut s, &ev(Key::Text(" ".into()))));
+        assert!(!s.attack_requested);
+        // Esc 关闭
+        assert!(handle_key(&mut s, &ev(Key::Escape)));
+        assert!(!s.social.open);
+        // 关闭后 G 再开（大写也识别）
+        assert!(handle_key(&mut s, &ev(Key::Text("G".into()))));
+        assert!(s.social.open);
     }
 
     /// 相机钳制函数边界。

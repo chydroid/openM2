@@ -47,6 +47,8 @@ pub struct AppState {
     pub chat_channel: crate::chat::ChatChannel,
     /// 聊天日志（C-T10；服务端推送逐字入日志）。
     pub chat_log: crate::chat::ChatLog,
+    /// 社交面板（C-T12；G 键开关，数字键 1-5 切页）。
+    pub social: crate::social_ui::SocialPanel,
     /// 战斗特效状态（C-T08；数值以服务端裁决为准）。
     pub fx: crate::combat_fx::FxState,
     /// 物品/装备面板（C-T08；I 键开关）。
@@ -77,6 +79,7 @@ impl Default for AppState {
             chat_send_requested: None,
             chat_channel: crate::chat::ChatChannel::default(),
             chat_log: crate::chat::ChatLog::default(),
+            social: crate::social_ui::SocialPanel::default(),
             fx: crate::combat_fx::FxState::default(),
             items: crate::item_ui::ItemUiState::default(),
             npc: crate::npc_ui::NpcUiState::default(),
@@ -272,6 +275,16 @@ pub fn view(s: &AppState, _: &mut Cx<AppState>) -> El {
                     );
                 }
                 screen = screen.child(dlg);
+            }
+            if s.social.open {
+                let mut sp = col().key("social-panel").gap(2.0);
+                for (i, line) in s.social.panel_lines().iter().enumerate() {
+                    sp = sp.child(
+                        el().key(format!("social-line-{i}"))
+                            .child(text(line).font(type_::BODY).color(t.text)),
+                    );
+                }
+                screen = screen.child(sp);
             }
             let mut log_col = col().key("chat-log").gap(1.0);
             for (i, line) in s.chat_log.recent_lines(5).iter().enumerate() {
