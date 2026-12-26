@@ -4,7 +4,19 @@ description = "进程编排/健康监控（F1，P1-T08）"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-# 规划依赖（§3.3）：openm2-core/proto/net。骨架暂不互引。
+# 规划依赖（§3.3）：openm2-core/proto/net。P1：进程拉活 + TCP 健康探测。
+
+[dependencies]
+tokio.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["test-util"] }
+
+[lib]
+name = "openm2_center"
+path = "src/lib.rs"
 
 [[bin]]
 name = "openm2-center"
