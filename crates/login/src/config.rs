@@ -189,8 +189,10 @@ impl LoginConfig {
         cfg.show_block_ip_log = flag("showblockiplog", cfg.show_block_ip_log);
         cfg.getback_password_check_all =
             flag("getbackpasswordcheckall", cfg.getback_password_check_all);
-        cfg.ident_disable_l2_same_password =
-            flag("sidentdisablel2samepassword", cfg.ident_disable_l2_same_password);
+        cfg.ident_disable_l2_same_password = flag(
+            "sidentdisablel2samepassword",
+            cfg.ident_disable_l2_same_password,
+        );
         cfg.auto_clear_id = flag("autoclearid", cfg.auto_clear_id);
         cfg.dynamic_ip_mode = flag("dynamicipmode", cfg.dynamic_ip_mode);
         cfg.rand_code_login = flag("randcodelogin", cfg.rand_code_login);
@@ -210,8 +212,10 @@ impl LoginConfig {
         cfg.other_wave_value = num("otherwavevalue", cfg.other_wave_value);
         cfg.random_code_error_max_count =
             num("randomcodeerrormaxcount", cfg.random_code_error_max_count);
-        cfg.random_code_refresh_max_count =
-            num("randomcoderefreshmaxcount", cfg.random_code_refresh_max_count);
+        cfg.random_code_refresh_max_count = num(
+            "randomcoderefreshmaxcount",
+            cfg.random_code_refresh_max_count,
+        );
         cfg.ready_servers = num("readyservers", cfg.ready_servers);
         let port = |key: &str, default: u16| -> u16 {
             server
@@ -227,7 +231,10 @@ impl LoginConfig {
         cfg.fee_port = port("feeport", cfg.fee_port);
         cfg.log_port = port("logport", cfg.log_port);
         let addr = |key: &str, default: &str| -> String {
-            server.get(key).cloned().unwrap_or_else(|| default.to_string())
+            server
+                .get(key)
+                .cloned()
+                .unwrap_or_else(|| default.to_string())
         };
         cfg.db_server = addr("dbserver", &cfg.db_server);
         cfg.fee_server = addr("feeserver", &cfg.fee_server);

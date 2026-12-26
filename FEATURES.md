@@ -33,7 +33,7 @@
 - [x] F2.11 注册/最后登录 IP+时间记录 | tests: db::account::tests::login_record_error_count_ban, db::account::tests::create_get_verify_delete | P1-T05
 - [x] F2.12 Logsrv.ini 前 40 开关逐项映射 | tests: login::config::tests::switch_matrix_first40（39 键全落点，ControlPassword 不导入；端口/地址/布尔/数值四组矩阵） | P1-T05
 - [x] F2.13 ControlPassword 监控口令（:3000，不内置出厂值，配置提供；等价文本协议，原 wire 实连延后） | tests: admin-api::legacy::tests::auth_state_machine, admin-api::legacy::tests::tcp_roundtrip | P1-T05, P3-T08
-- [ ] F2.14 IDS 端口 :5600 与 M2 联动 | tests: replay/login/ids_* | P1-T05
+- [x] F2.14 IDS 端口 :5600 与 M2 联动 | tests: login::ids::tests（6 例：certify/check/封禁/在线数汇总/坏行/洪水）+ replay/login/ids_0001_certify_online, ids_0002_errors（diff=0）；login.md §8 | P1-T05
 - [x] F2.15 import-accounts 旧库迁移（强制首登改密，ADR） | tests: db::import_accounts::tests::import_forces_first_login_change, db::import_accounts::tests::import_idempotent_second_run, db::import_accounts::tests::packed_ip_conversion（旧 SQLite Account 表→argon2id 重哈希+must_change_pw=1；禁用/重名/无效跳过；CLI openm2-db import-accounts 真实样本 ApexID.DB 冒烟通过） | P1-T05
 - [x] F2.16 远程账号管理协议兼容层（等价协议 v0，docs/protocol/remote-admin.md；原工具实连验收延后） | tests: admin_api_legacy_account_tests | P3-T08
 - [x] F2.17 UI 账号管理页（查询/封禁/改密操作位；批量与真实数据接线 P3 后续） | tests: ui::account_admin::tests（3 项）+ headless accounts.png/accounts_tree.json | P3-T06

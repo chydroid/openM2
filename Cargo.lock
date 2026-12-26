@@ -1200,6 +1200,7 @@ dependencies = [
  "openm2-core",
  "openm2-db",
  "openm2-proto",
+ "serde_json",
  "thiserror",
  "tokio",
 ]
@@ -1210,6 +1211,7 @@ version = "0.0.1"
 dependencies = [
  "openm2-core",
  "openm2-db",
+ "openm2-login",
  "proptest",
  "thiserror",
  "tokio",

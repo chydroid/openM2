@@ -1,8 +1,11 @@
 //! openm2-m2 入口（P2-T04 骨架：加载地图目录 + 消息泵自检）。
 //!
-//! 用法：openm2-m2 [--maps <dir>]
+//! 用法：openm2-m2 [--maps <dir>] [--ids <addr>] [--server <名>]
 //! 网关接线（gate --mode run → m2）在 P2-T03/T05 完成；当前启动即自检退出码 0。
+//! --ids：IDS 链路（F2.14，IDSocketConnect 语义）——主动连 LoginSrv :5600，
+//! 上报在线人数（SendOnlineHumCountMsg）后退出；连不上仅告警不阻断自检。
 
+use openm2_login::IdsClient;
 use openm2_m2::{Engine, EngineMsg, Map, MapSet};
 
 #[tokio::main]
@@ -62,5 +65,28 @@ async fn main() {
     println!("self-test enter events: {}", ev.len());
     let ev = engine.handle(EngineMsg::Leave { id });
     println!("self-test leave events: {}", ev.len());
+    // IDS 链路（可选）：上报本区在线数（自检后引擎已空 → 0）
+    if let Some(addr) = args
+        .iter()
+        .position(|a| a == "--ids")
+        .and_then(|i| args.get(i + 1))
+    {
+        let server = args
+            .iter()
+            .position(|a| a == "--server")
+            .and_then(|i| args.get(i + 1))
+            .cloned()
+            .unwrap_or_else(|| "z0".to_string());
+        match IdsClient::connect(addr).await {
+            Ok(mut client) => match client.send_online_count(&server, 0).await {
+                Ok(r) if r["ok"] == true => {
+                    println!("ids: online_count server={server} count=0 ok")
+                }
+                Ok(r) => eprintln!("ids: online_count rejected: {r}"),
+                Err(e) => eprintln!("ids: online_count failed: {e}"),
+            },
+            Err(e) => eprintln!("ids: connect {addr} failed: {e}"),
+        }
+    }
     println!("openm2-m2 skeleton OK");
 }

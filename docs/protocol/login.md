@@ -230,7 +230,40 @@ LoginSrv 内嵌 SQLite 账号库（`SqliteAccountDB.pas` 路径串@0x4f5eb8/0x4f
   ② 用 MakeGameLogin.exe 生成真实登录器，经录制代理抓真实登录序列（最短路径，需用户配合）。
   若确认为私有加密且无法净室还原 → 触发 D-PROTO 决策门。
 
-## 8. 验收对照（P0-T06）
+## 8. IDS 链路（LoginSrv :5600 ↔ M2；F2.14 净室协议）
+
+证据（方向与职责已确认，命令字无字面量）：
+
+- M2 dump：`IDSocketConnect/IDSrvAddr/IDSrvPort/boIDSocketConnected/sIDSocketRecvText`
+  → **M2 主动连 LoginSrv IDS 口**（样本 ServerPort=5600）；
+- 逆向分析 §9.1：`TFrmIDSoc.SendOnlineHumCountMsg` 由引擎 Run 周期调用
+  → **在线人数上报**；界面类 `TFRMIDSOC`；
+- LoginSrv SQL：`update Account set ... Certificated = ? where Account = ?`
+  → **认证标记**（登录成功后置位）。
+
+双侧 dump 均无命令字字面量 → 净室 JSON-lines 请求-响应（与 db service 同风格，
+实现 `crates/login/src/ids.rs`）：每行一条 UTF-8 JSON 请求 `{"id":N,"op":...}`，
+回一行 `{"id":N,"ok":true,"data":{...}}` 或 `{"id":N,"ok":false,"error":"..."}`。
+
+| op | 参数 | 响应 data | 语义 |
+|---|---|---|---|
+| `certify` | name, time | account_id, certified=true | 账号存在且未封禁（ban_until≤time）则标记已认证（Certificated） |
+| `check` | name | certified | M2 进图前校验该账号是否已通过 LoginSrv 认证 |
+| `online_count` | server, count | {} | M2 周期上报本区在线数（SendOnlineHumCountMsg；最近一次为准） |
+| `get_online` | — | total, servers | 汇总各区在线数（BTreeMap 键序确定，回放可复现） |
+| `ping` | — | pong=true | 保活 |
+
+防护：坏行回错误不断连接；单行上限 64KiB，无换行洪水断开该连接（不影响其他）。
+认证标记/在线数为进程内态（重启清零，与原版内存态一致；持久化待后续证据）。
+
+接线：`openm2-login serve --ids-port 5600`（兼容 center 位置端口风格）；
+`openm2-m2 --ids <addr> --server <名>` 上报后退出（连不上仅告警）。
+
+黄金回放：`tests/replay/login/ids_0001_certify_online.jsonl`（认证→校验→双区
+上报→汇总→ping）与 `ids_0002_errors.jsonl`（坏 JSON/未知 op/未知账号/缺字段），
+均对 OpenM2 实测录制、fresh 进程态 replay diff=0（2026-12-26）。
+
+## 9. 验收对照（P0-T06）
 
 - [x] 附证据地址（VA + 脱壳副本 SHA-256）。
 - [x] 帧定界、头长、分发表、注册校验、认证流程、存储 SQL 均有伪代码/字符串支撑。
