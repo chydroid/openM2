@@ -1,0 +1,12 @@
+//! openm2-m2：游戏主引擎 actor（F6，P2-T04）。
+//!
+//! 单线程消息泵（EngineMsg）+ 地图加载 + AOI 视野广播；IO 与逻辑分离（§3.3）。
+//! 选角/聊天/攻击分支 T05–T07 扩展；定时器轮 P3。
+
+pub mod aoi;
+pub mod engine;
+pub mod map;
+
+pub use aoi::{Aoi, AoiEvent, VIEW_RADIUS};
+pub use engine::{spawn, Engine, EngineEvent, EngineHandle, EngineMsg};
+pub use map::{Map, MapError, MapSet, Tile};

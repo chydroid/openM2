@@ -1,0 +1,481 @@
+//! 引擎 actor 消息泵（P2-T04，F6；详细规划 §3.3：单线程 actor，IO 与逻辑分离）。
+//!
+//! EngineMsg 为引擎唯一入口枚举（对齐 M2 ProcessUserMessage 分支模型的**架构语义**，
+//! 分支集合为 OpenM2 自有设计，非翻译反编译代码）。P2-T04 交付：进图/离图/移动/心跳；
+//! 选角/聊天/攻击等分支在 T05–T07 扩展。
+
+use std::collections::HashMap;
+
+use openm2_core::{Direction, EntityId, MapPoint};
+use tokio::sync::mpsc;
+
+use crate::aoi::{Aoi, AoiEvent};
+use crate::map::{Map, MapSet};
+
+/// 引擎输入消息。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum EngineMsg {
+    /// 实体进入地图（bot/网关侧已认证）。
+    Enter {
+        id: EntityId,
+        map: String,
+        at: MapPoint,
+    },
+    /// 实体离开地图（断线/换图）。
+    Leave { id: EntityId },
+    /// 沿方向走一步（坐标校验 + 阻挡判定在引擎内）。
+    Walk { id: EntityId, dir: Direction },
+    /// 定时心跳（P2 仅计数；定时器轮 P3 扩展）。
+    Tick { seq: u64 },
+    /// 关闭消息泵。
+    Shutdown,
+}
+
+/// 引擎输出事件（网关订阅广播）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum EngineEvent {
+    Entered {
+        id: EntityId,
+        map: String,
+        at: MapPoint,
+    },
+    Left {
+        id: EntityId,
+    },
+    Moved {
+        id: EntityId,
+        from: MapPoint,
+        to: MapPoint,
+        dir: Direction,
+    },
+    /// 移动被拒（越界/阻挡/未知实体）。
+    MoveRejected {
+        id: EntityId,
+        reason: &'static str,
+    },
+    Aoi(AoiEvent),
+    Ticked {
+        seq: u64,
+    },
+}
+
+/// 实体所在地图与位置。
+#[derive(Debug, Clone)]
+struct EntityLoc {
+    map: String,
+    at: MapPoint,
+}
+
+/// 引擎状态（单 actor 独占，无锁）。
+pub struct Engine {
+    maps: MapSet,
+    entities: HashMap<EntityId, EntityLoc>,
+    aois: HashMap<String, Aoi>,
+    next_entity: u64,
+    ticks: u64,
+}
+
+impl Engine {
+    pub fn new(maps: MapSet) -> Self {
+        Self {
+            maps,
+            entities: HashMap::new(),
+            aois: HashMap::new(),
+            next_entity: 1,
+            ticks: 0,
+        }
+    }
+
+    /// 分配新实体 ID（测试/bot 用；正式 ID 由 db 层分配）。
+    pub fn alloc_entity(&mut self) -> EntityId {
+        let id = EntityId(self.next_entity);
+        self.next_entity += 1;
+        id
+    }
+
+    pub fn entity_count(&self) -> usize {
+        self.entities.len()
+    }
+
+    pub fn position(&self, id: EntityId) -> Option<MapPoint> {
+        self.entities.get(&id).map(|l| l.at)
+    }
+
+    pub fn map_of(&self, id: EntityId) -> Option<&str> {
+        self.entities.get(&id).map(|l| l.map.as_str())
+    }
+
+    pub fn ticks(&self) -> u64 {
+        self.ticks
+    }
+
+    fn map(&self, name: &str) -> Option<&Map> {
+        self.maps.get(name)
+    }
+
+    /// 处理一条消息，返回产生的事件（确定性，可单测）。
+    pub fn handle(&mut self, msg: EngineMsg) -> Vec<EngineEvent> {
+        match msg {
+            EngineMsg::Enter { id, map, at } => self.enter(id, &map, at),
+            EngineMsg::Leave { id } => self.leave(id),
+            EngineMsg::Walk { id, dir } => self.walk(id, dir),
+            EngineMsg::Tick { seq } => {
+                self.ticks += 1;
+                vec![EngineEvent::Ticked { seq }]
+            }
+            EngineMsg::Shutdown => Vec::new(),
+        }
+    }
+
+    fn enter(&mut self, id: EntityId, map: &str, at: MapPoint) -> Vec<EngineEvent> {
+        let Some(m) = self.map(map) else {
+            return vec![EngineEvent::MoveRejected {
+                id,
+                reason: "no-such-map",
+            }];
+        };
+        if !m.walkable(at) {
+            return vec![EngineEvent::MoveRejected {
+                id,
+                reason: "blocked-spawn",
+            }];
+        }
+        if self.entities.contains_key(&id) {
+            return vec![EngineEvent::MoveRejected {
+                id,
+                reason: "already-in-world",
+            }];
+        }
+        let key = map.to_ascii_lowercase();
+        let aoi = self.aois.entry(key.clone()).or_default();
+        let mut events = vec![EngineEvent::Entered {
+            id,
+            map: key.clone(),
+            at,
+        }];
+        events.extend(aoi.enter(id, at).into_iter().map(EngineEvent::Aoi));
+        self.entities.insert(id, EntityLoc { map: key, at });
+        events
+    }
+
+    fn leave(&mut self, id: EntityId) -> Vec<EngineEvent> {
+        let Some(loc) = self.entities.remove(&id) else {
+            return Vec::new();
+        };
+        let mut events = vec![EngineEvent::Left { id }];
+        if let Some(aoi) = self.aois.get_mut(&loc.map) {
+            events.extend(aoi.leave(id).into_iter().map(EngineEvent::Aoi));
+        }
+        events
+    }
+
+    fn walk(&mut self, id: EntityId, dir: Direction) -> Vec<EngineEvent> {
+        let Some(loc) = self.entities.get(&id).cloned() else {
+            return vec![EngineEvent::MoveRejected {
+                id,
+                reason: "not-in-world",
+            }];
+        };
+        let to = loc.at.step(dir);
+        let Some(m) = self.map(&loc.map) else {
+            return vec![EngineEvent::MoveRejected {
+                id,
+                reason: "no-such-map",
+            }];
+        };
+        if !m.walkable(to) {
+            return vec![EngineEvent::MoveRejected {
+                id,
+                reason: "blocked",
+            }];
+        }
+        // 占位判定：目标格已有其他实体则拒绝（P2 简化：同格不可叠站）
+        if let Some(aoi) = self.aois.get(&loc.map) {
+            if aoi.visible(id).iter().any(|&o| aoi.position(o) == Some(to)) {
+                return vec![EngineEvent::MoveRejected {
+                    id,
+                    reason: "occupied",
+                }];
+            }
+        }
+        let mut events = vec![EngineEvent::Moved {
+            id,
+            from: loc.at,
+            to,
+            dir,
+        }];
+        if let Some(aoi) = self.aois.get_mut(&loc.map) {
+            events.extend(aoi.move_to(id, to).into_iter().map(EngineEvent::Aoi));
+        }
+        self.entities.get_mut(&id).expect("checked above").at = to;
+        events
+    }
+}
+
+/// 消息泵 handle（IO 侧持有，发送 EngineMsg）。
+#[derive(Clone)]
+pub struct EngineHandle {
+    tx: mpsc::Sender<EngineMsg>,
+}
+
+impl EngineHandle {
+    pub async fn send(&self, msg: EngineMsg) -> Result<(), mpsc::error::SendError<EngineMsg>> {
+        self.tx.send(msg).await
+    }
+}
+
+/// 启动 actor：输入 mpsc + 输出 broadcast 式 mpsc（P2 单订阅者；多网关扇出 P3）。
+/// 返回 (输入 handle, 输出接收端, task join)。
+pub fn spawn(
+    engine: Engine,
+    input_cap: usize,
+    output_cap: usize,
+) -> (
+    EngineHandle,
+    mpsc::Receiver<EngineEvent>,
+    tokio::task::JoinHandle<()>,
+) {
+    let (in_tx, mut in_rx) = mpsc::channel::<EngineMsg>(input_cap);
+    let (out_tx, out_rx) = mpsc::channel::<EngineEvent>(output_cap);
+    let task = tokio::spawn(async move {
+        let mut engine = engine;
+        while let Some(msg) = in_rx.recv().await {
+            let shutdown = msg == EngineMsg::Shutdown;
+            for ev in engine.handle(msg) {
+                if out_tx.send(ev).await.is_err() {
+                    return; // 订阅者断开
+                }
+            }
+            if shutdown {
+                return;
+            }
+        }
+    });
+    (EngineHandle { tx: in_tx }, out_rx, task)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn engine() -> Engine {
+        let mut maps = MapSet::default();
+        maps.insert(Map::parse("0", "OPENM2MAP 8 8\n........\n........\n..##....\n........\n........\n........\n........\n........\n").unwrap());
+        Engine::new(maps)
+    }
+
+    #[test]
+    fn enter_walk_leave_flow() {
+        let mut e = engine();
+        let id = e.alloc_entity();
+        let ev = e.handle(EngineMsg::Enter {
+            id,
+            map: "0".into(),
+            at: MapPoint::new(0, 0),
+        });
+        assert!(ev.contains(&EngineEvent::Entered {
+            id,
+            map: "0".into(),
+            at: MapPoint::new(0, 0)
+        }));
+        assert_eq!(e.entity_count(), 1);
+        let ev = e.handle(EngineMsg::Walk {
+            id,
+            dir: Direction::Right,
+        });
+        assert!(ev.contains(&EngineEvent::Moved {
+            id,
+            from: MapPoint::new(0, 0),
+            to: MapPoint::new(1, 0),
+            dir: Direction::Right
+        }));
+        assert_eq!(e.position(id), Some(MapPoint::new(1, 0)));
+        let ev = e.handle(EngineMsg::Leave { id });
+        assert_eq!(ev, vec![EngineEvent::Left { id }]);
+        assert_eq!(e.entity_count(), 0);
+    }
+
+    #[test]
+    fn walk_rejections() {
+        let mut e = engine();
+        let id = e.alloc_entity();
+        // 未进图
+        assert_eq!(
+            e.handle(EngineMsg::Walk {
+                id,
+                dir: Direction::Up
+            }),
+            vec![EngineEvent::MoveRejected {
+                id,
+                reason: "not-in-world"
+            }]
+        );
+        e.handle(EngineMsg::Enter {
+            id,
+            map: "0".into(),
+            at: MapPoint::new(0, 0),
+        });
+        // 越界
+        assert_eq!(
+            e.handle(EngineMsg::Walk {
+                id,
+                dir: Direction::Left
+            }),
+            vec![EngineEvent::MoveRejected {
+                id,
+                reason: "blocked"
+            }]
+        );
+        // 阻挡格 (2,2)：从 (1,2) 向右
+        e.handle(EngineMsg::Walk {
+            id,
+            dir: Direction::Down,
+        });
+        e.handle(EngineMsg::Walk {
+            id,
+            dir: Direction::Down,
+        });
+        e.handle(EngineMsg::Walk {
+            id,
+            dir: Direction::Right,
+        });
+        assert_eq!(e.position(id), Some(MapPoint::new(1, 2)));
+        assert_eq!(
+            e.handle(EngineMsg::Walk {
+                id,
+                dir: Direction::Right
+            }),
+            vec![EngineEvent::MoveRejected {
+                id,
+                reason: "blocked"
+            }]
+        );
+        // 不存在的地图 / 阻挡出生点 / 重复进图
+        let id2 = e.alloc_entity();
+        assert_eq!(
+            e.handle(EngineMsg::Enter {
+                id: id2,
+                map: "999".into(),
+                at: MapPoint::new(0, 0)
+            }),
+            vec![EngineEvent::MoveRejected {
+                id: id2,
+                reason: "no-such-map"
+            }]
+        );
+        assert_eq!(
+            e.handle(EngineMsg::Enter {
+                id: id2,
+                map: "0".into(),
+                at: MapPoint::new(2, 2)
+            }),
+            vec![EngineEvent::MoveRejected {
+                id: id2,
+                reason: "blocked-spawn"
+            }]
+        );
+        assert_eq!(
+            e.handle(EngineMsg::Enter {
+                id,
+                map: "0".into(),
+                at: MapPoint::new(5, 5)
+            }),
+            vec![EngineEvent::MoveRejected {
+                id,
+                reason: "already-in-world"
+            }]
+        );
+    }
+
+    #[test]
+    fn occupied_tile_rejected_and_aoi_events() {
+        let mut e = engine();
+        let a = e.alloc_entity();
+        let b = e.alloc_entity();
+        e.handle(EngineMsg::Enter {
+            id: a,
+            map: "0".into(),
+            at: MapPoint::new(3, 3),
+        });
+        let ev = e.handle(EngineMsg::Enter {
+            id: b,
+            map: "0".into(),
+            at: MapPoint::new(4, 3),
+        });
+        // 互相可见
+        assert!(ev.contains(&EngineEvent::Aoi(AoiEvent::Appear {
+            watcher: a,
+            target: b
+        })));
+        assert!(ev.contains(&EngineEvent::Aoi(AoiEvent::Appear {
+            watcher: b,
+            target: a
+        })));
+        // a 向右撞 b 所在格
+        assert_eq!(
+            e.handle(EngineMsg::Walk {
+                id: a,
+                dir: Direction::Right
+            }),
+            vec![EngineEvent::MoveRejected {
+                id: a,
+                reason: "occupied"
+            }]
+        );
+        // b 离开 → a 收到消失
+        let ev = e.handle(EngineMsg::Leave { id: b });
+        assert!(ev.contains(&EngineEvent::Aoi(AoiEvent::Disappear {
+            watcher: a,
+            target: b
+        })));
+    }
+
+    #[test]
+    fn tick_counts() {
+        let mut e = engine();
+        assert_eq!(
+            e.handle(EngineMsg::Tick { seq: 7 }),
+            vec![EngineEvent::Ticked { seq: 7 }]
+        );
+        assert_eq!(e.ticks(), 1);
+    }
+
+    #[tokio::test]
+    async fn actor_pump_end_to_end() {
+        let mut e = engine();
+        let id = e.alloc_entity();
+        let (h, mut out, task) = spawn(e, 16, 64);
+        h.send(EngineMsg::Enter {
+            id,
+            map: "0".into(),
+            at: MapPoint::new(0, 0),
+        })
+        .await
+        .unwrap();
+        h.send(EngineMsg::Walk {
+            id,
+            dir: Direction::Down,
+        })
+        .await
+        .unwrap();
+        h.send(EngineMsg::Tick { seq: 1 }).await.unwrap();
+        h.send(EngineMsg::Shutdown).await.unwrap();
+        let mut got = Vec::new();
+        while let Some(ev) = out.recv().await {
+            got.push(ev);
+        }
+        task.await.unwrap();
+        assert!(got.contains(&EngineEvent::Entered {
+            id,
+            map: "0".into(),
+            at: MapPoint::new(0, 0)
+        }));
+        assert!(got.contains(&EngineEvent::Moved {
+            id,
+            from: MapPoint::new(0, 0),
+            to: MapPoint::new(0, 1),
+            dir: Direction::Down
+        }));
+        assert!(got.contains(&EngineEvent::Ticked { seq: 1 }));
+    }
+}

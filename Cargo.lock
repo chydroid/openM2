@@ -1091,6 +1091,11 @@ dependencies = [
 [[package]]
 name = "openm2-m2"
 version = "0.0.1"
+dependencies = [
+ "openm2-core",
+ "thiserror",
+ "tokio",
+]
 
 [[package]]
 name = "openm2-net"

@@ -4,7 +4,16 @@ description = "游戏主引擎 actor（F6，P2-T04）"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-# 规划依赖（§3.3）：openm2-core/proto/net/script。骨架暂不互引。
+# 依赖方向（§3.3）：core <- m2；script/net 后续任务接入。
+
+[dependencies]
+openm2-core.workspace = true
+tokio.workspace = true
+thiserror.workspace = true
+
+[lib]
+name = "openm2_m2"
+path = "src/lib.rs"
 
 [[bin]]
 name = "openm2-m2"
