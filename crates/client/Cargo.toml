@@ -13,6 +13,8 @@ openm2-core.workspace = true
 openm2-assets.workspace = true
 openm2-proto.workspace = true
 rune = { workspace = true }
+serde.workspace = true
+serde_json.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
 

@@ -7,11 +7,22 @@
 
 #![forbid(unsafe_code)]
 
+use openm2_client::settings::Settings;
 use openm2_client::ui::{scene_char_select, scene_login_filled, view, AppState};
 use openm2_client::world::scene_world;
 use rune::AppSpec;
 
+/// 初始状态：加载用户设置（键位/DPI/音量；损坏回落默认，C-T13）。
+fn init_state() -> AppState {
+    AppState {
+        settings: Settings::load(&Settings::default_path()),
+        ..Default::default()
+    }
+}
+
 fn main() {
+    let settings = Settings::load(&Settings::default_path());
+    let (w, h) = settings.resolution;
     rune::run(AppSpec::<AppState> {
         scenes: &[
             ("login", |_s| {}),
@@ -21,7 +32,7 @@ fn main() {
         ],
         ..AppSpec {
             on_key: Some(openm2_client::input::on_key),
-            ..AppSpec::new("OpenM2 Client", (420.0, 360.0), AppState::default, view)
+            ..AppSpec::new("OpenM2 Client", (w as f32, h as f32), init_state, view)
         }
     });
 }

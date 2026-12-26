@@ -1145,6 +1145,8 @@ dependencies = [
  "openm2-proto",
  "openm2-script",
  "rune",
+ "serde",
+ "serde_json",
  "thiserror",
  "tokio",
 ]

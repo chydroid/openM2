@@ -7,13 +7,14 @@
 //! C-T09：NPC 对话打开时数字键 1-9 选项、Esc 关闭（屏蔽移动/攻击键）。
 //! C-T10：聊天打开时 Tab 循环切换频道（say→whisper→shout）。
 //! C-T12：G 键开关社交面板；打开时数字键 1-5 切页、Esc 关闭（屏蔽移动/攻击键）。
+//! C-T13：键位以 AppState.settings 为准（可重映射；方向键恒有效）。
 
 use openm2_core::{Direction, MapPoint};
 use rune::{Key, KeyEvent};
 
 use crate::ui::{AppState, Screen};
 
-/// 键位 → 方向（方向键与 WASD 双套；斜向由外部组合键驱动，文本级先交付 4 正方向）。
+/// 键位 → 方向（出厂默认映射；运行时以 Settings::direction 为准，C-T13）。
 pub fn key_to_direction(key: &Key) -> Option<Direction> {
     match key {
         Key::Up => Some(Direction::Up),
@@ -103,21 +104,21 @@ pub fn handle_key(s: &mut AppState, ev: &KeyEvent) -> bool {
                 s.items.open = false;
                 true
             }
-            Key::Text(t) if t.eq_ignore_ascii_case("g") => {
+            k if s.settings.is_key(k, &s.settings.key_social) => {
                 s.social.open = !s.social.open;
                 true
             }
-            Key::Text(t) if t == " " => {
+            k if s.settings.is_key(k, &s.settings.key_attack) => {
                 s.attack_requested = true;
                 s.fx.start_attack(s.now_ms);
                 true
             }
-            Key::Text(t) if t.eq_ignore_ascii_case("i") => {
+            k if s.settings.is_key(k, &s.settings.key_items) => {
                 s.items.open = !s.items.open;
                 true
             }
             k => {
-                if let Some(dir) = key_to_direction(k) {
+                if let Some(dir) = s.settings.direction(k) {
                     let next = clamp_to_map(s.world.hero.step(dir), s.world.map_w, s.world.map_h);
                     if next != s.world.hero {
                         s.world.hero = next;
@@ -336,6 +337,36 @@ mod tests {
         // 关闭后 G 再开（大写也识别）
         assert!(handle_key(&mut s, &ev(Key::Text("G".into()))));
         assert!(s.social.open);
+    }
+
+    /// F13.19 验收：键位重映射后 handle_key 按设置生效（旧键失效新键生效）。
+    #[test]
+    fn rebind_settings_drive_handle_key() {
+        let mut s = world_state();
+        s.settings.key_up = "t".into();
+        s.settings.key_attack = "f".into();
+        s.settings.key_items = "b".into();
+        s.settings.key_social = "n".into();
+        s.settings.sanitize();
+        // 旧键失效
+        assert!(!handle_key(&mut s, &ev(Key::Text("w".into()))));
+        assert!(!handle_key(&mut s, &ev(Key::Text(" ".into()))));
+        assert!(!handle_key(&mut s, &ev(Key::Text("i".into()))));
+        assert!(!handle_key(&mut s, &ev(Key::Text("g".into()))));
+        // 新键生效（大小写不敏感）
+        assert!(handle_key(&mut s, &ev(Key::Text("T".into()))));
+        assert_eq!(s.walk_requested, Some(Direction::Up));
+        assert!(handle_key(&mut s, &ev(Key::Text("f".into()))));
+        assert!(s.attack_requested);
+        assert!(handle_key(&mut s, &ev(Key::Text("b".into()))));
+        assert!(s.items.open);
+        assert!(handle_key(&mut s, &ev(Key::Escape)));
+        assert!(handle_key(&mut s, &ev(Key::Text("n".into()))));
+        assert!(s.social.open);
+        // 方向键恒有效
+        assert!(handle_key(&mut s, &ev(Key::Escape)));
+        assert!(handle_key(&mut s, &ev(Key::Right)));
+        assert_eq!(s.walk_requested, Some(Direction::Right));
     }
 
     /// 相机钳制函数边界。

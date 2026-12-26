@@ -11,6 +11,7 @@ pub mod input;
 pub mod item_ui;
 pub mod npc_ui;
 pub mod session;
+pub mod settings;
 pub mod social_ui;
 pub mod ui;
 pub mod world;

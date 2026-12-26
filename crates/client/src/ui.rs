@@ -49,6 +49,8 @@ pub struct AppState {
     pub chat_log: crate::chat::ChatLog,
     /// 社交面板（C-T12；G 键开关，数字键 1-5 切页）。
     pub social: crate::social_ui::SocialPanel,
+    /// 客户端设置（C-T13；键位/DPI/分辨率/音量，JSON 持久化）。
+    pub settings: crate::settings::Settings,
     /// 战斗特效状态（C-T08；数值以服务端裁决为准）。
     pub fx: crate::combat_fx::FxState,
     /// 物品/装备面板（C-T08；I 键开关）。
@@ -80,6 +82,7 @@ impl Default for AppState {
             chat_channel: crate::chat::ChatChannel::default(),
             chat_log: crate::chat::ChatLog::default(),
             social: crate::social_ui::SocialPanel::default(),
+            settings: crate::settings::Settings::default(),
             fx: crate::combat_fx::FxState::default(),
             items: crate::item_ui::ItemUiState::default(),
             npc: crate::npc_ui::NpcUiState::default(),
