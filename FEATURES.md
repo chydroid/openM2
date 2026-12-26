@@ -165,7 +165,7 @@
 - [x] F10.2 Config.txt 生成（格式对齐现有登录器） | tests: launchgen::tests::render_lf_and_no_secrets, launchgen::tests::generate_cross_loadable | P5-T08
 - [x] F10.3 Config.ini 生成（RunGatePassword/更新密码字段，不内置出厂值） | tests: launchgen::tests::render_lf_and_no_secrets | P5-T08
 - [x] F10.4 列表格式.txt 对齐 | tests: listsrv::tests::parse_entries_and_group_header, launchgen::tests::generate_cross_loadable | P5-T08
-- [ ] F10.5 NewopUI.Pak(V8M2) 界面配置引用（不捆绑版权素材） | tests: launchgen_ui_ref_tests | P5-T08
+- [x] F10.5 NewopUI.Pak(V8M2) 界面配置引用（不捆绑版权素材） | tests: launchgen::tests::ui_ref_renders_sample_sections, ui_ref_empty_means_no_gui_config, ui_ref_generate_gbk_roundtrip（GUI_Config.ini [NewUIN_PAK] 节 + Config.ini 补丁文件键；Password 留空不内置 V8M2；launchgen.md §2.5） | P5-T08
 - [ ] F10.6 生成配置被现有 GameLogin.exe 加载（实机） | tests: e2e_launchgen_real_client | P5-T08, P5-T11
 - [x] F10.7 UI 登录器生成向导页（预览/导出） | tests: ui::launchgen_wizard::tests::steps_and_actions_exist, ui::launchgen_wizard::tests::generated_scene_lists_outputs, ui::launchgen_wizard::tests::invalid_scene_blocks_generate + headless wizard.png/wizard_tree.json | P5-T09
 

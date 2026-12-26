@@ -24,13 +24,18 @@
    **待实机登录器复核（延后项）**。
 3. `serverinfo.txt`：微端线路表（P5-T06 格式 `ip:port 关键字`），仅在提供微端地址时生成。
 4. `list.txt`：服务器列表（P5-T07 格式，10 字段条目 + 注释填充至 ≥1KB）。
+5. `GUI_Config.ini`（F10.5，仅在提供 `--ui-pak` 时生成）：样本 `登录器/GUI_Config.ini`
+   格式——`[Setup] ImageLibrary/ResourcesDir` + 每 PAK 一节 `[NewUIN_PAK] FileName/Password`。
+   界面 PAK（如 NewopUI.Pak，登录器必备补丁）仅生成**文件名引用**，不捆绑素材；
+   `ImageLibrary`（素材库目录）与 `Password` 留空由部署者自填（样本 V8M2 不采用）。
+   同时 Config.ini 增 `补丁文件=<首个 PAK>` 键（样本同名键证据）。
 
 ## 3. CLI（非交互，便于自动化测试）
 
 ```
 openm2-launchgen --name <名> --ip <IP> --port <端口> --list <ip:port> \
   [--config-url URL] [--update <ip:port>] [--shortcut 名] [--homepage URL] \
-  [--notice URL] [--windowed] [--multi-open N] [--out DIR]
+  [--notice URL] [--windowed] [--multi-open N] [--ui-pak 文件名]... [--out DIR]
 ```
 
 ## 4. 延后项

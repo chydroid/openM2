@@ -42,6 +42,10 @@ pub struct Step3 {
     pub notice: String,
     pub windowed: bool,
     pub multi_open: u8,
+    /// 界面 PAK 引用（F10.5；样本 GUI_Config.ini [NewUIN_PAK] 节）。
+    /// 仅生成文件名引用，不捆绑素材；Password 留空由部署者自填
+    /// （样本 V8M2 不采用）。空 = 不生成 GUI_Config.ini。
+    pub ui_paks: Vec<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -92,6 +96,11 @@ impl Wizard {
         if self.s3.multi_open == 0 || self.s3.multi_open > 16 {
             return Err(GenError::Invalid(3, "multi-open", "must be 1..=16"));
         }
+        for p in &self.s3.ui_paks {
+            if p.trim().is_empty() || p.chars().any(|c| c.is_whitespace() || c == '|' || c == '=') {
+                return Err(GenError::Invalid(3, "ui-pak", "empty or bad char"));
+            }
+        }
         Ok(())
     }
 }
@@ -105,6 +114,11 @@ pub fn to_gbk(text: &str) -> Vec<u8> {
 /// Config.ini（[Setup]，键名沿用样本格式；口令留空由部署者自填）。
 pub fn render_config_ini(w: &Wizard) -> String {
     let s3 = &w.s3;
+    // 样本 Config.ini `补丁文件=NewopUI.Pak`（登录器必备补丁引用，F10.5）
+    let patch = match s3.ui_paks.first() {
+        Some(p) => format!("补丁文件={p}\n"),
+        None => String::new(),
+    };
     format!(
         "[Setup]\n\
 客户端文件=Client.dat\n\
@@ -116,6 +130,7 @@ Resources目录=Resources\n\
 官方首页={homepage}\n\
 WindowMode={wm}\n\
 多开数量={multi}\n\
+{patch}\
 ReadLocalSvrList=1\n\
 自动刷新=0\n\
 刷新速度=120\n\
@@ -127,7 +142,25 @@ RunGatePassword=\n",
         homepage = s3.homepage,
         wm = u8::from(s3.windowed),
         multi = s3.multi_open,
+        patch = patch,
     )
+}
+
+/// GUI_Config.ini（F10.5；样本 `登录器/GUI_Config.ini` 格式）：
+/// [Setup] ImageLibrary/ResourcesDir + 每 PAK 一节 [NewUIN_PAK]。
+/// ImageLibrary（素材库目录）与 Password 留空由部署者自填；不捆绑素材。
+pub fn render_gui_config_ini(w: &Wizard) -> Option<String> {
+    if w.s3.ui_paks.is_empty() {
+        return None;
+    }
+    let mut s = String::from("[Setup]\nImageLibrary=\nResourcesDir=Resources\n");
+    for (i, p) in w.s3.ui_paks.iter().enumerate() {
+        s.push_str(&format!(
+            "[NewUI{n}_PAK]\nFileName={p}\nPassword=\n",
+            n = i + 1
+        ));
+    }
+    Some(s)
 }
 
 /// Config.txt 远程配置（自定最小键集，待实机复核，launchgen.md §2.2）。
@@ -191,6 +224,9 @@ pub fn generate(w: &Wizard, out_dir: &Path) -> Result<Vec<PathBuf>, GenError> {
     if let Some(si) = render_serverinfo(w) {
         files.push(("serverinfo.txt", si));
     }
+    if let Some(gui) = render_gui_config_ini(w) {
+        files.push(("GUI_Config.ini", gui));
+    }
     let mut written = Vec::new();
     for (name, text) in files {
         let path = out_dir.join(name);
@@ -222,6 +258,7 @@ mod tests {
                 notice: "http://example.invalid/notice".into(),
                 windowed: true,
                 multi_open: 6,
+                ui_paks: vec!["NewopUI.Pak".into()],
             },
         }
     }
@@ -295,13 +332,68 @@ mod tests {
         assert!(render_list(&no_update).contains("|127.0.0.1|0|0|0\n"));
     }
 
+    /// F10.5：GUI_Config.ini 界面 PAK 引用（样本 登录器/GUI_Config.ini 格式）。
+    #[test]
+    fn ui_ref_renders_sample_sections() {
+        let mut w = wizard();
+        w.s3.ui_paks = vec![
+            "NewUI1.PAK".into(),
+            "NewUI2.PAK".into(),
+            "NewopUI.Pak".into(),
+        ];
+        let gui = render_gui_config_ini(&w).unwrap();
+        assert!(gui.starts_with("[Setup]\nImageLibrary=\nResourcesDir=Resources\n"));
+        assert!(gui.contains("[NewUI1_PAK]\nFileName=NewUI1.PAK\nPassword=\n"));
+        assert!(gui.contains("[NewUI2_PAK]\nFileName=NewUI2.PAK\nPassword=\n"));
+        assert!(gui.contains("[NewUI3_PAK]\nFileName=NewopUI.Pak\nPassword=\n"));
+        // 净室：不内置样本口令 V8M2；LF only
+        assert!(!gui.contains("V8M2"));
+        assert!(!gui.contains('\r'));
+        // Config.ini 补丁文件引用首个 PAK（样本键 `补丁文件=NewopUI.Pak`）
+        let ini = render_config_ini(&w);
+        assert!(ini.contains("补丁文件=NewUI1.PAK\n"));
+    }
+
+    #[test]
+    fn ui_ref_empty_means_no_gui_config() {
+        let mut w = wizard();
+        w.s3.ui_paks.clear();
+        assert!(render_gui_config_ini(&w).is_none());
+        assert!(!render_config_ini(&w).contains("补丁文件="));
+        // 校验：空名/坏字符拒绝（step3 ui-pak）
+        for bad in ["", " ", "a b.Pak", "a|b.Pak", "a=b.Pak"] {
+            let mut w = wizard();
+            w.s3.ui_paks = vec![bad.into()];
+            assert!(
+                matches!(w.validate(), Err(GenError::Invalid(3, "ui-pak", _))),
+                "bad pak name {bad:?} must be rejected"
+            );
+        }
+    }
+
+    #[test]
+    fn ui_ref_generate_gbk_roundtrip() {
+        let dir = std::env::temp_dir().join(format!("openm2-uiref-{}", std::process::id()));
+        let w = wizard(); // ui_paks = ["NewopUI.Pak"]
+        let files = generate(&w, &dir).unwrap();
+        assert!(files.iter().any(|p| p.ends_with("GUI_Config.ini")));
+        let bytes = std::fs::read(dir.join("GUI_Config.ini")).unwrap();
+        let (cow, _, had_errors) = encoding_rs::GBK.decode(&bytes);
+        assert!(!had_errors);
+        assert_eq!(cow, render_gui_config_ini(&w).unwrap());
+        assert!(cow.contains("[NewUI1_PAK]\nFileName=NewopUI.Pak\nPassword=\n"));
+        // 不捆绑素材：产物目录只有配置文件，无 .Pak/.pak 文件
+        assert!(!dir.join("NewopUI.Pak").exists());
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
     /// 产物 GBK 回读 + 交叉验证：list.txt 可被 listsrv 加载、serverinfo 可被 update 解析。
     #[test]
     fn generate_cross_loadable() {
         let dir = std::env::temp_dir().join(format!("openm2-launchgen-{}", std::process::id()));
         let w = wizard();
         let files = generate(&w, &dir).unwrap();
-        assert_eq!(files.len(), 4);
+        assert_eq!(files.len(), 5);
         // GBK 回读一致
         let ini_bytes = std::fs::read(dir.join("Config.ini")).unwrap();
         let (cow, _, had_errors) = encoding_rs::GBK.decode(&ini_bytes);

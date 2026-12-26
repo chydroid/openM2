@@ -9,7 +9,7 @@ fn usage() -> ! {
     eprintln!(
         "usage: openm2-launchgen --name <名> --ip <IP> --port <端口> --list <ip:port> \
 --config-url <URL> [--update <ip:port>] [--shortcut <名>] [--homepage <URL>] \
-[--notice <URL>] [--windowed] [--multi-open <N>] [--out <DIR>]"
+[--notice <URL>] [--windowed] [--multi-open <N>] [--ui-pak <文件名>]... [--out <DIR>]"
     );
     std::process::exit(1);
 }
@@ -27,6 +27,7 @@ fn main() {
     let mut notice = String::new();
     let mut windowed = false;
     let mut multi_open: u8 = 6;
+    let mut ui_paks: Vec<String> = Vec::new();
     let mut out = PathBuf::from("launcher-config");
     let mut i = 0;
     while i < args.len() {
@@ -48,6 +49,7 @@ fn main() {
             "--homepage" => homepage = val.clone(),
             "--notice" => notice = val.clone(),
             "--multi-open" => multi_open = val.parse().unwrap_or_else(|_| usage()),
+            "--ui-pak" => ui_paks.push(val.clone()),
             "--out" => out = PathBuf::from(val),
             _ => usage(),
         }
@@ -69,6 +71,7 @@ fn main() {
             notice,
             windowed,
             multi_open,
+            ui_paks,
         },
     };
     match generate(&w, &out) {
