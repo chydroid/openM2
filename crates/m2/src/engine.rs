@@ -10,6 +10,7 @@ use openm2_core::{Direction, EntityId, MapPoint};
 use tokio::sync::mpsc;
 
 use crate::aoi::{Aoi, AoiEvent};
+use crate::chat::{ChatChannel, ChatDelivery, WordFilter};
 use crate::map::{Map, MapSet};
 use crate::speed::{MoveKind, SpeedDetector, Verdict};
 
@@ -35,6 +36,13 @@ pub enum EngineMsg {
     },
     /// 原地转向（P2-T06）。
     Turn { id: EntityId, dir: Direction },
+    /// 聊天（P2-T07：过滤 + 频道扇出；Whisper 需 target）。
+    Chat {
+        from: EntityId,
+        channel: ChatChannel,
+        text: String,
+        target: Option<EntityId>,
+    },
     /// 定时心跳（P2 仅计数；定时器轮 P3 扩展）。
     Tick { seq: u64 },
     /// 关闭消息泵。
@@ -78,6 +86,8 @@ pub enum EngineEvent {
         id: EntityId,
         reason: &'static str,
     },
+    /// 聊天投递（网关按 recipients 扇出；text 已过滤）。
+    Chat(ChatDelivery),
     Aoi(AoiEvent),
     Ticked {
         seq: u64,
@@ -98,6 +108,7 @@ pub struct Engine {
     aois: HashMap<String, Aoi>,
     facing: HashMap<EntityId, Direction>,
     speed: SpeedDetector,
+    words: WordFilter,
     next_entity: u64,
     ticks: u64,
 }
@@ -110,6 +121,7 @@ impl Engine {
             aois: HashMap::new(),
             facing: HashMap::new(),
             speed: SpeedDetector::default_policy(),
+            words: WordFilter::default(),
             next_entity: 1,
             ticks: 0,
         }
@@ -118,6 +130,12 @@ impl Engine {
     /// 自定义速度策略（测试/配置用）。
     pub fn with_speed_policy(mut self, speed: SpeedDetector) -> Self {
         self.speed = speed;
+        self
+    }
+
+    /// 加载敏感词表（P2-T07）。
+    pub fn with_word_filter(mut self, words: WordFilter) -> Self {
+        self.words = words;
         self
     }
 
@@ -174,6 +192,12 @@ impl Engine {
                 self.facing.insert(id, dir);
                 vec![EngineEvent::Turned { id, dir }]
             }
+            EngineMsg::Chat {
+                from,
+                channel,
+                text,
+                target,
+            } => self.chat(from, channel, &text, target),
             EngineMsg::Tick { seq } => {
                 self.ticks += 1;
                 vec![EngineEvent::Ticked { seq }]
@@ -224,6 +248,67 @@ impl Engine {
         self.facing.remove(&id);
         self.speed.forget(id);
         events
+    }
+
+    /// 聊天：过滤后按频道计算收件人（P2-T07）。
+    fn chat(
+        &mut self,
+        from: EntityId,
+        channel: ChatChannel,
+        text: &str,
+        target: Option<EntityId>,
+    ) -> Vec<EngineEvent> {
+        let Some(loc) = self.entities.get(&from).cloned() else {
+            return vec![EngineEvent::MoveRejected {
+                id: from,
+                reason: "not-in-world",
+            }];
+        };
+        if text.is_empty() || text.chars().count() > 200 {
+            return vec![EngineEvent::MoveRejected {
+                id: from,
+                reason: "bad-chat-length",
+            }];
+        }
+        let mut recipients = std::collections::HashSet::new();
+        match channel {
+            ChatChannel::Say => {
+                recipients.insert(from);
+                if let Some(aoi) = self.aois.get(&loc.map) {
+                    recipients.extend(aoi.visible(from).iter().copied());
+                }
+            }
+            ChatChannel::Whisper => {
+                let Some(t) = target else {
+                    return vec![EngineEvent::MoveRejected {
+                        id: from,
+                        reason: "whisper-no-target",
+                    }];
+                };
+                if !self.entities.contains_key(&t) {
+                    return vec![EngineEvent::MoveRejected {
+                        id: from,
+                        reason: "whisper-target-offline",
+                    }];
+                }
+                recipients.insert(from);
+                recipients.insert(t);
+            }
+            ChatChannel::Shout => {
+                recipients.extend(
+                    self.entities
+                        .iter()
+                        .filter(|(_, l)| l.map == loc.map)
+                        .map(|(&id, _)| id),
+                );
+            }
+        }
+        vec![EngineEvent::Chat(ChatDelivery {
+            from,
+            channel,
+            text: self.words.filter(text),
+            recipients,
+        })]
     }
 
     /// 带速度检测的移动（P2-T06）。
@@ -636,6 +721,105 @@ mod tests {
         assert!(ev.contains(&EngineEvent::Left { id }));
         assert_eq!(e.entity_count(), 0);
         assert_eq!(e.facing(id), None);
+    }
+
+    #[test]
+    fn chat_channels_and_filter() {
+        use crate::chat::{ChatChannel, WordFilter};
+        // 视野半径 12：需大地图才能构造「同图但不可见」的第三方
+        let rows = ".".repeat(40);
+        let text = format!("OPENM2MAP 40 40\n{}\n", vec![rows; 40].join("\n"));
+        let mut maps = MapSet::default();
+        maps.insert(Map::parse("0", &text).unwrap());
+        let mut e = Engine::new(maps).with_word_filter(WordFilter::from_list("badword"));
+        let a = e.alloc_entity();
+        let b = e.alloc_entity();
+        let far = e.alloc_entity();
+        for (id, at) in [
+            (a, MapPoint::new(0, 0)),
+            (b, MapPoint::new(1, 0)),
+            (far, MapPoint::new(30, 30)),
+        ] {
+            e.handle(EngineMsg::Enter {
+                id,
+                map: "0".into(),
+                at,
+            });
+        }
+        // Say：视野内 a/b 收到，far 收不到；敏感词被过滤
+        let ev = e.handle(EngineMsg::Chat {
+            from: a,
+            channel: ChatChannel::Say,
+            text: "hello BadWord".into(),
+            target: None,
+        });
+        let EngineEvent::Chat(d) = &ev[0] else {
+            panic!("expected chat")
+        };
+        assert_eq!(d.text, "hello *******");
+        assert!(d.recipients.contains(&a) && d.recipients.contains(&b));
+        assert!(!d.recipients.contains(&far));
+        // Whisper：仅双方
+        let ev = e.handle(EngineMsg::Chat {
+            from: a,
+            channel: ChatChannel::Whisper,
+            text: "psst".into(),
+            target: Some(far),
+        });
+        let EngineEvent::Chat(d) = &ev[0] else {
+            panic!("expected chat")
+        };
+        assert_eq!(d.recipients.len(), 2);
+        assert!(d.recipients.contains(&far));
+        // Shout：全图
+        let ev = e.handle(EngineMsg::Chat {
+            from: a,
+            channel: ChatChannel::Shout,
+            text: "yo".into(),
+            target: None,
+        });
+        let EngineEvent::Chat(d) = &ev[0] else {
+            panic!("expected chat")
+        };
+        assert_eq!(d.recipients.len(), 3);
+        // 拒绝分支：无目标私聊 / 空文本 / 未进图
+        assert!(matches!(
+            e.handle(EngineMsg::Chat {
+                from: a,
+                channel: ChatChannel::Whisper,
+                text: "x".into(),
+                target: None
+            })[0],
+            EngineEvent::MoveRejected {
+                reason: "whisper-no-target",
+                ..
+            }
+        ));
+        assert!(matches!(
+            e.handle(EngineMsg::Chat {
+                from: a,
+                channel: ChatChannel::Say,
+                text: "".into(),
+                target: None
+            })[0],
+            EngineEvent::MoveRejected {
+                reason: "bad-chat-length",
+                ..
+            }
+        ));
+        let ghost = e.alloc_entity();
+        assert!(matches!(
+            e.handle(EngineMsg::Chat {
+                from: ghost,
+                channel: ChatChannel::Say,
+                text: "x".into(),
+                target: None
+            })[0],
+            EngineEvent::MoveRejected {
+                reason: "not-in-world",
+                ..
+            }
+        ));
     }
 
     #[tokio::test]

@@ -4,6 +4,7 @@
 //! 选角/聊天/攻击分支 T05–T07 扩展；定时器轮 P3。
 
 pub mod aoi;
+pub mod chat;
 pub mod engine;
 pub mod map;
 pub mod sel;
