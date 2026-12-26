@@ -1,20 +1,348 @@
-//! openm2-admin-api：管理 API 骨架。P1-T11 实现 axum 路由 + OpenAPI 契约。
+//! openm2-admin-api：管理 HTTP API（P1-T11，F12；供 UI 与远程工具）。
+//!
+//! 端点：GET /healthz、GET /api/accounts/{name}（脱敏视图）、GET /openapi.json。
+//! 鉴权：可选 Bearer token（--token）；未配置则仅限本机使用（main 默认 bind 127.0.0.1）。
+//! 脱敏：不暴露 pass_hash/l2_password/密保答案（净室与安全基线）。
+//! WebSocket 推送 P2 再加（依赖方向 §3.3：db <- admin-api <- ui）。
 
-/// API 版本前缀（OpenAPI 契约根路径）。
-pub const API_PREFIX: &str = "/api/v1";
+use axum::extract::{Path, State};
+use axum::http::{HeaderMap, StatusCode};
+use axum::response::{IntoResponse, Response};
+use axum::routing::get;
+use axum::{Json, Router};
+use openm2_db::{AccountStore, DbError};
+use serde::Serialize;
+use std::sync::Arc;
 
-/// 拼接端点路径（用 `/` 拼接，跨平台纪律 §2.5：URL 路径与 OS 无关）。
-pub fn endpoint(resource: &str) -> String {
-    format!("{API_PREFIX}/{resource}")
+/// API 共享状态。
+#[derive(Clone)]
+pub struct ApiState {
+    pub store: AccountStore,
+    /// Some(token) 时要求 Authorization: Bearer <token>。
+    pub token: Option<String>,
+}
+
+/// 账号脱敏视图（契约 schema：AccountView；键集由契约测试锁定）。
+#[derive(Debug, Serialize)]
+pub struct AccountView {
+    pub id: u64,
+    pub name: String,
+    pub ban_until: i64,
+    pub must_change_pw: bool,
+    pub has_l2_password: bool,
+    pub quiz1: String,
+    pub quiz2: String,
+    pub reg_ip: String,
+    pub reg_time: i64,
+    pub last_login_ip: String,
+    pub last_login_time: i64,
+    pub error_count: i64,
+}
+
+impl From<openm2_db::Account> for AccountView {
+    fn from(a: openm2_db::Account) -> Self {
+        Self {
+            id: a.id.0,
+            name: a.name,
+            ban_until: a.ban_until,
+            must_change_pw: a.must_change_pw,
+            has_l2_password: !a.l2_password.is_empty(),
+            quiz1: a.quiz1,
+            quiz2: a.quiz2,
+            reg_ip: a.reg_ip,
+            reg_time: a.reg_time,
+            last_login_ip: a.last_login_ip,
+            last_login_time: a.last_login_time,
+            error_count: a.error_count,
+        }
+    }
+}
+
+/// 错误响应体（契约 schema：Error）。
+#[derive(Debug, Serialize)]
+pub struct ErrorBody {
+    pub error: String,
+}
+
+fn err(status: StatusCode, msg: impl Into<String>) -> Response {
+    (status, Json(ErrorBody { error: msg.into() })).into_response()
+}
+
+/// 构建路由（契约测试与 main 共用）。
+pub fn router(state: ApiState) -> Router {
+    let shared = Arc::new(state);
+    Router::new()
+        .route("/healthz", get(healthz))
+        .route("/openapi.json", get(openapi))
+        .route("/api/accounts/{name}", get(get_account))
+        .with_state(shared)
+}
+
+async fn healthz() -> impl IntoResponse {
+    Json(serde_json::json!({"status": "ok"}))
+}
+
+async fn openapi() -> impl IntoResponse {
+    // 内嵌 OpenAPI 3.0 文档（单一来源；契约测试校验键集一致）。
+    Json(openapi_doc())
+}
+
+/// OpenAPI 文档（serde_json 值；paths 与 schemas 与实现同步由契约测试保证）。
+pub fn openapi_doc() -> serde_json::Value {
+    serde_json::json!({
+        "openapi": "3.0.3",
+        "info": {"title": "OpenM2 Admin API", "version": "0.0.1"},
+        "paths": {
+            "/healthz": {"get": {"operationId": "healthz", "responses": {"200": {"description": "liveness"}}}},
+            "/openapi.json": {"get": {"operationId": "openapi", "responses": {"200": {"description": "this document"}}}},
+            "/api/accounts/{name}": {"get": {
+                "operationId": "getAccount",
+                "parameters": [{"name": "name", "in": "path", "required": true, "schema": {"type": "string"}}],
+                "responses": {
+                    "200": {"description": "account view", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AccountView"}}}},
+                    "401": {"description": "missing/invalid bearer token"},
+                    "404": {"description": "account not found", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
+                }
+            }}
+        },
+        "components": {
+            "securitySchemes": {"bearer": {"type": "http", "scheme": "bearer"}},
+            "schemas": {
+                "AccountView": {
+                    "type": "object",
+                    "required": ["id","name","ban_until","must_change_pw","has_l2_password","quiz1","quiz2","reg_ip","reg_time","last_login_ip","last_login_time","error_count"],
+                    "properties": {
+                        "id": {"type": "integer"},
+                        "name": {"type": "string"},
+                        "ban_until": {"type": "integer"},
+                        "must_change_pw": {"type": "boolean"},
+                        "has_l2_password": {"type": "boolean"},
+                        "quiz1": {"type": "string"},
+                        "quiz2": {"type": "string"},
+                        "reg_ip": {"type": "string"},
+                        "reg_time": {"type": "integer"},
+                        "last_login_ip": {"type": "string"},
+                        "last_login_time": {"type": "integer"},
+                        "error_count": {"type": "integer"}
+                    }
+                },
+                "Error": {
+                    "type": "object",
+                    "required": ["error"],
+                    "properties": {"error": {"type": "string"}}
+                }
+            }
+        }
+    })
+}
+
+fn authorized(state: &ApiState, headers: &HeaderMap) -> bool {
+    match &state.token {
+        None => true,
+        Some(t) => headers
+            .get(axum::http::header::AUTHORIZATION)
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| v.strip_prefix("Bearer "))
+            .is_some_and(|v| v == t),
+    }
+}
+
+async fn get_account(
+    State(state): State<Arc<ApiState>>,
+    headers: HeaderMap,
+    Path(name): Path<String>,
+) -> Response {
+    if !authorized(&state, &headers) {
+        return err(StatusCode::UNAUTHORIZED, "invalid bearer token");
+    }
+    match state.store.get_by_name(&name).await {
+        Ok(acc) => Json(AccountView::from(acc)).into_response(),
+        Err(DbError::NotFound(_)) => {
+            err(StatusCode::NOT_FOUND, format!("account not found: {name}"))
+        }
+        Err(e) => err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use axum::body::Body;
+    use axum::http::Request;
+    use http_body_util::BodyExt;
+    use openm2_db::NewAccount;
+    use tower::ServiceExt;
 
-    #[test]
-    fn endpoint_builds_versioned_path() {
-        assert_eq!(endpoint("accounts"), "/api/v1/accounts");
-        assert_eq!(endpoint("logs/query"), "/api/v1/logs/query");
+    async fn test_state(token: Option<&str>) -> ApiState {
+        let store = AccountStore::open_memory().await.unwrap();
+        store
+            .create(NewAccount {
+                name: "alice",
+                password: "pw-123456",
+                quiz1: "q1",
+                answer1: "a1",
+                quiz2: "q2",
+                answer2: "a2",
+                reg_ip: "127.0.0.1",
+                reg_time: 1000,
+            })
+            .await
+            .unwrap();
+        ApiState {
+            store,
+            token: token.map(|s| s.to_string()),
+        }
+    }
+
+    async fn send(app: Router, req: Request<Body>) -> (StatusCode, serde_json::Value) {
+        let resp = app.oneshot(req).await.unwrap();
+        let status = resp.status();
+        let bytes = resp.into_body().collect().await.unwrap().to_bytes();
+        let json = if bytes.is_empty() {
+            serde_json::Value::Null
+        } else {
+            serde_json::from_slice(&bytes).unwrap()
+        };
+        (status, json)
+    }
+
+    #[tokio::test]
+    async fn healthz_ok() {
+        let app = router(test_state(None).await);
+        let (status, body) = send(app, Request::get("/healthz").body(Body::empty()).unwrap()).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body["status"], "ok");
+    }
+
+    #[tokio::test]
+    async fn account_view_sanitized() {
+        let app = router(test_state(None).await);
+        let (status, body) = send(
+            app,
+            Request::get("/api/accounts/alice")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body["name"], "alice");
+        assert_eq!(body["reg_time"], 1000);
+        // 脱敏：不得出现哈希/密保答案/原始 l2 字段
+        let text = body.to_string();
+        assert!(!text.contains("pass_hash"));
+        assert!(!text.contains("\"l2_password\":"));
+        assert!(!text.contains("answer1"));
+        assert!(!text.contains("\"a1\""));
+        assert!(!text.contains("$argon2"));
+        assert_eq!(body["has_l2_password"], false);
+    }
+
+    #[tokio::test]
+    async fn account_not_found_404() {
+        let app = router(test_state(None).await);
+        let (status, body) = send(
+            app,
+            Request::get("/api/accounts/nobody")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        assert!(body["error"].as_str().unwrap().contains("nobody"));
+    }
+
+    #[tokio::test]
+    async fn bearer_auth_enforced() {
+        let state = test_state(Some("secret-token")).await;
+        // 无 token → 401
+        let (status, _) = send(
+            router(state.clone()),
+            Request::get("/api/accounts/alice")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
+        // 错 token → 401
+        let (status, _) = send(
+            router(state.clone()),
+            Request::get("/api/accounts/alice")
+                .header("authorization", "Bearer wrong")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
+        // 对 token → 200
+        let (status, body) = send(
+            router(state),
+            Request::get("/api/accounts/alice")
+                .header("authorization", "Bearer secret-token")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body["name"], "alice");
+    }
+
+    /// 契约测试：/openapi.json 可解析、paths 覆盖实现路由、
+    /// AccountView schema 键集 == 实际响应键集（防文档漂移）。
+    #[tokio::test]
+    async fn openapi_contract_matches_response() {
+        let app = router(test_state(None).await);
+        let (status, doc) = send(
+            app.clone(),
+            Request::get("/openapi.json").body(Body::empty()).unwrap(),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(doc["openapi"], "3.0.3");
+        for p in ["/healthz", "/openapi.json", "/api/accounts/{name}"] {
+            assert!(doc["paths"].get(p).is_some(), "missing path {p}");
+        }
+        let schema_keys: std::collections::BTreeSet<String> = doc["components"]["schemas"]
+            ["AccountView"]["properties"]
+            .as_object()
+            .unwrap()
+            .keys()
+            .cloned()
+            .collect();
+        let required: std::collections::BTreeSet<String> = doc["components"]["schemas"]
+            ["AccountView"]["required"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_str().unwrap().to_string())
+            .collect();
+        assert_eq!(schema_keys, required);
+        let (_, body) = send(
+            app,
+            Request::get("/api/accounts/alice")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await;
+        let resp_keys: std::collections::BTreeSet<String> =
+            body.as_object().unwrap().keys().cloned().collect();
+        assert_eq!(resp_keys, schema_keys, "AccountView schema drift");
+        // 404 响应也符合 Error schema
+        let err_schema_keys: std::collections::BTreeSet<String> = doc["components"]["schemas"]
+            ["Error"]["properties"]
+            .as_object()
+            .unwrap()
+            .keys()
+            .cloned()
+            .collect();
+        let (_, err_body) = send(
+            router(test_state(None).await),
+            Request::get("/api/accounts/nobody")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await;
+        let err_keys: std::collections::BTreeSet<String> =
+            err_body.as_object().unwrap().keys().cloned().collect();
+        assert_eq!(err_keys, err_schema_keys);
     }
 }

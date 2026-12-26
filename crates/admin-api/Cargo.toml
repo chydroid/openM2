@@ -4,8 +4,24 @@ description = "axum + WebSocket 管理 API（供 UI 与远程工具，P1-T11）"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-# 规划依赖（§3.3）：各服务 crate <- admin-api <- ui；后续引 axum/tokio。骨架暂不互引。
+# 依赖方向（§3.3）：db <- admin-api <- ui。WebSocket 推送 P2 再加。
+
+[dependencies]
+openm2-core.workspace = true
+openm2-db.workspace = true
+axum.workspace = true
+tokio.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+tower.workspace = true
+http-body-util.workspace = true
 
 [lib]
 name = "openm2_admin_api"
 path = "src/lib.rs"
+
+[[bin]]
+name = "openm2-admin-api"
+path = "src/main.rs"

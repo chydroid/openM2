@@ -1,0 +1,67 @@
+//! openm2-admin-api 入口。
+//!
+//! 用法：openm2-admin-api --db <account.sqlite> [--listen 127.0.0.1:8080] [--token <bearer>]
+//! 默认仅绑定回环地址；对外暴露必须配 --token。
+
+use openm2_admin_api::{router, ApiState};
+use openm2_db::AccountStore;
+
+#[tokio::main]
+async fn main() {
+    let args: Vec<String> = std::env::args().collect();
+    let mut db: Option<String> = None;
+    let mut listen = "127.0.0.1:8080".to_string();
+    let mut token: Option<String> = None;
+    let mut i = 1;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--db" => {
+                i += 1;
+                db = args.get(i).cloned();
+            }
+            "--listen" => {
+                i += 1;
+                if let Some(v) = args.get(i) {
+                    listen = v.clone();
+                }
+            }
+            "--token" => {
+                i += 1;
+                token = args.get(i).cloned();
+            }
+            other => {
+                eprintln!("unknown arg: {other}");
+                std::process::exit(2);
+            }
+        }
+        i += 1;
+    }
+    let Some(db) = db else {
+        eprintln!("usage: openm2-admin-api --db <account.sqlite> [--listen 127.0.0.1:8080] [--token <bearer>]");
+        std::process::exit(2);
+    };
+    let store = match AccountStore::open(&db).await {
+        Ok(s) => s,
+        Err(e) => {
+            eprintln!("open db {db} failed: {e}");
+            std::process::exit(1);
+        }
+    };
+    if token.is_none() && !listen.starts_with("127.0.0.1") && !listen.starts_with("localhost") {
+        eprintln!("refusing non-loopback listen without --token");
+        std::process::exit(2);
+    }
+    let app = router(ApiState { store, token });
+    let lis = match tokio::net::TcpListener::bind(&listen).await {
+        Ok(l) => l,
+        Err(e) => {
+            eprintln!("bind {listen} failed: {e}");
+            std::process::exit(1);
+        }
+    };
+    println!("openm2-admin-api listening on {listen}");
+    if let Err(e) = axum::serve(lis, app).await {
+        eprintln!("serve error: {e}");
+        std::process::exit(1);
+    }
+}
