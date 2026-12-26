@@ -1,18 +1,21 @@
-//! account 存储（P1-T04：CRUD + argon2；ADR-0003 D1/D2/D4）。
+//! account 存储（P1-T04：CRUD + argon2；ADR-0003 D1/D2/D4；P3-T01 双后端）。
 //!
-//! SQLite WAL 默认；内嵌迁移（migrations/ 单一来源，可重放）。
-//! 查询用 sqlx 运行时 API（无编译期 DATABASE_URL 依赖）。
+//! SQLite WAL 默认；MySQL 后端 open_mysql（方言迁移 migrations_mysql/）。
+//! 池统一 sqlx AnyPool；查询用运行时 API（无编译期 DATABASE_URL 依赖）。
 
 use openm2_core::AccountId;
-use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions};
-use sqlx::{Row, SqlitePool};
+use sqlx::any::{AnyPoolOptions, AnyRow};
+use sqlx::{AnyPool, Row};
 use std::str::FromStr;
 
 use crate::error::DbError;
 use crate::password;
 
-/// 内嵌迁移（0001_account.sql）。
+/// 内嵌迁移（SQLite 方言，migrations/）。
 pub static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("./migrations");
+
+/// 内嵌迁移（MySQL 方言，migrations_mysql/；P3-T01）。
+pub static MYSQL_MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("./migrations_mysql");
 
 /// account 表行（详细规划 §5.2）。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -50,29 +53,69 @@ pub struct NewAccount<'a> {
 /// 账号库句柄。
 #[derive(Clone)]
 pub struct AccountStore {
-    pool: SqlitePool,
+    pool: AnyPool,
 }
 
 impl AccountStore {
     /// 打开（或创建）SQLite 账号库：WAL + 外键 + busy_timeout，跑迁移。
+    /// Any 池仅支持 URL 构造；sqlite URL 不认 PRAGMA 参数，
+    /// 故用 after_connect 逐连接执行 PRAGMA（journal_mode 为库级持久，其余为连接级）。
     pub async fn open(path: &str) -> Result<Self, DbError> {
-        let opts = SqliteConnectOptions::from_str(path)?
-            .create_if_missing(true)
-            .journal_mode(SqliteJournalMode::Wal)
-            .foreign_keys(true)
-            .busy_timeout(std::time::Duration::from_secs(5));
-        let pool = SqlitePoolOptions::new()
+        sqlx::any::install_default_drivers();
+        // 上游 build_url 对 Windows 绝对路径生成 sqlite://D:\...（盘符被当
+        // host:port → InvalidPort，sqlx-sqlite 0.8.6 parse.rs:137）。
+        // 自构造无 authority 的 sqlite:<path> URL（非 special scheme 路径允许冒号），
+        // 反斜杠规范化为正斜杠（Windows API 接受）。
+        let raw = path
+            .trim_start_matches("sqlite://")
+            .trim_start_matches("sqlite:")
+            .replace('\\', "/");
+        let url = if raw.contains('?') {
+            format!("sqlite:{raw}")
+        } else {
+            format!("sqlite:{raw}?mode=rwc")
+        };
+        let opts = sqlx::any::AnyConnectOptions::from_str(&url)?;
+        let pool = AnyPoolOptions::new()
             .max_connections(4)
+            .after_connect(|conn, _meta| {
+                Box::pin(async move {
+                    sqlx::query("PRAGMA foreign_keys = ON")
+                        .execute(&mut *conn)
+                        .await?;
+                    sqlx::query("PRAGMA busy_timeout = 5000")
+                        .execute(&mut *conn)
+                        .await?;
+                    sqlx::query("PRAGMA journal_mode = WAL")
+                        .execute(&mut *conn)
+                        .await?;
+                    Ok(())
+                })
+            })
             .connect_with(opts)
             .await?;
         MIGRATOR.run(&pool).await?;
         Ok(Self { pool })
     }
 
+    /// 打开 MySQL 账号库（P3-T01；url 形如 mysql://user:pw@host:3306/db）。
+    /// 库需预先创建（utf8mb4）；表结构由 MYSQL_MIGRATOR 建立。
+    pub async fn open_mysql(url: &str) -> Result<Self, DbError> {
+        sqlx::any::install_default_drivers();
+        let opts = sqlx::any::AnyConnectOptions::from_str(url)?;
+        let pool = AnyPoolOptions::new()
+            .max_connections(4)
+            .connect_with(opts)
+            .await?;
+        MYSQL_MIGRATOR.run(&pool).await?;
+        Ok(Self { pool })
+    }
+
     /// 内存库（测试用；单连接保活）。
     pub async fn open_memory() -> Result<Self, DbError> {
-        let opts = SqliteConnectOptions::from_str("sqlite::memory:")?;
-        let pool = SqlitePoolOptions::new()
+        sqlx::any::install_default_drivers();
+        let opts = sqlx::any::AnyConnectOptions::from_str("sqlite::memory:")?;
+        let pool = AnyPoolOptions::new()
             .max_connections(1)
             .connect_with(opts)
             .await?;
@@ -80,13 +123,15 @@ impl AccountStore {
         Ok(Self { pool })
     }
 
-    pub fn pool(&self) -> &SqlitePool {
+    pub fn pool(&self) -> &AnyPool {
         &self.pool
     }
 
     /// 注册：名字唯一冲突 → AlreadyExists；密码 argon2 哈希。
     pub async fn create(&self, new: NewAccount<'_>) -> Result<AccountId, DbError> {
         let hash = password::hash_password_async(new.password).await?;
+        // 自增 ID 必须与 INSERT 同连接取回（last_insert_rowid 是连接级状态）。
+        let mut conn = self.pool.acquire().await?;
         let res = sqlx::query(
             "INSERT INTO account (name, pass_hash, quiz1, answer1, quiz2, answer2, reg_ip, reg_time)
              VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
@@ -99,10 +144,22 @@ impl AccountStore {
         .bind(new.answer2)
         .bind(new.reg_ip)
         .bind(new.reg_time)
-        .execute(&self.pool)
+        .execute(&mut *conn)
         .await;
         match res {
-            Ok(r) => Ok(AccountId(r.last_insert_rowid() as u64)),
+            Ok(r) => {
+                // sqlx-sqlite 的 Any 适配层不回填 last_insert_id（恒 None）；
+                // SQLite 分支同连接补查；MySQL 分支有值直接用。
+                let id = match r.last_insert_id() {
+                    Some(v) => v as u64,
+                    None => {
+                        sqlx::query_scalar::<_, i64>("SELECT last_insert_rowid()")
+                            .fetch_one(&mut *conn)
+                            .await? as u64
+                    }
+                };
+                Ok(AccountId(id))
+            }
             Err(sqlx::Error::Database(e)) if e.is_unique_violation() => {
                 Err(DbError::AlreadyExists(new.name.to_string()))
             }
@@ -229,7 +286,7 @@ impl AccountStore {
     }
 }
 
-fn row_to_account(row: &sqlx::sqlite::SqliteRow) -> Account {
+fn row_to_account(row: &AnyRow) -> Account {
     Account {
         id: AccountId(row.get::<i64, _>("id") as u64),
         name: row.get("name"),

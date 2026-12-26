@@ -4,7 +4,8 @@
 //! 软删除：deleted_at 置时间戳；名字唯一仅约束存活角色（部分索引）。
 
 use openm2_core::{AccountId, CharacterId, MapPoint};
-use sqlx::{Row, SqlitePool};
+use sqlx::any::AnyRow;
+use sqlx::{AnyPool, Row};
 
 use crate::error::DbError;
 
@@ -69,18 +70,18 @@ pub enum RankKind {
 /// 角色库句柄（与 AccountStore 同库）。
 #[derive(Clone)]
 pub struct CharacterStore {
-    pool: SqlitePool,
+    pool: AnyPool,
 }
 
 impl CharacterStore {
-    pub fn from_pool(pool: SqlitePool) -> Self {
+    pub fn from_pool(pool: AnyPool) -> Self {
         Self { pool }
     }
 
     /// 建角：名字冲突/超上限 → AlreadyExists / LimitReached。
     pub async fn create(&self, new: NewCharacter<'_>) -> Result<CharacterId, DbError> {
         let count: i64 = sqlx::query_scalar(
-            "SELECT COUNT(*) FROM character WHERE account_id = ? AND deleted_at = 0",
+            "SELECT COUNT(*) FROM `character` WHERE account_id = ? AND deleted_at = 0",
         )
         .bind(new.account_id.0 as i64)
         .fetch_one(&self.pool)
@@ -91,23 +92,35 @@ impl CharacterStore {
                 new.account_id
             )));
         }
+        // 自增 ID 必须与 INSERT 同连接取回（同 account.rs，P3-T01）。
+        let mut conn = self.pool.acquire().await?;
         let res = sqlx::query(
-            "INSERT INTO character (account_id, name, job, sex, hair, map, x, y, create_time)
+            "INSERT INTO `character` (account_id, name, job, sex, hair, map, x, y, create_time)
              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
         )
         .bind(new.account_id.0 as i64)
         .bind(new.name)
-        .bind(new.job)
-        .bind(new.sex)
-        .bind(new.hair)
+        .bind(new.job as i64)
+        .bind(new.sex as i64)
+        .bind(new.hair as i64)
         .bind(new.map)
         .bind(new.pos.x)
         .bind(new.pos.y)
         .bind(new.create_time)
-        .execute(&self.pool)
+        .execute(&mut *conn)
         .await;
         match res {
-            Ok(r) => Ok(CharacterId(r.last_insert_rowid() as u64)),
+            Ok(r) => {
+                let id = match r.last_insert_id() {
+                    Some(v) => v as u64,
+                    None => {
+                        sqlx::query_scalar::<_, i64>("SELECT last_insert_rowid()")
+                            .fetch_one(&mut *conn)
+                            .await? as u64
+                    }
+                };
+                Ok(CharacterId(id))
+            }
             Err(sqlx::Error::Database(e)) if e.is_unique_violation() => {
                 Err(DbError::AlreadyExists(new.name.to_string()))
             }
@@ -118,7 +131,7 @@ impl CharacterStore {
     /// 账号的存活角色列表（选角界面数据源）。
     pub async fn list_by_account(&self, account: AccountId) -> Result<Vec<Character>, DbError> {
         let rows = sqlx::query(
-            "SELECT * FROM character WHERE account_id = ? AND deleted_at = 0 ORDER BY id",
+            "SELECT * FROM `character` WHERE account_id = ? AND deleted_at = 0 ORDER BY id",
         )
         .bind(account.0 as i64)
         .fetch_all(&self.pool)
@@ -128,7 +141,7 @@ impl CharacterStore {
 
     /// 按名字查存活角色。
     pub async fn get_by_name(&self, name: &str) -> Result<Character, DbError> {
-        let row = sqlx::query("SELECT * FROM character WHERE name = ? AND deleted_at = 0")
+        let row = sqlx::query("SELECT * FROM `character` WHERE name = ? AND deleted_at = 0")
             .bind(name)
             .fetch_optional(&self.pool)
             .await?
@@ -138,7 +151,7 @@ impl CharacterStore {
 
     /// 按 ID 查存活角色（无账号约束；离线结算等服务器内部路径，P3-T03）。
     pub async fn get_by_id(&self, id: CharacterId) -> Result<Character, DbError> {
-        let row = sqlx::query("SELECT * FROM character WHERE id = ? AND deleted_at = 0")
+        let row = sqlx::query("SELECT * FROM `character` WHERE id = ? AND deleted_at = 0")
             .bind(id.0 as i64)
             .fetch_optional(&self.pool)
             .await?
@@ -153,7 +166,7 @@ impl CharacterStore {
         account: AccountId,
     ) -> Result<Character, DbError> {
         let row = sqlx::query(
-            "SELECT * FROM character WHERE id = ? AND account_id = ? AND deleted_at = 0",
+            "SELECT * FROM `character` WHERE id = ? AND account_id = ? AND deleted_at = 0",
         )
         .bind(id.0 as i64)
         .bind(account.0 as i64)
@@ -171,7 +184,7 @@ impl CharacterStore {
         now: i64,
     ) -> Result<bool, DbError> {
         let r = sqlx::query(
-            "UPDATE character SET deleted_at = ? WHERE id = ? AND account_id = ? AND deleted_at = 0",
+            "UPDATE `character` SET deleted_at = ? WHERE id = ? AND account_id = ? AND deleted_at = 0",
         )
         .bind(now)
         .bind(id.0 as i64)
@@ -183,11 +196,12 @@ impl CharacterStore {
 
     /// 禁言到指定 Unix 秒（0=解除；仅存活角色，P3-T02 F7.10）。
     pub async fn set_mute(&self, id: CharacterId, until: i64) -> Result<bool, DbError> {
-        let r = sqlx::query("UPDATE character SET mute_until = ? WHERE id = ? AND deleted_at = 0")
-            .bind(until)
-            .bind(id.0 as i64)
-            .execute(&self.pool)
-            .await?;
+        let r =
+            sqlx::query("UPDATE `character` SET mute_until = ? WHERE id = ? AND deleted_at = 0")
+                .bind(until)
+                .bind(id.0 as i64)
+                .execute(&self.pool)
+                .await?;
         Ok(r.rows_affected() > 0)
     }
 
@@ -197,7 +211,8 @@ impl CharacterStore {
             RankKind::Level => "level DESC, exp DESC, id ASC",
             RankKind::Exp => "exp DESC, level DESC, id ASC",
         };
-        let sql = format!("SELECT * FROM character WHERE deleted_at = 0 ORDER BY {order} LIMIT ?");
+        let sql =
+            format!("SELECT * FROM `character` WHERE deleted_at = 0 ORDER BY {order} LIMIT ?");
         let rows = sqlx::query(&sql)
             .bind(limit as i64)
             .fetch_all(&self.pool)
@@ -208,7 +223,7 @@ impl CharacterStore {
     /// 更新在线位置/等级（存盘路径 P2-T08 调用）。
     pub async fn save_progress(&self, id: CharacterId, p: Progress<'_>) -> Result<bool, DbError> {
         let r = sqlx::query(
-            "UPDATE character SET map = ?, x = ?, y = ?, level = ?, hp = ?, mp = ?, exp = ?, last_online = ?
+            "UPDATE `character` SET map = ?, x = ?, y = ?, level = ?, hp = ?, mp = ?, exp = ?, last_online = ?
              WHERE id = ? AND deleted_at = 0",
         )
         .bind(p.map)
@@ -226,7 +241,7 @@ impl CharacterStore {
     }
 }
 
-fn row_to_character(row: &sqlx::sqlite::SqliteRow) -> Character {
+fn row_to_character(row: &AnyRow) -> Character {
     Character {
         id: CharacterId(row.get::<i64, _>("id") as u64),
         account_id: AccountId(row.get::<i64, _>("account_id") as u64),
