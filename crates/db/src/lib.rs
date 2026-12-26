@@ -1,11 +1,13 @@
 //! openm2-db：账号/角色数据服务（P1-T04，F7；ADR-0003）。
 //!
 //! SQLite WAL 默认（MySQL 后端 P3-T01）；内嵌迁移可重放；argon2id 密码哈希。
-//! P1 交付 account 存储；character 骨架 P2 填充；bin 服务化 P1-T08 接 center。
+//! P1 交付 account 存储；P2-T05 交付 character 存储；bin 服务化 P1-T08 接 center。
 
 pub mod account;
+pub mod character;
 pub mod error;
 pub mod password;
 
 pub use account::{Account, AccountStore, NewAccount, MIGRATOR};
+pub use character::{Character, CharacterStore, NewCharacter, Progress, MAX_CHARS_PER_ACCOUNT};
 pub use error::DbError;

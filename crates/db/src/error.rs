@@ -10,6 +10,9 @@ pub enum DbError {
     /// 账号不存在。
     #[error("account not found: {0}")]
     NotFound(String),
+    /// 数量上限（如每账号角色数）。
+    #[error("limit reached: {0}")]
+    LimitReached(String),
     /// 密码哈希/校验失败。
     #[error("password hash: {0}")]
     Hash(String),
