@@ -25,7 +25,11 @@ pub enum Error {
     BadLine(usize, String, String),
     Duplicate(String),
     MissingAnchor(String),
-    TooFew { class: String, got: usize, min: usize },
+    TooFew {
+        class: String,
+        got: usize,
+        min: usize,
+    },
 }
 
 impl fmt::Display for Error {
@@ -88,11 +92,7 @@ pub fn validate(text: &str) -> Result<Vec<Row>, Vec<Error>> {
             continue;
         }
         let bad = |why: &str| Error::BadLine(line_no, t.to_string(), why.to_string());
-        let cells: Vec<&str> = t
-            .trim_matches('|')
-            .split('|')
-            .map(str::trim)
-            .collect();
+        let cells: Vec<&str> = t.trim_matches('|').split('|').map(str::trim).collect();
         if cells.len() != 5 {
             errors.push(bad("必须为 5 列"));
             continue;
@@ -154,7 +154,8 @@ pub fn validate(text: &str) -> Result<Vec<Row>, Vec<Error>> {
 }
 
 pub fn run(path: &Path) -> Result<(), String> {
-    let text = fs::read_to_string(path).map_err(|e| format!("读取 {} 失败: {e}", path.display()))?;
+    let text =
+        fs::read_to_string(path).map_err(|e| format!("读取 {} 失败: {e}", path.display()))?;
     match validate(&text) {
         Ok(rows) => {
             let cond = rows.iter().filter(|r| r.class == "cond").count();
@@ -189,15 +190,30 @@ mod tests {
             "# 矩阵\n\n| 命令 | 类 | 证据偏移 | 语义 | 状态 |\n|---|---|---|---|---|\n",
         );
         for a in ANCHORS {
-            let class = if a.starts_with('#') { "directive" } else if a.starts_with("CHECK") || *a == "EQUAL" || *a == "LARGE" || *a == "SMALL" || *a == "RANDOM" { "cond" } else { "act" };
+            let class = if a.starts_with('#') {
+                "directive"
+            } else if a.starts_with("CHECK")
+                || *a == "EQUAL"
+                || *a == "LARGE"
+                || *a == "SMALL"
+                || *a == "RANDOM"
+            {
+                "cond"
+            } else {
+                "act"
+            };
             s.push_str(&format!("| {a} | {class} | 0x577950 | 语义 | recorded |\n"));
         }
         // 补足规模下限
         for i in 0..100 {
-            s.push_str(&format!("| CHECKX{i} | cond | 0x578000 | — | semantics-TBD |\n"));
+            s.push_str(&format!(
+                "| CHECKX{i} | cond | 0x578000 | — | semantics-TBD |\n"
+            ));
         }
         for i in 0..200 {
-            s.push_str(&format!("| ACTX{i} | act | 0x582000 | — | semantics-TBD |\n"));
+            s.push_str(&format!(
+                "| ACTX{i} | act | 0x582000 | — | semantics-TBD |\n"
+            ));
         }
         s
     }
@@ -213,7 +229,9 @@ mod tests {
         let mut s = good_matrix();
         s.push_str("| GIVE | act | 0x581dbc | 重复 | recorded |\n");
         let errs = validate(&s).unwrap_err();
-        assert!(errs.iter().any(|e| matches!(e, Error::Duplicate(n) if n == "GIVE")));
+        assert!(errs
+            .iter()
+            .any(|e| matches!(e, Error::Duplicate(n) if n == "GIVE")));
     }
 
     #[test]
@@ -223,25 +241,35 @@ mod tests {
         let mut s = s;
         s.push_str("| BADOFF | act | 12345 | — | recorded |\n");
         let errs = validate(&s).unwrap_err();
-        assert!(errs.iter().any(|e| matches!(e, Error::BadLine(_, _, w) if w.contains("十六进制"))));
+        assert!(errs
+            .iter()
+            .any(|e| matches!(e, Error::BadLine(_, _, w) if w.contains("十六进制"))));
     }
 
     #[test]
     fn missing_anchor_detected() {
         let s = good_matrix().replace("| MAPMOVE | act | 0x577950 | 语义 | recorded |\n", "");
         let errs = validate(&s).unwrap_err();
-        assert!(errs.iter().any(|e| matches!(e, Error::MissingAnchor(n) if n == "MAPMOVE")));
+        assert!(errs
+            .iter()
+            .any(|e| matches!(e, Error::MissingAnchor(n) if n == "MAPMOVE")));
     }
 
     #[test]
     fn too_few_detected() {
         let mut s = String::from("| 命令 | 类 | 证据偏移 | 语义 | 状态 |\n");
         for a in ANCHORS {
-            let class = if a.starts_with('#') { "directive" } else { "act" };
+            let class = if a.starts_with('#') {
+                "directive"
+            } else {
+                "act"
+            };
             s.push_str(&format!("| {a} | {class} | 0x577950 | — | recorded |\n"));
         }
         let errs = validate(&s).unwrap_err();
-        assert!(errs.iter().any(|e| matches!(e, Error::TooFew { class, .. } if class == "cond")));
+        assert!(errs
+            .iter()
+            .any(|e| matches!(e, Error::TooFew { class, .. } if class == "cond")));
     }
 
     #[test]

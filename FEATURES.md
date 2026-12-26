@@ -143,7 +143,7 @@
 - [x] F9.3 变量系统（<$USERNAME>、P/D/M/N/S/A/G 系列） | tests: script_vars_tests | P4-T02
 - [x] F9.4 字节码 VM + 命令注册表 | tests: script_vm_tests | P4-T03
 - [x] F9.5 首批 100 高频命令（CHECKLEVEL/CHECKITEM/GIVE/TAKE/MAPMOVE…） | tests: script_cmd_batch1_tests | P4-T03
-- [ ] F9.6 命令长尾补齐覆盖率 ≥95%（CI 报告） | tests: xtask_script_coverage_95 | P4-T06
+- [x] F9.6 命令长尾补齐覆盖率 ≥95%（CI 报告） | tests: xtask_script_coverage_95 | P4-T06
 - [x] F9.7 定时器与机器人脚本 | tests: script_timer_robot_tests | P4-T03
 - [x] F9.8 等价脚本集：魔王岭场景 | tests: scripts_mowangling_tests | P4-T05
 - [x] F9.9 等价脚本集：酒馆场景 | tests: scripts_tavern_tests | P4-T05

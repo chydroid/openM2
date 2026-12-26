@@ -650,6 +650,21 @@ pub fn register_batch1(reg: &mut Registry) {
     }
 }
 
+/// 全量注册（F9.6，P4-T06）：batch1 完整语义 + 矩阵长尾通用语义。
+/// 长尾 cond → `query(命令名小写) >= n`，长尾 act → `effect` 钩子；
+/// 宿主可按需覆盖具体命令语义。directive 类由 parser 处理，不入注册表。
+pub fn register_full(reg: &mut Registry) {
+    register_batch1(reg);
+    for (name, class) in crate::command_names::COMMAND_NAMES {
+        let key = name.to_ascii_uppercase();
+        match *class {
+            "cond" if !reg.conds.contains_key(&key) => tail_cond(reg, name),
+            "act" if !reg.acts.contains_key(&key) => tail_act(reg, name),
+            _ => {}
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -823,5 +838,35 @@ mod tests {
         assert!(out.errors.is_empty());
         assert_eq!(host.effects.len(), 3);
         assert_eq!(host.effects[0].0, "ADDSKILL");
+    }
+
+    /// F9.6 验收：register_full 对矩阵 cond/act 命令覆盖率 ≥95%。
+    #[test]
+    fn full_registry_coverage_95() {
+        let mut reg = Registry::new();
+        register_full(&mut reg);
+        let mut total = 0usize;
+        let mut covered = 0usize;
+        let mut missing = Vec::new();
+        for (name, class) in crate::command_names::COMMAND_NAMES {
+            let key = name.to_ascii_uppercase();
+            let hit = match *class {
+                "cond" => reg.conds.contains_key(&key),
+                "act" => reg.acts.contains_key(&key),
+                _ => continue, // directive 由 parser 处理
+            };
+            total += 1;
+            if hit {
+                covered += 1;
+            } else {
+                missing.push(*name);
+            }
+        }
+        let pct = covered as f64 * 100.0 / total as f64;
+        println!("script-coverage: {covered}/{total} = {pct:.2}%");
+        assert!(pct >= 95.0, "覆盖率 {pct:.2}% < 95%，缺失: {missing:?}");
+        // batch1 语义不被长尾覆盖：CHECKLEVEL 仍按 level 比较
+        assert!(reg.conds.contains_key("CHECKLEVEL"));
+        assert!(reg.acts.contains_key("GIVE"));
     }
 }

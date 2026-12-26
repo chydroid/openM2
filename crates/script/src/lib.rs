@@ -1,6 +1,7 @@
 //! openm2-script：Mir DSL 解析器 + 变量系统（F9.2/F9.3，P4-T02）。
 //! P4-T03 将实现字节码 VM + 命令注册表；Rhai/WASM 宿主在 P4-T07/T08。
 
+pub mod command_names;
 pub mod commands;
 pub mod error;
 pub mod parser;
@@ -11,7 +12,7 @@ pub mod vm;
 #[cfg(test)]
 mod scenarios;
 
-pub use commands::register_batch1;
+pub use commands::{register_batch1, register_full};
 pub use error::ScriptError;
 pub use parser::{parse, Cmd, Flow, Script, Section};
 pub use timer::TimerWheel;
