@@ -428,8 +428,16 @@ mod tests {
             flood.write_all(&chunk).await.unwrap();
         }
         let mut buf = [0u8; 1];
-        let n = flood.read(&mut buf).await.unwrap();
-        assert_eq!(n, 0, "flood connection must be closed");
+        // 服务端带未读数据 close 时内核会发 RST，客户端表现为 ConnectionReset；
+        // EOF(Ok(0)) 与 ConnectionReset 均证明该连接已被服务端断开。
+        match flood.read(&mut buf).await {
+            Ok(n) => assert_eq!(n, 0, "flood connection must be closed"),
+            Err(e) => assert_eq!(
+                e.kind(),
+                std::io::ErrorKind::ConnectionReset,
+                "unexpected flood read error: {e}"
+            ),
+        }
         assert_eq!(stats.dropped.load(Ordering::Relaxed), 1);
         // 其他连接不受影响
         let mut client = IdsClient::connect(&addr.to_string()).await.unwrap();

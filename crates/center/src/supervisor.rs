@@ -138,7 +138,16 @@ mod tests {
         let addr = lis.local_addr().unwrap().to_string();
         assert!(tcp_healthy(&addr).await);
         drop(lis);
-        assert!(!tcp_healthy(&addr).await);
+        // Windows 关闭监听后 backlog 清理/端口短暂残留可能导致首次探测仍连通，短窗口重试。
+        let mut down = false;
+        for _ in 0..20 {
+            if !tcp_healthy(&addr).await {
+                down = true;
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        assert!(down, "dropped listener should become unhealthy: {addr}");
         assert!(tcp_healthy("").await); // 未配置=健康
     }
 
