@@ -7,6 +7,9 @@ use std::collections::VecDeque;
 use std::net::SocketAddr;
 use std::time::Duration;
 
+#[cfg(test)]
+mod world;
+
 use openm2_proto::{ClientFrame, FrameScanner, Greeting, MessageHeader, GREETING_CHARS};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;

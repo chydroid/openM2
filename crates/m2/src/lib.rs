@@ -12,7 +12,9 @@ pub mod sel;
 pub mod speed;
 
 pub use aoi::{Aoi, AoiEvent, VIEW_RADIUS};
+pub use chat::{ChatChannel, ChatDelivery, WordFilter};
 pub use engine::{spawn, Engine, EngineEvent, EngineHandle, EngineMsg};
 pub use map::{Map, MapError, MapSet, Tile};
+pub use save::{SaveEntry, SaveQueue};
 pub use sel::{SelError, SelService, Selected};
 pub use speed::{MoveKind, SpeedDetector, Verdict};

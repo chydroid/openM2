@@ -14,6 +14,8 @@ tokio.workspace = true
 openm2-gate.workspace = true
 openm2-login.workspace = true
 openm2-db.workspace = true
+openm2-m2.workspace = true
+openm2-core.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
 
 [lib]

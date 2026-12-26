@@ -1015,9 +1015,11 @@ version = "0.0.1"
 name = "openm2-bot"
 version = "0.0.1"
 dependencies = [
+ "openm2-core",
  "openm2-db",
  "openm2-gate",
  "openm2-login",
+ "openm2-m2",
  "openm2-proto",
  "tokio",
 ]
