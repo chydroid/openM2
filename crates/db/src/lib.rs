@@ -11,6 +11,7 @@ pub mod import_accounts;
 pub mod item_instance;
 pub mod moderation;
 pub mod password;
+pub mod social;
 pub mod std_tables;
 
 pub use account::{Account, AccountStore, NewAccount, MIGRATOR};
@@ -20,4 +21,5 @@ pub use character::{
 pub use error::DbError;
 pub use item_instance::{ItemRow, ItemStore, NewItem};
 pub use moderation::{DenyLists, Moderation, ModerationSwitches, NameFilter};
+pub use social::{BondRow, CastleRow, FriendKind, GuildRow, MemberRow, SocialStore};
 pub use std_tables::{StdMagic, StdMap, StdMonster, StdTables};
