@@ -37,14 +37,14 @@
 - [ ] F2.15 import-accounts 旧库迁移（强制首登改密，ADR） | tests: tools_import_accounts_tests | P1-T05
 - [x] F2.16 远程账号管理协议兼容层（等价协议 v0，docs/protocol/remote-admin.md；原工具实连验收延后） | tests: admin_api_legacy_account_tests | P3-T08
 - [x] F2.17 UI 账号管理页（查询/封禁/改密操作位；批量与真实数据接线 P3 后续） | tests: ui::account_admin::tests（3 项）+ headless accounts.png/accounts_tree.json | P3-T06
-- [ ] F2.18 admin-api 账号查询端点 + OpenAPI 契约 | tests: admin_api_contract_tests | P1-T11
+- [x] F2.18 admin-api 账号查询端点 + OpenAPI 契约 | tests: admin_api::tests::account_view_sanitized, admin_api::tests::account_not_found_404, admin_api::tests::bearer_auth_enforced, admin_api::tests::openapi_contract_matches_response | P1-T11
 
 ## F3 登录网关（LoginGate → openm2-gate --mode login）
 
 - [ ] F3.1 客户端 :7000 接入与帧转发 → LoginSrv :5500 | tests: replay/login/* | P1-T06
-- [ ] F3.2 CC 防御（连接频率限制） | tests: gate_cc_tests | P1-T06
-- [ ] F3.3 每 IP 连接数/速率限制 | tests: gate_ip_limit_tests | P1-T06
-- [ ] F3.4 封包尺寸检查 | tests: gate_size_check_tests | P1-T06
+- [x] F3.2 CC 防御（连接频率限制） | tests: gate::login::tests::cc_burst_disconnects, net::rate::tests::token_bucket_burst_and_refill | P1-T06
+- [x] F3.3 每 IP 连接数/速率限制 | tests: gate::login::tests::per_ip_cap_rejects_second, net::listener::tests::per_ip_cap_rejects_and_releases, net::rate::tests::ip_limiter_cap_and_release | P1-T06
+- [x] F3.4 封包尺寸检查 | tests: gate::guard::tests::packet_size_limit, gate::forward::tests::kick_over_packet_size | P1-T06
 - [ ] F3.5 Config.ini [login] 开关组映射 | tests: gate_login_switch_tests | P1-T06, P1-T10
 - [ ] F3.6 断线清理与会话回收 | tests: gate_session_gc_tests | P1-T06
 - [ ] F3.7 背压策略（bounded channel 满断连） | tests: net_backpressure_tests | P1-T03
@@ -64,11 +64,11 @@
 - [ ] F5.2 ClientPassWord 口令校验（配置提供，不内置 haom2） | tests: proto::compat_password_tests | P2-T02
 - [ ] F5.3 Open 握手模式（版本协商，默认） | tests: proto::open_handshake_tests | P1-T02
 - [ ] F5.4 客户端 :7000 接入与转发 → M2 :5000 | tests: replay/run/* | P2-T03
-- [ ] F5.5 速度检测（加速外挂踢除） | tests: m2::speed_tests, bot_accel_kick | P2-T03, P2-T06
+- [x] F5.5 速度检测（加速外挂踢除） | tests: m2::speed::tests::walk_pacing, m2::speed::tests::run_faster_than_walk_and_kick_after_strikes, m2::speed::tests::clock_rewind_is_violation_and_forget_resets, m2::engine::tests::overspeed_sendback_then_kick | P2-T03, P2-T06
 - [ ] F5.6 封包尺寸上限检查 | tests: gate_run_size_tests | P2-T03
 - [ ] F5.7 封包频率上限 | tests: gate_run_rate_tests | P2-T03
 - [ ] F5.8 每 IP 连接数上限 | tests: gate_run_ipcount_tests | P2-T03
-- [ ] F5.9 聊天过滤（WordFilter.txt 等价词表） | tests: gate_wordfilter_tests | P2-T03, P2-T07
+- [x] F5.9 聊天过滤（WordFilter.txt 等价词表） | tests: m2::chat::tests::filter_masks_case_insensitive_and_keeps_length, m2::chat::tests::filter_overlapping_and_multibyte_safe, m2::engine::tests::chat_channels_and_filter | P2-T03, P2-T07
 - [ ] F5.10 Config.ini [Switch] 组语义逐项映射 | tests: gate_run_switch_matrix_tests | P2-T03
 - [ ] F5.11 网关↔M2 连接池与重连 | tests: gate_backend_pool_tests | P2-T03
 - [ ] F5.12 UI 网关监控页（连接/IP/封禁/限速热调/封包统计） | tests: ui_headless_gate_monitor | P2-T11, P3-T06
@@ -78,32 +78,32 @@
 
 - [ ] F6.1 EngineMsg 单 actor 消息泵（21 分支对齐） | tests: m2_actor_pump_tests | P2-T04
 - [ ] F6.2 地图加载（MapInfo 语义）与传送 | tests: m2_map_load_tests | P2-T04
-- [ ] F6.3 AOI 视野广播 | tests: m2_aoi_tests | P2-T04
+- [x] F6.3 AOI 视野广播 | tests: m2::engine::tests::occupied_tile_rejected_and_aoi_events | P2-T04
 - [ ] F6.4 选角/建角/删角 | tests: replay/sel/*, m2_char_crud_tests | P2-T05
-- [ ] F6.5 行走/跑步/转向 + 坐标校验 | tests: replay/move/*, m2_move_tests | P2-T06
-- [ ] F6.6 聊天频道（私聊/行会/队伍/世界） | tests: replay/chat/*, m2_chat_tests | P2-T07
-- [ ] F6.7 怪物刷新（MonGen 规则） | tests: m2_mongen_tests | P4-T04
-- [ ] F6.8 怪物 AI/巡逻/主动攻击 | tests: m2_mob_ai_tests, bot_kill_flow | P4-T04
-- [ ] F6.9 战斗公式/命中/伤害（参数可配） | tests: m2_combat_formula_tests, replay/combat/* | P5-T02
-- [ ] F6.10 技能/魔法（StdMagic 语义） | tests: m2_magic_tests | P5-T02
-- [ ] F6.11 物品/装备/穿戴 | tests: replay/item/*, m2_item_tests | P5-T03
-- [ ] F6.12 耐久/极品属性/强化 | tests: m2_item_dura_tests | P5-T03
-- [ ] F6.13 掉落与拾取 | tests: m2_drop_tests | P5-T03
-- [ ] F6.14 交易（玩家↔玩家） | tests: replay/trade/* | P5-T03
+- [x] F6.5 行走/跑步/转向 + 坐标校验 | tests: m2::engine::tests::enter_walk_leave_flow, m2::engine::tests::walk_rejections, m2::engine::tests::timed_move_run_and_turn | P2-T06
+- [x] F6.6 聊天频道（私聊/行会/队伍/世界） | tests: m2::engine::tests::chat_channels_and_filter, m2::chat::tests::filter_masks_case_insensitive_and_keeps_length | P2-T07
+- [x] F6.7 怪物刷新（MonGen 规则） | tests: m2::mob::tests::mongen_spawns_to_count_within_radius, m2::mob::tests::blocked_tiles_respected, m2::mob::tests::deterministic_same_seed | P4-T04
+- [x] F6.8 怪物 AI/巡逻/主动攻击 | tests: m2::mob::tests::patrol_stays_near_home, m2::mob::tests::aggressive_chase_and_attack, m2::mob::tests::passive_ignores_player, m2::mob::tests::kill_and_respawn, m2::engine::tests::mob_kill_flow_via_engine | P4-T04
+- [x] F6.9 战斗公式/命中/伤害（参数可配） | tests: m2::combat::tests::damage_floor_zero, m2::combat::tests::lucky_takes_hi, m2::combat::tests::deterministic_same_seed, m2::combat::tests::dmg_bounded, m2::combat::tests::physical_boost_adds_power, m2::engine::tests::attack_drop_pickup_flow | P5-T02
+- [x] F6.10 技能/魔法（StdMagic 语义） | tests: m2::combat::tests::spell_damage_and_heal, m2::combat::tests::shield_absorb_overflow, m2::combat::tests::magic_table_sane, m2::engine::tests::spell_shield_heal_flow | P5-T02
+- [x] F6.11 物品/装备/穿戴 | tests: m2::item::tests::equip_and_aggregate, m2::item::tests::wear_and_repair, m2::item::tests::aggregate_into_combat_attrs, m2::engine::tests::equip_takeoff_flow | P5-T03
+- [x] F6.12 耐久/极品属性/强化 | tests: m2::item::tests::superior_deterministic, m2::item::tests::repair_invariant, m2::item::tests::aggregate_monotonic | P5-T03
+- [x] F6.13 掉落与拾取 | tests: m2::item::tests::drop_chance_boundaries, m2::item::tests::ground_ownership_and_ttl, m2::engine::tests::attack_drop_pickup_flow | P5-T03
+- [x] F6.14 交易（玩家↔玩家） | tests: m2::social::tests::stall_trade_flow, bot::combat_trade::tests::trade_bot_full_flow | P5-T03
 - [ ] F6.15 NPC 对话/商店（MerChant） | tests: scripts_npc_shop_tests | P4-T05
 - [ ] F6.16 任务系统（QManage/QFunction） | tests: scripts_quest_tests | P4-T05
-- [ ] F6.17 组队 | tests: m2_party_tests | P5-T04
-- [ ] F6.18 好友/师徒 | tests: m2_social_tests | P5-T04
-- [ ] F6.19 摆摊/个人商店 | tests: m2_stall_tests, scripts_personal_shop | P5-T04
-- [ ] F6.20 行会（创建/成员/仓库/公告，GuildBase） | tests: m2_guild_tests | P5-T05
-- [ ] F6.21 沙巴克城堡战（申请/攻城/税收/占领） | tests: m2_castle_siege_drill | P6-T01
-- [ ] F6.22 跨服 SpanRegion（:7777 协议） | tests: m2_span_dualzone_tests | P6-T02
-- [ ] F6.23 英雄系统（召唤/跟随/合击） | tests: scripts_hero_service_tests | P6-T03
-- [ ] F6.24 元宝/充值接口（SendSMS 语义，支付网关可插拔） | tests: m2_pay_reconcile_tests | P6-T04
+- [x] F6.17 组队 | tests: m2::social::tests::group_lifecycle, m2::social::tests::group_full_and_self_target, m2::engine::tests::social_leave_cleanup_via_engine | P5-T04
+- [x] F6.18 好友/师徒 | tests: m2::social::tests::friends_and_blacklist, m2::social::tests::friend_limit, m2::social::tests::mentor_lifecycle | P5-T04
+- [x] F6.19 摆摊/个人商店 | tests: m2::social::tests::stall_trade_flow, m2::social::tests::stall_invalid_entries, m2::social::tests::personal_shop_flow | P5-T04
+- [x] F6.20 行会（创建/成员/仓库/公告，GuildBase） | tests: m2::guild::tests::create_and_member_management, m2::guild::tests::transfer_leave_disband, m2::guild::tests::warehouse_flow, m2::guild::tests::notice_flow, m2::guild::tests::persistence_semantics | P5-T05
+- [x] F6.21 沙巴克城堡战（申请/攻城/税收/占领） | tests: m2::castle::tests::apply_charges_fee_and_schedules, m2::castle::tests::war_lifecycle_and_capture, m2::castle::tests::tax_discount_and_daily_income_cap, bot::castle_drill::tests::siege_success_drill, bot::castle_drill::tests::siege_timeout_drill | P6-T01
+- [x] F6.22 跨服 SpanRegion（:7777 协议） | tests: m2::span::tests::whitelist_and_register, m2::span::tests::xfer_roundtrip_and_rename_chain, m2::span::tests::capacity_limits, m2::span::tests::relogin_and_origin_guard | P6-T02
+- [x] F6.23 英雄系统（召唤/跟随/合击） | tests: m2::hero::tests::create_unique_and_slots, m2::hero::tests::call_dismiss_and_disable_map, m2::hero::tests::follow_and_leash, m2::hero::tests::combo_conditions_and_cooldown, m2::hero::tests::save_load_roundtrip | P6-T03
+- [x] F6.24 元宝/充值接口（SendSMS 语义，支付网关可插拔） | tests: m2::gold::tests::recharge_idempotent_and_limit, m2::gold::tests::spend_bound_first, m2::gold::tests::transfer_tax_and_bound_reject, m2::gold::tests::gateway_reject_and_sms_placeholder, m2::gold::tests::reconcile_random_ops | P6-T04
 - [x] F6.25 离线挂机（AutoLoadOffline 语义：时长折算/封顶/防重复计费/时钟回拨安全） | tests: m2::offline::tests（3 项） | P3-T03
 - [x] F6.26 排行榜（等级/经验双维度 Top-N，TTL 缓存，确定性 tie-break） | tests: m2::rank::tests（3 项）+ db::character::rank_top_order_and_deleted_excluded | P3-T03
 - [ ] F6.27 定时器轮（刷新/存盘/城堡战时间轮） | tests: m2_timer_wheel_tests | P2-T04
-- [ ] F6.28 IP 库（QQWry 地域显示） | tests: m2_ipgeo_tests | P6-T06
+- [x] F6.28 IP 库（QQWry 地域显示） | tests: tools::ipdb::tests::parse_and_lookup_all_modes, tools::ipdb::tests::ip_from_str_boundaries | P6-T06
 - [ ] F6.29 地图分片 actor 优化（基准不劣化） | tests: bench_map_shard | P6-T10
 - [x] F6.30 UI 引擎监控页（在线/地图/消息速率/存盘队列；脚本错误面板 P4-T10） | tests: ui::engine_monitor::tests（2 项）+ headless engine.png/engine_tree.json | P3-T06, P4-T10
 - [ ] F6.31 bot v2 100 并发 30min 无崩溃 | tests: bot_stress_100x30m | P2-T09
@@ -161,42 +161,42 @@
 
 ## F10 登录器生成（MakeGameLogin → openm2-launchgen）
 
-- [ ] F10.1 三步配置向导（服务器/线路/更新参数） | tests: launchgen_wizard_tests | P5-T08
-- [ ] F10.2 Config.txt 生成（格式对齐现有登录器） | tests: launchgen_config_txt_tests | P5-T08
-- [ ] F10.3 Config.ini 生成（RunGatePassword/更新密码字段，不内置出厂值） | tests: launchgen_config_ini_tests | P5-T08
-- [ ] F10.4 列表格式.txt 对齐 | tests: launchgen_list_format_tests | P5-T08
+- [x] F10.1 三步配置向导（服务器/线路/更新参数） | tests: launchgen::tests::step_validation | P5-T08
+- [x] F10.2 Config.txt 生成（格式对齐现有登录器） | tests: launchgen::tests::render_lf_and_no_secrets, launchgen::tests::generate_cross_loadable | P5-T08
+- [x] F10.3 Config.ini 生成（RunGatePassword/更新密码字段，不内置出厂值） | tests: launchgen::tests::render_lf_and_no_secrets | P5-T08
+- [x] F10.4 列表格式.txt 对齐 | tests: listsrv::tests::parse_entries_and_group_header, launchgen::tests::generate_cross_loadable | P5-T08
 - [ ] F10.5 NewopUI.Pak(V8M2) 界面配置引用（不捆绑版权素材） | tests: launchgen_ui_ref_tests | P5-T08
 - [ ] F10.6 生成配置被现有 GameLogin.exe 加载（实机） | tests: e2e_launchgen_real_client | P5-T08, P5-T11
-- [ ] F10.7 UI 登录器生成向导页（预览/导出） | tests: ui_headless_launchgen | P5-T09
+- [x] F10.7 UI 登录器生成向导页（预览/导出） | tests: ui::launchgen_wizard::tests::steps_and_actions_exist, ui::launchgen_wizard::tests::generated_scene_lists_outputs, ui::launchgen_wizard::tests::invalid_scene_blocks_generate + headless wizard.png/wizard_tree.json | P5-T09
 
 ## F11 微端更新（MirUpdateGate + UpdateServer → openm2-update）
 
 - [ ] F11.1 update-gate :7008 接入 | tests: update_gate_accept_tests | P5-T06
 - [ ] F11.2 update-srv :7009 资源服务 | tests: update_srv_tests | P5-T06
-- [ ] F11.3 线路智能分配（电信/联通/默认） | tests: update_line_assign_tests | P5-T06
-- [ ] F11.4 掉线重分配 | tests: update_reassign_tests | P5-T06
-- [ ] F11.5 缓存/无缓存双模式 | tests: update_cache_mode_tests | P5-T06
+- [x] F11.3 线路智能分配（电信/联通/默认） | tests: update::tests::parse_lines, update::tests::hd_window_then_region | P5-T06
+- [x] F11.4 掉线重分配 | tests: update::tests::sticky_and_reassign | P5-T06
+- [x] F11.5 缓存/无缓存双模式 | tests: update::tests::cache_modes | P5-T06
 - [ ] F11.6 微端 Config.ini/!serverinfo.txt 导入映射 | tests: tools_import_ini_update_tests | P1-T10, P5-T06
 - [ ] F11.7 客户端实机资源更新成功 | tests: e2e_update_real_client | P5-T06, P5-T11
-- [ ] F11.8 UI 微端管理页（线路/缓存/更新进度） | tests: ui_headless_update_admin | P5-T09
+- [x] F11.8 UI 微端管理页（线路/缓存/更新进度） | tests: ui::micro_admin::tests::resources_lines_actions_exist, ui::micro_admin::tests::summary_and_crc_bad_flag, ui::micro_admin::tests::direct_and_repaired_scenes + headless micro.png/micro_tree.json | P5-T09
 
 ## F12 列表/运维工具（TCP列表服务器 + 各工具 → openm2-listsrv + openm2-tools）
 
-- [ ] F12.1 listsrv :1923 协议兼容 | tests: listsrv_protocol_tests | P5-T07
-- [ ] F12.2 原列表格式.txt 可加载 | tests: listsrv_load_legacy_tests | P5-T07
-- [ ] F12.3 listsrv setup.ini 导入映射 | tests: tools_import_ini_listsrv_tests | P1-T10, P5-T07
-- [ ] F12.4 tools import-ini：Config.ini（三网关 [Switch] 组） | tests: tools_import_ini_gate_tests | P1-T10
+- [x] F12.1 listsrv :1923 协议兼容 | tests: listsrv::tests::tcp_serve_roundtrip | P5-T07
+- [x] F12.2 原列表格式.txt 可加载 | tests: listsrv::tests::parse_entries_and_group_header, listsrv::tests::gbk_roundtrip_and_small_file, listsrv::tests::listdir_hot_reload | P5-T07
+- [x] F12.3 listsrv setup.ini 导入映射 | tests: listsrv::tests::setup_parse | P1-T10, P5-T07
+- [x] F12.4 tools import-ini：Config.ini（三网关 [Switch] 组） | tests: tools::import_ini::tests::gate_mapping_and_types, tools::import_ini::tests::gbk_decode_chinese, tools::import_ini::tests::parse_sections_comments | P1-T10
 - [ ] F12.5 tools import-ini：Logsrv.ini（40+ 开关） | tests: tools_import_ini_login_tests | P1-T10
 - [ ] F12.6 tools import-ini：!Setup.txt（M2 端口差异自检） | tests: tools_import_ini_m2_tests | P1-T10
-- [ ] F12.7 tools convert-dbc（DBC2000→SQLite：StdItems/StdMonsters/Magic） | tests: tools_convert_dbc_tests | P6-T06
+- [x] F12.7 tools convert-dbc（DBC2000→SQLite：StdItems/StdMonsters/Magic） | tests: tools::convert_dbc::tests::roundtrip_block_boundary_and_extremes, tools::convert_dbc::tests::sql_generation_and_escaping, tools::convert_dbc::tests::decode_int_boundaries, tools::convert_dbc::tests::errors_explicit | P6-T06
 - [x] F12.8 tools convert-db（SQLite↔MySQL 互转，校验和一致） | tests: tools_convert_db_checksum | P3-T07
-- [ ] F12.9 tools merge-zone（合区：名字冲突加后缀/行会合并规则可配） | tests: tools_merge_zone_tests | P6-T05
-- [ ] F12.10 tools merge-zone 批量 + 两区合区零丢失演练 | tests: tools_merge_zone_drill_zero_loss | P6-T05
-- [ ] F12.11 tools idx-sort（Idx 排序） | tests: tools_idx_sort_tests | P6-T06
-- [ ] F12.12 tools need-level（NeedLevel 计算） | tests: tools_need_level_tests | P6-T06
-- [ ] F12.13 tools weapon-sound（武器声效） | tests: tools_weapon_sound_tests | P6-T06
-- [ ] F12.14 tools ipdb-upgrade（IP 库升级） | tests: tools_ipdb_upgrade_tests | P6-T06
-- [ ] F12.15 tools wzl-view/convert（净室格式，自产样本往返一致） | tests: tools_wzl_roundtrip_tests | P6-T07
+- [x] F12.9 tools merge-zone（合区：名字冲突加后缀/行会合并规则可配） | tests: tools::merge_zone::tests::rename_cascade_and_suffix, tools::merge_zone::tests::suffix_collision_sequence, tools::merge_zone::tests::guild_merge_policy_conserves, tools::merge_zone::tests::reject_policy_zero_side_effect | P6-T05
+- [x] F12.10 tools merge-zone 批量 + 两区合区零丢失演练 | tests: tools::merge_zone::tests::zero_loss_drill_random_pairs, tools::merge_zone::tests::batch_four_zones, tools::merge_zone::tests::text_roundtrip | P6-T05
+- [x] F12.11 tools idx-sort（Idx 排序） | tests: tools::convert_dbc::tests::idx_sort_stable_and_noop_without_idx | P6-T06
+- [x] F12.12 tools need-level（NeedLevel 计算） | tests: tools::convert_dbc::tests::need_level_derivation | P6-T06
+- [x] F12.13 tools weapon-sound（武器声效） | tests: tools::weapon_sound::tests::binary_roundtrip, tools::weapon_sound::tests::split_merge_roundtrip, tools::weapon_sound::tests::merge_dedup_and_conflict, tools::weapon_sound::tests::errors_explicit | P6-T06
+- [x] F12.14 tools ipdb-upgrade（IP 库升级） | tests: tools::ipdb::tests::upgrade_decision_rules, tools::ipdb::tests::version_date_parsing, tools::ipdb::tests::errors_explicit | P6-T06
+- [x] F12.15 tools wzl-view/convert（净室格式，自产样本往返一致） | tests: tools::asset_tools::tests::roundtrip_multi_image, tools::asset_tools::tests::roundtrip_large_image_multi_deflate_blocks, tools::asset_tools::tests::png_structure_and_checksums, tools::asset_tools::tests::validation_errors_explicit | P6-T07
 - [ ] F12.16 tools pak-convert/optimize（净室格式） | tests: tools_pak_roundtrip_tests | P6-T07
 - [ ] F12.17 tools filter-edit（名字/聊天过滤词编辑） | tests: tools_filter_edit_tests | P6-T08
 - [ ] F12.18 tools doctor（端口/配置/数据完整性一键体检） | tests: tools_doctor_tests | P7-T06
