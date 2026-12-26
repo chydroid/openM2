@@ -1,6 +1,6 @@
-//! 引擎监控页（P3-T06，F4/F1；详细规划 §7.2）。
+//! 引擎监控页（P3-T06，F4/F1；P4-T10 扩展脚本错误计数与插件状态；详细规划 §7.2）。
 //!
-//! M2 引擎指标：在线人数/地图数/消息速率/存盘队列/内存。
+//! M2 引擎指标：在线人数/地图数/消息速率/存盘队列/内存/脚本错误/插件宿主。
 //! 数据为演示用静态状态（真实数据经 admin-api /metrics 与引擎状态端点，§7.3 纪律；
 //! 指标族对齐 center::metrics Prometheus exposition）。
 //! headless 验收：`openm2-engine-monitor --snap engine.png --scene normal` / `--tree tree.json`。
@@ -19,6 +19,12 @@ pub struct EngineStats {
     pub save_queue: u32,
     pub mem_mb: u32,
     pub healthy: bool,
+    /// 脚本错误累计（P4-T10；明细见 script_errors 面板）。
+    pub script_errors: u32,
+    /// Rhai 宿主已加载脚本数（P4-T10）。
+    pub rhai_scripts: u32,
+    /// WASM 插件已加载数（P4-T10）。
+    pub wasm_plugins: u32,
 }
 
 pub struct State {
@@ -37,6 +43,9 @@ impl Default for State {
                     save_queue: 3,
                     mem_mb: 220,
                     healthy: true,
+                    script_errors: 0,
+                    rhai_scripts: 3,
+                    wasm_plugins: 1,
                 },
                 EngineStats {
                     name: "m2-z1",
@@ -46,6 +55,9 @@ impl Default for State {
                     save_queue: 0,
                     mem_mb: 140,
                     healthy: true,
+                    script_errors: 0,
+                    rhai_scripts: 1,
+                    wasm_plugins: 0,
                 },
             ],
         }
@@ -55,6 +67,10 @@ impl Default for State {
 impl State {
     pub fn total_online(&self) -> u32 {
         self.engines.iter().map(|e| e.online).sum()
+    }
+
+    pub fn total_script_errors(&self) -> u32 {
+        self.engines.iter().map(|e| e.script_errors).sum()
     }
 }
 
@@ -83,11 +99,24 @@ fn engine_card(e: &EngineStats, t: &tok::Theme) -> El {
     .key(format!("stats-{}", e.name))
     .font(type_::BODY)
     .color(t.text);
+    // P4-T10：脚本错误与插件宿主行（错误>0 时红色提示）。
+    let script = text(format!(
+        "script_err={} rhai={} wasm={}",
+        e.script_errors, e.rhai_scripts, e.wasm_plugins
+    ))
+    .key(format!("script-{}", e.name))
+    .font(type_::BODY)
+    .color(if e.script_errors > 0 {
+        tok::accent(2, true)
+    } else {
+        t.text
+    });
     col()
         .key(format!("card-{}", e.name))
         .gap(4.0)
         .child(row().gap(8.0).child(dot).child(title))
         .child(stats)
+        .child(script)
 }
 
 pub fn view(s: &State, _: &mut Cx<State>) -> El {
@@ -97,6 +126,10 @@ pub fn view(s: &State, _: &mut Cx<State>) -> El {
         .color(t.text);
     let total = text(format!("Total online: {}", s.total_online()))
         .key("total-online")
+        .font(type_::BODY)
+        .color(t.text);
+    let script_total = text(format!("Total script errors: {}", s.total_script_errors()))
+        .key("total-script-errors")
         .font(type_::BODY)
         .color(t.text);
     let mut list = col().key("engine-list").gap(12.0);
@@ -111,6 +144,7 @@ pub fn view(s: &State, _: &mut Cx<State>) -> El {
         .fill(t.bg)
         .child(title)
         .child(total)
+        .child(script_total)
         .child(list)
 }
 
@@ -120,6 +154,7 @@ pub fn mark_degraded(s: &mut State) {
         e.healthy = false;
         e.online = 0;
         e.save_queue = 97;
+        e.script_errors = 7;
     }
 }
 
@@ -162,5 +197,19 @@ mod tests {
         let json = rt.accessibility_json().to_string();
         assert!(json.contains("m2-z1 DOWN"));
         assert!(json.contains("save_q=97"));
+        assert!(json.contains("script_err=7"));
+        assert!(json.contains("Total script errors: 7"));
+    }
+
+    #[test]
+    fn script_and_plugin_line_present() {
+        let rt = runtime_with(State::default());
+        assert!(rt.find("script-m2-z0").is_some());
+        assert!(rt.find("script-m2-z1").is_some());
+        assert!(rt.find("total-script-errors").is_some());
+        let json = rt.accessibility_json().to_string();
+        assert!(json.contains("script_err=0 rhai=3 wasm=1"));
+        assert!(json.contains("script_err=0 rhai=1 wasm=0"));
+        assert!(json.contains("Total script errors: 0"));
     }
 }

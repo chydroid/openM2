@@ -38,3 +38,7 @@ path = "src/bin/log_query.rs"
 [[bin]]
 name = "openm2-engine-monitor"
 path = "src/bin/engine_monitor.rs"
+
+[[bin]]
+name = "openm2-script-errors"
+path = "src/bin/script_errors.rs"

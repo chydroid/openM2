@@ -102,6 +102,17 @@ jobs:
           grep -q 'm2-z1 DOWN' engine_tree.json
           grep -q 'save_q=97' engine_tree.json
 
+      # P4-T10：脚本错误面板 + 引擎监控扩展 headless 冒烟
+      - name: UI headless smoke (P4 script errors)
+        run: |
+          cargo run -p openm2-ui --bin openm2-script-errors -- --snap scripts_errors.png --scene errors
+          cargo run -p openm2-ui --bin openm2-script-errors -- --tree scripts_tree.json --scene errors
+          cargo run -p openm2-ui --bin openm2-engine-monitor -- --tree engine_p4_tree.json --scene degraded
+          test -s scripts_errors.png
+          grep -q 'errors=4 occurrences=7' scripts_tree.json
+          grep -q '\[WASM\] plugins/demo.wasm:0 x1' scripts_tree.json
+          grep -q 'Total script errors: 7' engine_p4_tree.json
+
       - name: Upload headless artifacts
         if: always()
         uses: actions/upload-artifact@v4
@@ -117,6 +128,9 @@ jobs:
             logs_tree.json
             engine.png
             engine_tree.json
+            scripts_errors.png
+            scripts_tree.json
+            engine_p4_tree.json
           if-no-files-found: warn
 
       - name: FEATURES matrix check

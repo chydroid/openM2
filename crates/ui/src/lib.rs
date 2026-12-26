@@ -7,6 +7,7 @@ pub mod control_panel;
 pub mod engine_monitor;
 pub mod gate_monitor;
 pub mod log_query;
+pub mod script_errors;
 pub mod status_panel;
 
 /// 界面清单骨架（§7.2 对标 LFM2 各控制台）。
