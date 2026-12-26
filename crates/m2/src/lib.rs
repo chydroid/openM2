@@ -4,6 +4,7 @@
 //! 选角/聊天/攻击分支 T05–T07 扩展；定时器轮 P3。
 
 pub mod aoi;
+pub mod castle;
 pub mod chat;
 pub mod combat;
 pub mod engine;
@@ -19,6 +20,7 @@ pub mod social;
 pub mod speed;
 
 pub use aoi::{Aoi, AoiEvent, VIEW_RADIUS};
+pub use castle::{Castle, CastleConfig, CastleError, CastleEvent, WarState};
 pub use chat::{ChatChannel, ChatDelivery, WordFilter};
 pub use combat::{
     AttrRange, CombatAttrs, CombatConfig, CombatResolver, HitOutcome, MagicDef, MagicKind,
