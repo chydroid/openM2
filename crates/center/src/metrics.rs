@@ -106,7 +106,7 @@ mod tests {
     #[test]
     fn label_escaping() {
         let text = prometheus_exposition(&[status("a\"b\\c", Some(1), 0, true)]);
-        assert!(text.contains("service=\"a\\\"b\\\\c\""));
+        assert!(text.contains("service=\"a\\\"b\\\\c\"")); // portability:allow 转义测试字面量，非路径
     }
 
     #[test]
