@@ -36,13 +36,16 @@ pub enum EngineMsg {
     },
     /// 原地转向（P2-T06）。
     Turn { id: EntityId, dir: Direction },
-    /// 聊天（P2-T07：过滤 + 频道扇出；Whisper 需 target）。
+    /// 聊天（P2-T07：过滤 + 频道扇出；Whisper 需 target；P3-T02 禁言判定用 now_ms）。
     Chat {
         from: EntityId,
         channel: ChatChannel,
         text: String,
         target: Option<EntityId>,
+        now_ms: u64,
     },
+    /// 设置/解除禁言（P3-T02 F7.10；until_ms=0 解除；IO 层从 db mute_until 换算注入）。
+    SetMute { id: EntityId, until_ms: u64 },
     /// 定时心跳（P2 仅计数；定时器轮 P3 扩展）。
     Tick { seq: u64 },
     /// 关闭消息泵。
@@ -109,6 +112,8 @@ pub struct Engine {
     facing: HashMap<EntityId, Direction>,
     speed: SpeedDetector,
     words: WordFilter,
+    /// 禁言到期毫秒（P3-T02；0/不存在=未禁言）。
+    mutes: HashMap<EntityId, u64>,
     next_entity: u64,
     ticks: u64,
 }
@@ -122,6 +127,7 @@ impl Engine {
             facing: HashMap::new(),
             speed: SpeedDetector::default_policy(),
             words: WordFilter::default(),
+            mutes: HashMap::new(),
             next_entity: 1,
             ticks: 0,
         }
@@ -197,7 +203,16 @@ impl Engine {
                 channel,
                 text,
                 target,
-            } => self.chat(from, channel, &text, target),
+                now_ms,
+            } => self.chat(from, channel, &text, target, now_ms),
+            EngineMsg::SetMute { id, until_ms } => {
+                if until_ms == 0 {
+                    self.mutes.remove(&id);
+                } else {
+                    self.mutes.insert(id, until_ms);
+                }
+                Vec::new()
+            }
             EngineMsg::Tick { seq } => {
                 self.ticks += 1;
                 vec![EngineEvent::Ticked { seq }]
@@ -247,16 +262,18 @@ impl Engine {
         }
         self.facing.remove(&id);
         self.speed.forget(id);
+        self.mutes.remove(&id);
         events
     }
 
-    /// 聊天：过滤后按频道计算收件人（P2-T07）。
+    /// 聊天：禁言判定→过滤后按频道计算收件人（P2-T07/P3-T02）。
     fn chat(
         &mut self,
         from: EntityId,
         channel: ChatChannel,
         text: &str,
         target: Option<EntityId>,
+        now_ms: u64,
     ) -> Vec<EngineEvent> {
         let Some(loc) = self.entities.get(&from).cloned() else {
             return vec![EngineEvent::MoveRejected {
@@ -264,6 +281,12 @@ impl Engine {
                 reason: "not-in-world",
             }];
         };
+        if self.mutes.get(&from).is_some_and(|&until| until > now_ms) {
+            return vec![EngineEvent::MoveRejected {
+                id: from,
+                reason: "muted",
+            }];
+        }
         if text.is_empty() || text.chars().count() > 200 {
             return vec![EngineEvent::MoveRejected {
                 id: from,
@@ -752,6 +775,7 @@ mod tests {
             channel: ChatChannel::Say,
             text: "hello BadWord".into(),
             target: None,
+            now_ms: 0,
         });
         let EngineEvent::Chat(d) = &ev[0] else {
             panic!("expected chat")
@@ -765,6 +789,7 @@ mod tests {
             channel: ChatChannel::Whisper,
             text: "psst".into(),
             target: Some(far),
+            now_ms: 0,
         });
         let EngineEvent::Chat(d) = &ev[0] else {
             panic!("expected chat")
@@ -777,6 +802,7 @@ mod tests {
             channel: ChatChannel::Shout,
             text: "yo".into(),
             target: None,
+            now_ms: 0,
         });
         let EngineEvent::Chat(d) = &ev[0] else {
             panic!("expected chat")
@@ -788,7 +814,8 @@ mod tests {
                 from: a,
                 channel: ChatChannel::Whisper,
                 text: "x".into(),
-                target: None
+                target: None,
+                now_ms: 0,
             })[0],
             EngineEvent::MoveRejected {
                 reason: "whisper-no-target",
@@ -800,7 +827,8 @@ mod tests {
                 from: a,
                 channel: ChatChannel::Say,
                 text: "".into(),
-                target: None
+                target: None,
+                now_ms: 0,
             })[0],
             EngineEvent::MoveRejected {
                 reason: "bad-chat-length",
@@ -813,12 +841,90 @@ mod tests {
                 from: ghost,
                 channel: ChatChannel::Say,
                 text: "x".into(),
-                target: None
+                target: None,
+                now_ms: 0,
             })[0],
             EngineEvent::MoveRejected {
                 reason: "not-in-world",
                 ..
             }
+        ));
+    }
+
+    #[test]
+    fn mute_blocks_chat_until_expiry_and_leave_clears() {
+        let mut e = engine();
+        let a = e.alloc_entity();
+        e.handle(EngineMsg::Enter {
+            id: a,
+            map: "0".into(),
+            at: MapPoint::new(0, 0),
+        });
+        // 禁言到 10_000ms：期内聊天被拒（reason=muted）
+        e.handle(EngineMsg::SetMute {
+            id: a,
+            until_ms: 10_000,
+        });
+        assert!(matches!(
+            e.handle(EngineMsg::Chat {
+                from: a,
+                channel: ChatChannel::Say,
+                text: "hi".into(),
+                target: None,
+                now_ms: 9_999,
+            })[0],
+            EngineEvent::MoveRejected {
+                reason: "muted",
+                ..
+            }
+        ));
+        // 到期放行（边界：until == now 不算禁言）
+        assert!(matches!(
+            e.handle(EngineMsg::Chat {
+                from: a,
+                channel: ChatChannel::Say,
+                text: "hi".into(),
+                target: None,
+                now_ms: 10_000,
+            })[0],
+            EngineEvent::Chat(_)
+        ));
+        // 解除禁言（until_ms=0）
+        e.handle(EngineMsg::SetMute {
+            id: a,
+            until_ms: 50_000,
+        });
+        e.handle(EngineMsg::SetMute { id: a, until_ms: 0 });
+        assert!(matches!(
+            e.handle(EngineMsg::Chat {
+                from: a,
+                channel: ChatChannel::Say,
+                text: "hi".into(),
+                target: None,
+                now_ms: 20_000,
+            })[0],
+            EngineEvent::Chat(_)
+        ));
+        // 离图清除禁言状态：重新进图后可聊
+        e.handle(EngineMsg::SetMute {
+            id: a,
+            until_ms: 99_000,
+        });
+        e.handle(EngineMsg::Leave { id: a });
+        e.handle(EngineMsg::Enter {
+            id: a,
+            map: "0".into(),
+            at: MapPoint::new(0, 0),
+        });
+        assert!(matches!(
+            e.handle(EngineMsg::Chat {
+                from: a,
+                channel: ChatChannel::Say,
+                text: "back".into(),
+                target: None,
+                now_ms: 30_000,
+            })[0],
+            EngineEvent::Chat(_)
         ));
     }
 

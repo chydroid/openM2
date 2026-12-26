@@ -19,6 +19,9 @@ pub enum LoginError {
     /// 账号封禁中（到期 Unix 秒）。
     #[error("account banned until {0}")]
     Banned(i64),
+    /// 拒绝列表命中（账号/IP/机器码，P3-T02 F7.10）。
+    #[error("denied by list: {0}")]
+    Denied(&'static str),
     /// 错误次数超限。
     #[error("too many failed attempts")]
     TooManyErrors,

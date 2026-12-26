@@ -5,7 +5,7 @@
 //! 名字规则为 OpenM2 自有设计（长度 2..=14、可见 ASCII/中文由上层 GBK 边界保证）。
 
 use openm2_core::{AccountId, CharacterId, EntityId, MapPoint};
-use openm2_db::{Character, CharacterStore, DbError, NewCharacter};
+use openm2_db::{Character, CharacterStore, DbError, Moderation, NewCharacter};
 
 use crate::engine::EngineMsg;
 
@@ -16,6 +16,8 @@ pub enum SelError {
     Db(#[from] DbError),
     #[error("bad character name")]
     BadName,
+    #[error("character name filtered")]
+    FilteredName,
     #[error("bad job/sex/hair")]
     BadAppearance,
     #[error("character not found")]
@@ -32,11 +34,21 @@ pub struct Selected {
 
 pub struct SelService {
     chars: CharacterStore,
+    moderation: Moderation,
 }
 
 impl SelService {
     pub fn new(chars: CharacterStore) -> Self {
-        Self { chars }
+        Self {
+            chars,
+            moderation: Moderation::default(),
+        }
+    }
+
+    /// 加载名字过滤/拒绝列表（P3-T02 F7.9/F7.10）。
+    pub fn with_moderation(mut self, moderation: Moderation) -> Self {
+        self.moderation = moderation;
+        self
     }
 
     /// 查角（选角界面列表）。
@@ -64,6 +76,9 @@ impl SelService {
     ) -> Result<CharacterId, SelError> {
         if !Self::valid_name(name) {
             return Err(SelError::BadName);
+        }
+        if self.moderation.rejects_new_name(name) {
+            return Err(SelError::FilteredName);
         }
         if job > 2 || sex > 1 || hair > 3 {
             return Err(SelError::BadAppearance);
@@ -192,6 +207,57 @@ mod tests {
             sel.create(acc, "Hero", 1, 1, 2, 2).await,
             Err(SelError::Db(DbError::AlreadyExists(_)))
         ));
+    }
+
+    #[tokio::test]
+    async fn name_filter_and_deny_chr_name() {
+        use openm2_db::{DenyLists, ModerationSwitches, NameFilter};
+        let acc = AccountStore::open_memory().await.unwrap();
+        let aid = acc
+            .create(NewAccount {
+                name: "filtertester",
+                password: "pw-123456",
+                quiz1: "",
+                answer1: "",
+                quiz2: "",
+                answer2: "",
+                reg_ip: "127.0.0.1",
+                reg_time: 1,
+            })
+            .await
+            .unwrap();
+        let m = Moderation::new(
+            ModerationSwitches::default(),
+            NameFilter::from_lists("admin", ""),
+            DenyLists::from_lists("", "BadChr", "", "", ""),
+        );
+        let sel = SelService::new(CharacterStore::from_pool(acc.pool().clone()))
+            .with_moderation(m.clone());
+        // 词表命中（大小写不敏感子串）
+        assert!(matches!(
+            sel.create(aid, "xAdminX", 0, 0, 0, 1).await,
+            Err(SelError::FilteredName)
+        ));
+        // 角色名拒绝列表（精确）
+        assert!(matches!(
+            sel.create(aid, "badchr", 0, 0, 0, 1).await,
+            Err(SelError::FilteredName)
+        ));
+        // 正常名放行
+        sel.create(aid, "Hero", 0, 0, 0, 1).await.unwrap();
+        // 开关关闭后放行
+        let off = Moderation::new(
+            ModerationSwitches {
+                filter_new_human_name: false,
+                deny_chr_name: false,
+                ..ModerationSwitches::default()
+            },
+            NameFilter::from_lists("admin", ""),
+            DenyLists::from_lists("", "BadChr", "", "", ""),
+        );
+        let sel2 =
+            SelService::new(CharacterStore::from_pool(acc.pool().clone())).with_moderation(off);
+        sel2.create(aid, "admin01", 0, 0, 0, 2).await.unwrap();
     }
 
     #[tokio::test]

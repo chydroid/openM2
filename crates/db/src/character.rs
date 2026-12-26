@@ -28,6 +28,8 @@ pub struct Character {
     pub exp: i64,
     pub create_time: i64,
     pub last_online: i64,
+    /// 禁言到期 Unix 秒（0=未禁言；0003_moderation，P3-T02）。
+    pub mute_until: i64,
 }
 
 /// 建角输入。
@@ -160,6 +162,16 @@ impl CharacterStore {
         Ok(r.rows_affected() > 0)
     }
 
+    /// 禁言到指定 Unix 秒（0=解除；仅存活角色，P3-T02 F7.10）。
+    pub async fn set_mute(&self, id: CharacterId, until: i64) -> Result<bool, DbError> {
+        let r = sqlx::query("UPDATE character SET mute_until = ? WHERE id = ? AND deleted_at = 0")
+            .bind(until)
+            .bind(id.0 as i64)
+            .execute(&self.pool)
+            .await?;
+        Ok(r.rows_affected() > 0)
+    }
+
     /// 更新在线位置/等级（存盘路径 P2-T08 调用）。
     pub async fn save_progress(&self, id: CharacterId, p: Progress<'_>) -> Result<bool, DbError> {
         let r = sqlx::query(
@@ -197,6 +209,7 @@ fn row_to_character(row: &sqlx::sqlite::SqliteRow) -> Character {
         exp: row.get("exp"),
         create_time: row.get("create_time"),
         last_online: row.get("last_online"),
+        mute_until: row.get("mute_until"),
     }
 }
 
@@ -281,6 +294,24 @@ mod tests {
         assert!(chars.get_by_name("Hero").await.is_err());
         chars.create(new_char(acc_id, "Hero")).await.unwrap();
         assert_eq!(chars.list_by_account(acc_id).await.unwrap().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn mute_set_expire_and_deleted_rejected() {
+        let (_acc, chars, acc_id) = fixture().await;
+        let c1 = chars.create(new_char(acc_id, "Hero")).await.unwrap();
+        assert_eq!(chars.get_by_name("Hero").await.unwrap().mute_until, 0);
+        // 禁言到 9999；到期判定由调用方比较 now
+        assert!(chars.set_mute(c1, 9999).await.unwrap());
+        assert_eq!(chars.get_by_name("Hero").await.unwrap().mute_until, 9999);
+        // 解除
+        assert!(chars.set_mute(c1, 0).await.unwrap());
+        assert_eq!(chars.get_by_name("Hero").await.unwrap().mute_until, 0);
+        // 已删角色不可禁言
+        chars.soft_delete(c1, acc_id, 400).await.unwrap();
+        assert!(!chars.set_mute(c1, 9999).await.unwrap());
+        // 不存在的角色
+        assert!(!chars.set_mute(CharacterId(99999), 1).await.unwrap());
     }
 
     #[tokio::test]

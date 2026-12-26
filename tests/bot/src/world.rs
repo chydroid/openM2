@@ -109,6 +109,7 @@ pub async fn run_world_bot(
         channel: ChatChannel::Say,
         text: format!("hello from {entity:?}"),
         target: None,
+        now_ms: 10_000,
     })
     .await
     .unwrap();
@@ -117,6 +118,7 @@ pub async fn run_world_bot(
         channel: ChatChannel::Shout,
         text: "world shout".into(),
         target: None,
+        now_ms: 10_001,
     })
     .await
     .unwrap();
@@ -248,6 +250,7 @@ mod tests {
                 channel: ChatChannel::Say,
                 text: "ping".into(),
                 target: None,
+                now_ms: t,
             })
             .await
             .unwrap();

@@ -9,7 +9,7 @@ use std::collections::HashMap;
 use std::sync::Mutex;
 
 use openm2_core::AccountId;
-use openm2_db::{AccountStore, NewAccount};
+use openm2_db::{AccountStore, Moderation, NewAccount};
 
 use crate::config::LoginConfig;
 use crate::error::LoginError;
@@ -27,6 +27,7 @@ pub struct LoginService {
     store: AccountStore,
     cfg: LoginConfig,
     banned_words: Vec<String>,
+    moderation: Moderation,
     /// 每账号最近一次操作时间（毫秒）。
     last_op: Mutex<HashMap<String, u64>>,
 }
@@ -37,12 +38,19 @@ impl LoginService {
             store,
             cfg,
             banned_words: Vec::new(),
+            moderation: Moderation::default(),
             last_op: Mutex::new(HashMap::new()),
         }
     }
 
     pub fn with_banned_words(mut self, words: Vec<String>) -> Self {
         self.banned_words = words;
+        self
+    }
+
+    /// 加载拒绝列表/开关组（P3-T02 F7.10）。
+    pub fn with_moderation(mut self, moderation: Moderation) -> Self {
+        self.moderation = moderation;
         self
     }
 
@@ -100,6 +108,10 @@ impl LoginService {
         now_ms: u64,
     ) -> Result<LoginOk, LoginError> {
         self.touch_rate(account, now_ms)?;
+        // 拒绝列表（P3-T02）：账号/IP 命中即拒；机器码由网关注入（P3 扩展，此处空串跳过）
+        if self.moderation.rejects_login(account, ip, "") {
+            return Err(LoginError::Denied("account-or-ip"));
+        }
         let acc = match self.store.get_by_name(account).await {
             Ok(a) => a,
             Err(openm2_db::DbError::NotFound(_)) => return Err(LoginError::InvalidCredentials),
@@ -407,6 +419,56 @@ mod tests {
             .await
             .unwrap();
         assert!(!ok.l2_required);
+    }
+
+    #[tokio::test]
+    async fn deny_lists_block_login_per_switch() {
+        use openm2_db::{DenyLists, ModerationSwitches, NameFilter};
+        let m = Moderation::new(
+            ModerationSwitches::default(),
+            NameFilter::default(),
+            DenyLists::from_lists("badacc", "", "1.2.3.4", "10.0.", ""),
+        );
+        let svc = service(LoginConfig::default()).await.with_moderation(m);
+        svc.register(reg("badacc"), "9.9.9.9", 0).await.unwrap();
+        svc.register(reg("goodacc"), "9.9.9.9", 5000).await.unwrap();
+        // 账号名单命中
+        assert!(matches!(
+            svc.login("badacc", "pw123abc", "9.9.9.9", 10_000).await,
+            Err(LoginError::Denied(_))
+        ));
+        // 精确 IP 命中
+        assert!(matches!(
+            svc.login("goodacc", "pw123abc", "1.2.3.4", 15_000).await,
+            Err(LoginError::Denied(_))
+        ));
+        // IP 段命中
+        assert!(matches!(
+            svc.login("goodacc", "pw123abc", "10.0.7.7", 20_000).await,
+            Err(LoginError::Denied(_))
+        ));
+        // 正常放行
+        assert!(svc
+            .login("goodacc", "pw123abc", "9.9.9.9", 25_000)
+            .await
+            .is_ok());
+        // 开关全关 → 名单失效
+        let off = Moderation::new(
+            ModerationSwitches {
+                deny_account: false,
+                deny_ip: false,
+                deny_ip_local: false,
+                ..ModerationSwitches::default()
+            },
+            NameFilter::default(),
+            DenyLists::from_lists("badacc", "", "1.2.3.4", "10.0.", ""),
+        );
+        let svc2 = service(LoginConfig::default()).await.with_moderation(off);
+        svc2.register(reg("badacc"), "1.2.3.4", 0).await.unwrap();
+        assert!(svc2
+            .login("badacc", "pw123abc", "1.2.3.4", 5000)
+            .await
+            .is_ok());
     }
 
     #[tokio::test]

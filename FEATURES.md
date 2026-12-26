@@ -119,8 +119,8 @@
 - [ ] F7.6 存盘队列（批量写合并，周期落库可配） | tests: db_save_queue_tests | P2-T08
 - [ ] F7.7 关键事件即时写（交易/元宝/删角） | tests: db_critical_write_tests | P2-T08
 - [ ] F7.8 崩溃恢复（kill -9 后数据一致，WAL+checkpoint） | tests: db_crash_recovery_kill9 | P2-T08
-- [ ] F7.9 名字过滤（filter_names + FilterNewHumanNameString 配置组） | tests: db_name_filter_tests | P3-T02
-- [ ] F7.10 禁言/封禁体系配置组全映射 | tests: db_ban_mute_switch_tests | P3-T02
+- [x] F7.9 名字过滤（filter_names + FilterNewHumanNameString 配置组） | tests: db::moderation::tests::name_filter_two_groups_case_insensitive, m2::sel::tests::name_filter_and_deny_chr_name | P3-T02
+- [x] F7.10 禁言/封禁体系配置组全映射 | tests: db::moderation::tests::switches_gate_each_list_independently, db::character::tests::mute_set_expire_and_deleted_rejected, m2::engine::tests::mute_blocks_chat_until_expiry_and_leave_clears, login::service::tests::deny_lists_block_login_per_switch | P3-T02
 - [ ] F7.11 静态定义表（std_items/std_monsters/std_magic/std_maps） | tests: db_std_tables_tests | P2-T05
 - [ ] F7.12 item_instance 表（极品 JSON/绑定/强化） | tests: db_item_instance_tests | P5-T03
 - [ ] F7.13 guild/castle/friend/master_apprentice 表 | tests: db_social_tables_tests | P5-T04, P5-T05
