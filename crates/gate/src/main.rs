@@ -2,7 +2,7 @@
 //!
 //! 用法：openm2-gate --mode login [--listen 0.0.0.0:7000] [--db sqlite://account.db]
 //!       [--ini Logsrv.ini] [--upstream 127.0.0.1:5500] [--max-per-ip N] [--cc-burst N]
-//!       openm2-gate --mode sel|run --upstream <addr:port> [--listen ...]
+//!       openm2-gate --mode sel|run [--ini Config.ini] [--upstream <addr:port>] [--listen ...]
 //!       [--max-packet-size N] [--null-session-ms N] [--blocklist f] [--blockarea f]
 //! login：有 --upstream 走 forward 转发；否则 local 内嵌 LoginService。
 //! sel/run：必须 --upstream（SelChr/DBServer 或 M2），反外挂基线见 selgate.md §4。
@@ -28,6 +28,31 @@ async fn main() {
         std::process::exit(2);
     }
     let mut cfg = GateConfig::default();
+    // F4.4/F5.10：sel/run 模式 --ini 为网关 Config.ini（login 模式 --ini 是 Logsrv.ini，见下）
+    let ini_cfg = if mode != "login" {
+        match arg("--ini") {
+            Some(p) => match std::fs::read(&p) {
+                Ok(bytes) => {
+                    // LFM2 Config.ini 为 GBK；UTF-8 优先，非法序列回退 GBK（import-ini 同边界）
+                    let text = match String::from_utf8(bytes.clone()) {
+                        Ok(t) => t,
+                        Err(_) => encoding_rs::GBK.decode(&bytes).0.into_owned(),
+                    };
+                    Some(openm2_gate::config::GateIniConfig::from_ini_str(&text))
+                }
+                Err(e) => {
+                    eprintln!("openm2-gate: read ini failed: {e}");
+                    std::process::exit(1);
+                }
+            },
+            None => None,
+        }
+    } else {
+        None
+    };
+    if let Some(ic) = &ini_cfg {
+        cfg = ic.to_gate_config();
+    }
     if let Some(v) = arg("--listen") {
         cfg.listen = v;
     }
@@ -43,11 +68,14 @@ async fn main() {
     if let Some(v) = arg("--null-session-ms").and_then(|v| v.parse().ok()) {
         cfg.null_session_ms = v;
     }
-    if mode != "login" && arg("--upstream").is_none() {
-        eprintln!("openm2-gate: mode '{mode}' requires --upstream");
+    let upstream = arg("--upstream").or_else(|| ini_cfg.as_ref().and_then(|c| c.upstream()));
+    if mode != "login" && upstream.is_none() {
+        eprintln!(
+            "openm2-gate: mode '{mode}' requires --upstream or --ini with [SelGate]/[RunGate]"
+        );
         std::process::exit(2);
     }
-    let result = match arg("--upstream") {
+    let result = match upstream {
         Some(up) => {
             let read_opt = |p: Option<String>| -> String {
                 p.map(|f| std::fs::read_to_string(&f).unwrap_or_default())

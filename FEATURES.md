@@ -54,8 +54,8 @@
 
 - [x] F4.1 客户端 :7100 接入与转发 → M2 :5100（sel 模式透明转发；实机回放延后） | tests: gate::forward::tests::forward_echo_roundtrip, gate::forward::tests::null_session_timeout | P2-T03
 - [x] F4.2 sel 消息族转发（选角/建角/删角；透明转发+语义在 m2 sel） | tests: gate::forward::tests::forward_echo_roundtrip, m2::sel::tests::create_query_select_flow, m2::sel::tests::delete_then_select_fails | P2-T02, P2-T03
-- [ ] F4.3 多分组（SelGates_iocp 语义）配置 | tests: gate_sel_group_tests | P2-T03
-- [ ] F4.4 Config.ini [sel] 开关组映射 | tests: gate_sel_switch_tests | P2-T03
+- [x] F4.3 多分组（SelGates_iocp 语义）配置 | tests: gate::config::tests::gate_sel_group_tests（Count+编号组 ServerAddr{i}/ServerPort{i}/GatePort{i}，缺键回落基础组；LoginGate 内嵌 Count 同构） | P2-T03
+- [x] F4.4 Config.ini [sel] 开关组映射 | tests: gate::config::tests::gate_sel_switch_tests（真实 SelGate 样本出厂态；[Integer]/[Method] 全落点；CLI --ini GBK 回退，sel 模式 7100 监听连通冒烟通过） | P2-T03
 - [x] F4.5 sel 链路限速/封包检查 | tests: gate::guard::tests::packet_size_limit, gate::guard::tests::blocklist_exact_and_prefix, net::rate::tests::token_bucket_burst_and_refill | P2-T03
 
 ## F5 游戏网关/反外挂（RunGate → openm2-gate --mode run）
@@ -69,7 +69,7 @@
 - [x] F5.7 封包频率上限 | tests: net::rate::tests::token_bucket_burst_and_refill, net::rate::tests::unlimited_bucket_always_passes | P2-T03
 - [x] F5.8 每 IP 连接数上限 | tests: net::listener::tests::per_ip_cap_rejects_and_releases, net::listener::tests::total_cap_rejects, net::rate::tests::ip_limiter_zero_means_unlimited | P2-T03
 - [x] F5.9 聊天过滤（WordFilter.txt 等价词表） | tests: m2::chat::tests::filter_masks_case_insensitive_and_keeps_length, m2::chat::tests::filter_overlapping_and_multibyte_safe, m2::engine::tests::chat_channels_and_filter | P2-T03, P2-T07
-- [ ] F5.10 Config.ini [Switch] 组语义逐项映射 | tests: gate_run_switch_matrix_tests | P2-T03
+- [x] F5.10 Config.ini [Switch] 组语义逐项映射 | tests: gate::config::tests::gate_run_switch_matrix_tests（六开关全翻转/独立性/门控阈值；RunGate 节同构；BlockIPMethod 0/1） | P2-T03
 - [ ] F5.11 网关↔M2 连接池与重连 | tests: gate_backend_pool_tests | P2-T03
 - [x] F5.12 UI 网关监控页（连接/IP/封禁/限速热调/封包统计） | tests: ui::gate_monitor::tests::cards_dots_stats_exist, ui::gate_monitor::tests::total_connections_sum, ui::gate_monitor::tests::flood_scene_updates_stats | P2-T11, P3-T06
 - [ ] F5.13 混合部署互通（OpenM2 网关 ↔ LFM2 M2） | tests: interop_mixed_deploy | P2-T10
