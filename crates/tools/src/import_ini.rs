@@ -5,6 +5,7 @@
 //! - LoginGate/Config.ini → gate.toml：[LoginGate]→[gate]、[Integer]/[Switch]/[Method] 逐项小写；
 //! - LoginSrv/Logsrv.ini → login.toml：[Server]→[login]、[DB]→[db]；ControlPassword 不导入（净室）；
 //! - DBServer/Dbsrc.ini → db.toml：[Setup]→[db]。
+//!
 //! 值类型推断：纯整数 → integer；其余 → string。未知键保留（前缀注释标记来源）。
 
 use std::collections::BTreeMap;
