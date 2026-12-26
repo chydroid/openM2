@@ -42,3 +42,11 @@ path = "src/bin/engine_monitor.rs"
 [[bin]]
 name = "openm2-script-errors"
 path = "src/bin/script_errors.rs"
+
+[[bin]]
+name = "openm2-launchgen-wizard"
+path = "src/bin/launchgen_wizard.rs"
+
+[[bin]]
+name = "openm2-micro-admin"
+path = "src/bin/micro_admin.rs"

@@ -6,7 +6,9 @@ pub mod account_admin;
 pub mod control_panel;
 pub mod engine_monitor;
 pub mod gate_monitor;
+pub mod launchgen_wizard;
 pub mod log_query;
+pub mod micro_admin;
 pub mod script_errors;
 pub mod status_panel;
 
