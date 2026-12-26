@@ -12,6 +12,7 @@ use tokio::sync::mpsc;
 use crate::aoi::{Aoi, AoiEvent};
 use crate::chat::{ChatChannel, ChatDelivery, WordFilter};
 use crate::map::{Map, MapSet};
+use crate::mob::{MobEvent, MobId, MobWorld, PlayerPos};
 use crate::speed::{MoveKind, SpeedDetector, Verdict};
 
 /// 引擎输入消息。
@@ -46,6 +47,12 @@ pub enum EngineMsg {
     },
     /// 设置/解除禁言（P3-T02 F7.10；until_ms=0 解除；IO 层从 db mute_until 换算注入）。
     SetMute { id: EntityId, until_ms: u64 },
+    /// 玩家攻击怪物（P4-T04）。
+    MobHit {
+        id: EntityId,
+        mob: MobId,
+        damage: i64,
+    },
     /// 定时心跳（P2 仅计数；定时器轮 P3 扩展）。
     Tick { seq: u64 },
     /// 关闭消息泵。
@@ -92,6 +99,8 @@ pub enum EngineEvent {
     /// 聊天投递（网关按 recipients 扇出；text 已过滤）。
     Chat(ChatDelivery),
     Aoi(AoiEvent),
+    /// 怪物事件（P4-T04：刷新/移动/攻击/死亡）。
+    Mob(MobEvent),
     Ticked {
         seq: u64,
     },
@@ -116,6 +125,7 @@ pub struct Engine {
     mutes: HashMap<EntityId, u64>,
     next_entity: u64,
     ticks: u64,
+    mobs: MobWorld,
 }
 
 impl Engine {
@@ -130,7 +140,17 @@ impl Engine {
             mutes: HashMap::new(),
             next_entity: 1,
             ticks: 0,
+            mobs: MobWorld::new(),
         }
+    }
+
+    /// 怪物世界（P4-T04：加载 MonGen 规则）。
+    pub fn mobs_mut(&mut self) -> &mut MobWorld {
+        &mut self.mobs
+    }
+
+    pub fn mobs(&self) -> &MobWorld {
+        &self.mobs
     }
 
     /// 自定义速度策略（测试/配置用）。
@@ -213,9 +233,40 @@ impl Engine {
                 }
                 Vec::new()
             }
+            EngineMsg::MobHit { id, mob, damage } => {
+                if !self.entities.contains_key(&id) {
+                    return vec![EngineEvent::MoveRejected {
+                        id,
+                        reason: "not-in-world",
+                    }];
+                }
+                match self.mobs.hit(mob, damage, id, self.ticks) {
+                    Some(ev) => vec![EngineEvent::Mob(ev)],
+                    None => Vec::new(),
+                }
+            }
             EngineMsg::Tick { seq } => {
                 self.ticks += 1;
-                vec![EngineEvent::Ticked { seq }]
+                let players: Vec<PlayerPos> = self
+                    .entities
+                    .iter()
+                    .map(|(&id, l)| PlayerPos {
+                        id,
+                        map: l.map.clone(),
+                        at: l.at,
+                    })
+                    .collect();
+                let maps = &self.maps;
+                let walkable =
+                    |map: &str, p: MapPoint| maps.get(map).is_some_and(|m| m.walkable(p));
+                let mut events: Vec<EngineEvent> = self
+                    .mobs
+                    .tick(self.ticks, &players, &walkable)
+                    .into_iter()
+                    .map(EngineEvent::Mob)
+                    .collect();
+                events.push(EngineEvent::Ticked { seq });
+                events
             }
             EngineMsg::Shutdown => Vec::new(),
         }
@@ -458,6 +509,85 @@ mod tests {
         let mut maps = MapSet::default();
         maps.insert(Map::parse("0", "OPENM2MAP 8 8\n........\n........\n..##....\n........\n........\n........\n........\n........\n").unwrap());
         Engine::new(maps)
+    }
+
+    /// P4-T04 击杀流程：Tick 刷怪 → MobHit 击杀 → Died → 重生。
+    #[test]
+    fn mob_kill_flow_via_engine() {
+        use crate::mob::{MobTemplate, MonGenRule};
+        let mut e = engine();
+        let id = e.alloc_entity();
+        e.handle(EngineMsg::Enter {
+            id,
+            map: "0".into(),
+            at: MapPoint::new(1, 1),
+        });
+        e.mobs_mut().add_rule(MonGenRule {
+            map: "0".into(),
+            center: MapPoint::new(6, 6),
+            radius: 0,
+            count: 1,
+            respawn_ticks: 3,
+            template: MobTemplate {
+                name: "稻草人".into(),
+                hp: 20,
+                damage: 3,
+                aggressive: false,
+                aggro_radius: 0,
+                patrol_radius: 0,
+                move_every: 100,
+            },
+        });
+        let ev = e.handle(EngineMsg::Tick { seq: 1 });
+        let mob = ev
+            .iter()
+            .find_map(|x| match x {
+                EngineEvent::Mob(MobEvent::Spawned { mob, .. }) => Some(*mob),
+                _ => None,
+            })
+            .expect("Tick 应刷出怪物");
+        // 未死：无 Died
+        let ev = e.handle(EngineMsg::MobHit {
+            id,
+            mob,
+            damage: 10,
+        });
+        assert!(ev.is_empty());
+        // 击杀
+        let ev = e.handle(EngineMsg::MobHit {
+            id,
+            mob,
+            damage: 15,
+        });
+        assert_eq!(
+            ev,
+            vec![EngineEvent::Mob(MobEvent::Died {
+                mob,
+                killer: Some(id)
+            })]
+        );
+        assert_eq!(e.mobs().alive_count(), 0);
+        // 3 tick 后重生（ticks 从 1 起，死亡时 ticks=1，respawn_at=4）
+        e.handle(EngineMsg::Tick { seq: 2 });
+        e.handle(EngineMsg::Tick { seq: 3 });
+        let ev = e.handle(EngineMsg::Tick { seq: 4 });
+        assert!(ev
+            .iter()
+            .any(|x| matches!(x, EngineEvent::Mob(MobEvent::Spawned { mob: m, .. }) if *m == mob)));
+        assert_eq!(e.mobs().alive_count(), 1);
+        // 不在世界的玩家不能攻击
+        let ev = e.handle(EngineMsg::MobHit {
+            id: EntityId(999),
+            mob,
+            damage: 1,
+        });
+        assert_eq!(
+            ev,
+            vec![EngineEvent::MoveRejected {
+                id: EntityId(999),
+                reason: "not-in-world"
+            }]
+        );
     }
 
     #[test]

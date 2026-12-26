@@ -1135,6 +1135,9 @@ dependencies = [
 [[package]]
 name = "openm2-script"
 version = "0.0.1"
+dependencies = [
+ "proptest",
+]
 
 [[package]]
 name = "openm2-tools"
