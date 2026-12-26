@@ -8,6 +8,8 @@ use std::net::SocketAddr;
 use std::time::Duration;
 
 #[cfg(test)]
+mod castle_drill;
+#[cfg(test)]
 mod combat_trade;
 #[cfg(test)]
 mod world;
