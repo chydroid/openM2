@@ -74,7 +74,9 @@ fn safe_join(root: &Path, rel: &str) -> Option<PathBuf> {
     }
     // Windows 下 \ 是分隔符，Unix 下不是；两侧都必须把 \ 视为路径分隔符检查，
     // 否则 ..\secret.txt 在 Linux/macOS 会绕过 components 检查。
-    if rel.contains('\\') || rel.split('/').any(|seg| seg == "..") {
+    let bytes = rel.as_bytes();
+    let drive_prefix = bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':';
+    if drive_prefix || rel.contains('\\') || rel.split('/').any(|seg| seg == "..") {
         return None;
     }
     let p = Path::new(rel);
