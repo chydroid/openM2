@@ -166,38 +166,58 @@ mod tests {
             max_backoff_ms: 500,
         };
         let handle = supervise(spec);
-        // 等首次拉活
+        // 等首次拉活：子进程接受连接后先报自身 PID（8 字节 ASCII）。
+        // 用 PID 变化判定拉活，不依赖端口 DOWN 窗口（退避 100ms 可能短于轮询间隔）。
         let addr = format!("127.0.0.1:{port}");
-        let mut up = false;
-        for _ in 0..100 {
-            if tcp_healthy(&addr).await {
-                up = true;
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(100)).await;
-        }
-        assert!(up, "child never came up");
-        // kill 模拟：向子进程发 DIE，子进程收到后自行退出
-        let mut s = tokio::net::TcpStream::connect(&addr).await.unwrap();
-        use tokio::io::AsyncWriteExt;
-        s.write_all(b"DIE").await.unwrap();
-        drop(s);
-        // 等退出 + 自动拉活恢复
-        let mut revived = false;
-        for _ in 0..150 {
-            tokio::time::sleep(Duration::from_millis(100)).await;
-            if tcp_healthy(&addr).await {
-                // 确认是新进程：再次可发 DIE 且能再恢复由循环保证；一次恢复即验收
-                revived = true;
-                break;
-            }
-        }
-        assert!(revived, "child not restarted after exit");
+        let pid1 = wait_child_pid(&addr, None)
+            .await
+            .expect("child never came up");
+        // kill 模拟：向子进程发 DIE，子进程收到后自行退出；
+        // 监督 task 拉活的新进程 PID 必不同（预算 60s，容忍全 workspace 并发变慢）
+        let pid2 = wait_child_pid(&addr, Some(pid1)).await;
+        assert!(
+            pid2.is_some(),
+            "child not restarted after exit (pid {pid1})"
+        );
         handle.abort();
         // 清理：让残留子进程退出
         if let Ok(mut s) = tokio::net::TcpStream::connect(&addr).await {
+            use tokio::io::AsyncWriteExt;
             let _ = s.write_all(b"DIE").await;
         }
+    }
+
+    /// 连接子进程读 PID；读到后发 DIE 让其退出。
+    /// exclude：排除的旧 PID（等到不同 PID 才返回，即新进程已拉活）。
+    async fn wait_child_pid(addr: &str, exclude: Option<u32>) -> Option<u32> {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        for _ in 0..600 {
+            if let Ok(Ok(mut s)) = tokio::time::timeout(
+                Duration::from_millis(500),
+                tokio::net::TcpStream::connect(addr),
+            )
+            .await
+            {
+                let mut buf = [0u8; 8];
+                if tokio::time::timeout(Duration::from_secs(2), s.read_exact(&mut buf))
+                    .await
+                    .is_ok()
+                {
+                    if let Ok(pid) = std::str::from_utf8(&buf)
+                        .unwrap_or("")
+                        .trim()
+                        .parse::<u32>()
+                    {
+                        let _ = s.write_all(b"DIE").await;
+                        if exclude != Some(pid) {
+                            return Some(pid);
+                        }
+                    }
+                }
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        None
     }
 
     /// 子进程模式入口（被 killed_process_is_restarted 以测试 exe 拉起）：
@@ -211,8 +231,11 @@ mod tests {
         let lis = tokio::net::TcpListener::bind(format!("127.0.0.1:{port}"))
             .await
             .unwrap();
-        use tokio::io::AsyncReadExt;
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
         let (mut s, _) = lis.accept().await.unwrap();
+        // 先报自身 PID（8 字节 ASCII，左对齐补空格），供测试判别新旧进程
+        let pid = format!("{:8}", std::process::id());
+        let _ = s.write_all(pid.as_bytes()).await;
         let mut buf = [0u8; 8];
         let _ = s.read(&mut buf).await;
         // 收到任何数据即退出（DIE 语义）
