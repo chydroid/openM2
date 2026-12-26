@@ -219,8 +219,8 @@
 - [x] F13.12 战斗/技能特效（攻击 2 帧动画/伤害-miss-技能飘字 TTL/HP-MP 条；显示数值与服务端 CombatResolver 裁决对拍一致；旧客户端实机 diff 待素材授权） | tests: client::combat_fx::tests::attack_anim_alternates_and_expires, client::combat_fx::tests::floating_text_lifecycle, client::combat_fx::tests::display_matches_server_resolver, client::combat_fx::tests::bar_ratios_clamped, client::input::tests::attack_and_item_panel_keys | C-T08
 - [x] F13.13 物品/装备 UI（13 槽位面板/背包耐久-损坏标记/穿卸意图；预检与服务端 EquipSet 逐条对拍一致；I 键开关/Esc 关闭） | tests: client::item_ui::tests::equip_precheck_rejects_bad_requests, client::item_ui::tests::precheck_matches_server_equip_set, client::item_ui::tests::panel_lines_show_slots_and_bag | C-T08
 - [x] F13.14 NPC 对话/商店/任务 UI（SAY 逐字上屏/@label 选项提取/数字键选择/Esc 关闭；tavern/personal_shop/quest 三净室脚本等价场景对拍全过） | tests: client::npc_ui::tests::say_lines_and_option_extraction, client::npc_ui::tests::tavern_scenario_display_matches_script, client::npc_ui::tests::personal_shop_scenario_display_matches_script, client::npc_ui::tests::quest_scenario_display_matches_script, client::input::tests::npc_dialog_keys | C-T09
-- [ ] F13.15 聊天频道 + 过滤行为一致 | tests: client_chat_tests | C-T10
-- [ ] F13.16 音效（跨平台音频库 ADR，三平台发声） | tests: client_audio_3os_tests | C-T10
+- [x] F13.15 聊天频道 + 过滤行为一致（频道标签/循环与 m2 对拍；服务端过滤文本逐字上屏等长不跳变；日志环形缓冲；Tab 切频道） | tests: client::chat::channel_tags_and_cycle_match_server, client::chat::filtered_text_display_matches_server_filter, client::input::chat_channel_tab_cycle | C-T10
+- [ ] F13.16 音效（ADR 0006 已接受：rodio/可插拔后端/自制 CC0；事件映射/静音/音量/NullBackend headless 测试绿；三平台实机发声待音频素材 v1 + RodioBackend + 远程 CI，同 F13.1 口径暂不勾选） | tests: client::audio::cue_mapping_deterministic, client::audio::null_backend_records_and_mute_works | C-T10
 - [ ] F13.17 渲染性能基线（图集/精灵批处理，1080p≥60fps 目标入 ADR）+ D-CLIENT 评估 | tests: client_render_perf_baseline | C-T11
 - [ ] F13.18 行会/交易/摆摊/社交 UI | tests: client_social_ui_tests | C-T12
 - [ ] F13.19 设置/键位/DPI/多分辨率 + F13 清单清零 | tests: client_settings_tests | C-T13

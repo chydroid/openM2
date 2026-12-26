@@ -43,6 +43,10 @@ pub struct AppState {
     pub chat_buf: String,
     /// 聊天发送意图（外部驱动消费后清零）。
     pub chat_send_requested: Option<String>,
+    /// 当前聊天频道（C-T10；聊天打开时 Tab 循环切换）。
+    pub chat_channel: crate::chat::ChatChannel,
+    /// 聊天日志（C-T10；服务端推送逐字入日志）。
+    pub chat_log: crate::chat::ChatLog,
     /// 战斗特效状态（C-T08；数值以服务端裁决为准）。
     pub fx: crate::combat_fx::FxState,
     /// 物品/装备面板（C-T08；I 键开关）。
@@ -71,6 +75,8 @@ impl Default for AppState {
             chat_open: false,
             chat_buf: String::new(),
             chat_send_requested: None,
+            chat_channel: crate::chat::ChatChannel::default(),
+            chat_log: crate::chat::ChatLog::default(),
             fx: crate::combat_fx::FxState::default(),
             items: crate::item_ui::ItemUiState::default(),
             npc: crate::npc_ui::NpcUiState::default(),
@@ -220,7 +226,7 @@ pub fn view(s: &AppState, _: &mut Cx<AppState>) -> El {
             .font(type_::BODY)
             .color(t.text);
             let chat = text(if s.chat_open {
-                format!("chat> {}_", s.chat_buf)
+                format!("[{}] chat> {}_", s.chat_channel.tag(), s.chat_buf)
             } else {
                 "chat: press Enter".to_string()
             })
@@ -267,6 +273,14 @@ pub fn view(s: &AppState, _: &mut Cx<AppState>) -> El {
                 }
                 screen = screen.child(dlg);
             }
+            let mut log_col = col().key("chat-log").gap(1.0);
+            for (i, line) in s.chat_log.recent_lines(5).iter().enumerate() {
+                log_col = log_col.child(
+                    el().key(format!("chat-log-{i}"))
+                        .child(text(line).font(type_::BODY).color(t.text)),
+                );
+            }
+            screen = screen.child(log_col);
             screen
         }
     };

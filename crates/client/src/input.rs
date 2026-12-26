@@ -5,6 +5,7 @@
 //! Enter 开/发聊天，Esc 取消，Backspace 退格；聊天打开时屏蔽移动键。
 //! C-T08：空格 → 攻击意图 + 攻击动画；I 键开关物品面板；Esc 关面板。
 //! C-T09：NPC 对话打开时数字键 1-9 选项、Esc 关闭（屏蔽移动/攻击键）。
+//! C-T10：聊天打开时 Tab 循环切换频道（say→whisper→shout）。
 
 use openm2_core::{Direction, MapPoint};
 use rune::{Key, KeyEvent};
@@ -41,6 +42,10 @@ pub fn handle_key(s: &mut AppState, ev: &KeyEvent) -> bool {
     }
     if s.chat_open {
         match &ev.key {
+            Key::Tab => {
+                s.chat_channel = s.chat_channel.cycle();
+                true
+            }
             Key::Enter => {
                 if !s.chat_buf.is_empty() {
                     s.chat_send_requested = Some(std::mem::take(&mut s.chat_buf));
@@ -262,6 +267,28 @@ mod tests {
         // 关闭后移动键恢复
         assert!(handle_key(&mut s, &ev(Key::Right)));
         assert!(s.walk_requested.is_some());
+    }
+
+    /// F13.15 验收：聊天打开时 Tab 循环切频道；关闭时 Tab 不消费。
+    #[test]
+    fn chat_channel_tab_cycle() {
+        use crate::chat::ChatChannel;
+        let mut s = world_state();
+        assert_eq!(s.chat_channel, ChatChannel::Say);
+        // 聊天未打开：Tab 不消费
+        assert!(!handle_key(&mut s, &ev(Key::Tab)));
+        assert!(handle_key(&mut s, &ev(Key::Enter)));
+        assert!(handle_key(&mut s, &ev(Key::Tab)));
+        assert_eq!(s.chat_channel, ChatChannel::Whisper);
+        assert!(handle_key(&mut s, &ev(Key::Tab)));
+        assert_eq!(s.chat_channel, ChatChannel::Shout);
+        assert!(handle_key(&mut s, &ev(Key::Tab)));
+        assert_eq!(s.chat_channel, ChatChannel::Say);
+        // 切频道不影响输入缓冲
+        assert!(handle_key(&mut s, &ev(Key::Text("hi".into()))));
+        assert!(handle_key(&mut s, &ev(Key::Tab)));
+        assert_eq!(s.chat_buf, "hi");
+        assert_eq!(s.chat_channel, ChatChannel::Whisper);
     }
 
     /// 相机钳制函数边界。
