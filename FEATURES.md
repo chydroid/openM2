@@ -138,7 +138,7 @@
 
 ## F9 NPC 脚本引擎（M2 内嵌 + 远程Npc脚本服务器 → openm2-script）
 
-- [ ] F9.1 命令清单矩阵全量录入（docs/script/commands.md） | tests: xtask_script_matrix_check | P4-T01
+- [x] F9.1 命令清单矩阵全量录入（docs/script/commands.md） | tests: xtask_script_matrix_check | P4-T01
 - [ ] F9.2 DSL lexer/parser（[@标签]/#IF/#ACT/#ELSEACT/#ELSESAY） | tests: script_parser_tests, script_proptest | P4-T02
 - [ ] F9.3 变量系统（<$USERNAME>、P/D/M/N/S/A/G 系列） | tests: script_vars_tests | P4-T02
 - [ ] F9.4 字节码 VM + 命令注册表 | tests: script_vm_tests | P4-T03
