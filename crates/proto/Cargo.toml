@@ -4,7 +4,13 @@ description = "帧编解码、6bit/明文、握手状态机、golden 测试（P1
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-# 规划依赖（§3.3）：openm2-core；后续引 bytes/encoding_rs。骨架暂不互引。
+# 规划依赖（§3.3）：openm2-core；后续引 bytes/encoding_rs。
+
+[dependencies]
+thiserror.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
 
 [lib]
 name = "openm2_proto"
