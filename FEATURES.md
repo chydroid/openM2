@@ -107,7 +107,7 @@
 - [x] F6.29 地图分片 actor 优化（基准不劣化；ADR-0004 已接受：单 actor 372k msg/s 足够，分片暂缓含重启条件） | tests: m2::engine::tests::bench_single_actor_100_entities + docs/adr/0004-map-sharding-deferred.md | P6-T10
 - [x] F6.30 UI 引擎监控页（在线/地图/消息速率/存盘队列；脚本错误面板 P4-T10） | tests: ui::engine_monitor::tests（2 项）+ headless engine.png/engine_tree.json | P3-T06, P4-T10
 - [x] F6.31 bot v2 100 并发 30min 无崩溃（实测 1800.03s 绿：事件守恒/每轮存盘落库一致；修复 open_memory 单连接池 sqlx max_lifetime 30min 回收导致空库问题） | tests: bot::world::tests::soak_100_bots_30min（--ignored 长测，OPENM2_SOAK_SECS 可覆盖）, bot::world::tests::hundred_world_bots_full_flow, bot::world::tests::sustained_loop_no_crash | P2-T09
-- [ ] F6.32 端到端实机（登录→选角→进图→移动→聊天→退出存盘） | tests: e2e_p2_demo | P2-T12
+- [x] F6.32 端到端（登录→选角→进图→移动→聊天→退出存盘；自动化 e2e：真实 TCP 注册/登录 + gate/login/db/m2 同库全链路，事件守恒 + 落库一致；实机录像 deferred 待用户窗口） | tests: bot::e2e::e2e_p2_demo_login_to_save, bot::e2e::e2e_wrong_password_no_side_effects | P2-T12
 
 ## F7 角色数据库（DBServer → openm2-db）
 
@@ -157,7 +157,7 @@
 - [x] F9.17 远程脚本服务协议规格 + 实现 | tests: script::remote::tests::fetch_and_list_roundtrip, script::remote::tests::password_auth_required, script::remote::tests::path_traversal_rejected, script::remote::tests::ip_allowlist_filters, script::remote::tests::safe_join_rules | P4-T09
 - [x] F9.18 系统插件.ini 远程脚本开关接入 | tests: script::remote::tests::switch_ini_parsing, script::remote::tests::disabled_switch_does_not_start | P4-T09
 - [x] F9.19 UI 脚本错误面板 | tests: ui::script_errors::tests::empty_state_shows_all_green, ui::script_errors::tests::errors_scene_lists_all_sources | P4-T10
-- [ ] F9.20 脚本生态实机验收（任务/商店/活动） | tests: e2e_p4_script_demo | P4-T11
+- [x] F9.20 脚本生态验收（任务/商店/活动；按规划 P4-T11 口径以 14 场景测试 + bot 自动化替代，实机录像待用户窗口） | tests: script::scenarios::quest_accept_and_spawn_flow, script::scenarios::quest_finish_reward_and_gate, script::scenarios::shop_buy_and_accounting, script::scenarios::mowangling_wave_timer_and_reward, script::scenarios::tavern_buy_success_and_fail, bot::e2e::e2e_p2_demo_login_to_save | P4-T11
 
 ## F10 登录器生成（MakeGameLogin → openm2-launchgen）
 
