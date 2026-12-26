@@ -48,7 +48,7 @@
 - [x] F3.5 Config.ini [login] 开关组映射 | tests: login::config::tests::parse_lfm2_style_ini, login::config::tests::case_insensitive_and_comments, login::config::tests::defaults_are_safe_side | P1-T06, P1-T10
 - [x] F3.6 断线清理与会话回收 | tests: gate::forward::tests::null_session_timeout, net::session::tests::backpressure_disconnect_on_full | P1-T06
 - [x] F3.7 背压策略（bounded channel 满断连） | tests: net::session::tests::backpressure_disconnect_on_full, net::session::tests::backpressure_drop_oldest | P1-T03
-- [ ] F3.8 1k 连接压测不崩 | tests: net_stress_1k | P1-T03
+- [x] F3.8 1k 连接压测不崩 | tests: net::stress::thousand_connections_echo_no_crash（1000 并发连接各发一帧收 echo 全成功 + 0 拒绝；P1-T03 5652c76） | P1-T03
 
 ## F4 角色网关（SelGate → openm2-gate --mode sel）
 
