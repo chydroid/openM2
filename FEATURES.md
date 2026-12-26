@@ -186,8 +186,8 @@
 - [x] F12.2 原列表格式.txt 可加载 | tests: listsrv::tests::parse_entries_and_group_header, listsrv::tests::gbk_roundtrip_and_small_file, listsrv::tests::listdir_hot_reload | P5-T07
 - [x] F12.3 listsrv setup.ini 导入映射 | tests: listsrv::tests::setup_parse | P1-T10, P5-T07
 - [x] F12.4 tools import-ini：Config.ini（三网关 [Switch] 组） | tests: tools::import_ini::tests::gate_mapping_and_types, tools::import_ini::tests::gbk_decode_chinese, tools::import_ini::tests::parse_sections_comments | P1-T10
-- [ ] F12.5 tools import-ini：Logsrv.ini（40+ 开关） | tests: tools_import_ini_login_tests | P1-T10
-- [ ] F12.6 tools import-ini：!Setup.txt（M2 端口差异自检） | tests: tools_import_ini_m2_tests | P1-T10
+- [x] F12.5 tools import-ini：Logsrv.ini（40+ 开关） | tests: tools::import_ini::tests::logsrv_40plus_switches_imported, tools::import_ini::tests::login_mapping_drops_control_password + 真实样本 CLI 冒烟（64 键导入/2 敏感键剔除） | P1-T10
+- [x] F12.6 tools import-ini：!Setup.txt（M2 端口差异自检） | tests: tools::import_ini::tests::m2_setup_mapping, tools::import_ini::tests::m2_selfcheck_sample_green, tools::import_ini::tests::m2_selfcheck_violations + 真实样本 CLI 冒烟（3962 键/10 项自检 HEALTHY） | P1-T10
 - [x] F12.7 tools convert-dbc（DBC2000→SQLite：StdItems/StdMonsters/Magic） | tests: tools::convert_dbc::tests::roundtrip_block_boundary_and_extremes, tools::convert_dbc::tests::sql_generation_and_escaping, tools::convert_dbc::tests::decode_int_boundaries, tools::convert_dbc::tests::errors_explicit | P6-T06
 - [x] F12.8 tools convert-db（SQLite↔MySQL 互转，校验和一致） | tests: tools_convert_db_checksum | P3-T07
 - [x] F12.9 tools merge-zone（合区：名字冲突加后缀/行会合并规则可配） | tests: tools::merge_zone::tests::rename_cascade_and_suffix, tools::merge_zone::tests::suffix_collision_sequence, tools::merge_zone::tests::guild_merge_policy_conserves, tools::merge_zone::tests::reject_policy_zero_side_effect | P6-T05

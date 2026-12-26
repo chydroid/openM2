@@ -29,7 +29,7 @@ fn main() {
         Some("doctor") => doctor_main(&args),
         _ => {
             eprintln!(
-                "usage: openm2-tools import-ini --kind gate|login|db <input.ini> [-o out.toml]\n\
+                "usage: openm2-tools import-ini --kind gate|login|db|m2 <input.ini> [-o out.toml]\n\
                  usage: openm2-tools merge-zone --base <base.txt> --zone <id>=<file> [--policy rename|merge|reject] [-o out.txt]"
             );
             std::process::exit(2);
@@ -135,7 +135,10 @@ fn filter_edit_main(args: &[String]) {
                 eprintln!("write {file} failed: {e}");
                 std::process::exit(1);
             }
-            println!("{op} {word} -> {file} ({} words)", openm2_tools::filter_edit::list(&out).len());
+            println!(
+                "{op} {word} -> {file} ({} words)",
+                openm2_tools::filter_edit::list(&out).len()
+            );
         }
         other => {
             eprintln!("unknown op '{other}' (list|add|remove)");
@@ -148,6 +151,7 @@ fn import_ini_main(args: &[String]) {
     let mut kind: Option<IniKind> = None;
     let mut input: Option<String> = None;
     let mut output: Option<String> = None;
+    let mut login_srv: Option<String> = None;
     let mut i = 2;
     while i < args.len() {
         match args[i].as_str() {
@@ -155,7 +159,7 @@ fn import_ini_main(args: &[String]) {
                 i += 1;
                 kind = args.get(i).and_then(|s| IniKind::from_arg(s));
                 if kind.is_none() {
-                    eprintln!("invalid --kind (gate|login|db)");
+                    eprintln!("invalid --kind (gate|login|db|m2)");
                     std::process::exit(2);
                 }
             }
@@ -163,13 +167,17 @@ fn import_ini_main(args: &[String]) {
                 i += 1;
                 output = args.get(i).cloned();
             }
+            "--login-srv" => {
+                i += 1;
+                login_srv = args.get(i).cloned();
+            }
             other => input = Some(other.to_string()),
         }
         i += 1;
     }
     let (Some(kind), Some(input)) = (kind, input) else {
         eprintln!(
-            "usage: openm2-tools import-ini --kind gate|login|db <input.ini> [-o output.toml]"
+            "usage: openm2-tools import-ini --kind gate|login|db|m2 <input.ini> [-o output.toml] [--login-srv Logsrv.ini]"
         );
         std::process::exit(2);
     };
@@ -183,6 +191,24 @@ fn import_ini_main(args: &[String]) {
     let report = import_bytes(&bytes, kind);
     for k in &report.dropped_keys {
         eprintln!("dropped sensitive key: {k}");
+    }
+    // F12.6：m2 导入附端口差异自检（可选 --login-srv 做跨文件一致性）
+    if kind == IniKind::M2 {
+        use openm2_tools::import_ini::{decode_gbk, m2_port_selfcheck, parse_ini};
+        let setup = parse_ini(&decode_gbk(&bytes));
+        let login = login_srv.as_ref().map(|p| {
+            let b = std::fs::read(p).unwrap_or_else(|e| {
+                eprintln!("read {p} failed: {e}");
+                std::process::exit(1);
+            });
+            parse_ini(&decode_gbk(&b))
+        });
+        let checks = m2_port_selfcheck(&setup, login.as_ref());
+        let (healthy, text) = openm2_tools::doctor::summarize(&checks);
+        eprint!("{text}");
+        if !healthy {
+            std::process::exit(1);
+        }
     }
     match output {
         Some(path) => {

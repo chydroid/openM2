@@ -4,7 +4,9 @@
 //! 映射规则：
 //! - LoginGate/Config.ini → gate.toml：[LoginGate]→[gate]、[Integer]/[Switch]/[Method] 逐项小写；
 //! - LoginSrv/Logsrv.ini → login.toml：[Server]→[login]、[DB]→[db]；ControlPassword 不导入（净室）；
-//! - DBServer/Dbsrc.ini → db.toml：[Setup]→[db]。
+//! - DBServer/Dbsrc.ini → db.toml：[Setup]→[db]；
+//! - Mir200/!Setup.txt → m2.toml：[Server]→[m2]，其余段保留；附端口自检
+//!   （F12.6：非零/不重复/IDSPort 与 LoginSrv ServerPort 一致/日志口 10000）。
 //!
 //! 值类型推断：纯整数 → integer；其余 → string。未知键保留（前缀注释标记来源）。
 
@@ -43,7 +45,12 @@ pub fn parse_ini(text: &str) -> Ini {
 }
 
 /// 敏感键（不导入默认值，净室约束；大小写不敏感匹配）。
-const SENSITIVE_KEYS: &[&str] = &["controlpassword", "clientpassword", "password"];
+const SENSITIVE_KEYS: &[&str] = &[
+    "controlpassword",
+    "clientpassword",
+    "password",
+    "datasavedbpassword",
+];
 
 /// 目标文件类型（决定 section 改名规则）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -54,6 +61,8 @@ pub enum IniKind {
     Login,
     /// DBServer/Dbsrc.ini → db.toml
     Db,
+    /// Mir200/!Setup.txt → m2.toml（F12.6，附端口自检）
+    M2,
 }
 
 impl IniKind {
@@ -62,6 +71,7 @@ impl IniKind {
             "gate" => Some(Self::Gate),
             "login" => Some(Self::Login),
             "db" => Some(Self::Db),
+            "m2" => Some(Self::M2),
             _ => None,
         }
     }
@@ -81,8 +91,76 @@ impl IniKind {
                 "setup" => "db".into(),
                 other => other.into(),
             },
+            Self::M2 => match lower.as_str() {
+                "server" => "m2".into(),
+                other => other.into(),
+            },
         }
     }
+}
+
+/// 大小写不敏感取端口键（parse_ini 保留原键大小写）。
+fn port_of(ini: &Ini, section: &str, key: &str) -> Option<u16> {
+    ini.get(section)?.iter().find_map(|(k, v)| {
+        if k.eq_ignore_ascii_case(key) {
+            v.parse::<u16>().ok()
+        } else {
+            None
+        }
+    })
+}
+
+/// F12.6：!Setup.txt 端口差异自检（纯逻辑，输入为已解析 INI）。
+///
+/// 规则（LFM2 实测样本：GatePort=5000/DBPort=6000/IDSPort=5600/LogServerPort=10000；
+/// LoginSrv ServerPort=5600）：
+/// - M2 四个对外端口必须存在且非零；
+/// - 四端口互不重复；
+/// - 提供 LoginSrv INI 时，IDSPort 必须等于其 [Server] ServerPort（跨文件一致性）；
+/// - LogServerPort 必须等于 OpenM2 log 接收口 10000（log.md §1.1）。
+pub fn m2_port_selfcheck(setup: &Ini, login: Option<&Ini>) -> Vec<crate::doctor::Check> {
+    use crate::doctor::Check;
+    let mut out = Vec::new();
+    let keys = ["GatePort", "DBPort", "IDSPort", "LogServerPort"];
+    let mut ports: Vec<(String, u16)> = Vec::new();
+    for k in keys {
+        match port_of(setup, "Server", k) {
+            Some(0) | None => out.push(Check {
+                name: format!("m2port:{k}"),
+                ok: false,
+                detail: format!("{k} missing or zero in [Server]"),
+            }),
+            Some(p) => {
+                ports.push((k.to_string(), p));
+                out.push(Check {
+                    name: format!("m2port:{k}"),
+                    ok: true,
+                    detail: format!("{p} ok"),
+                });
+            }
+        }
+    }
+    out.extend(crate::doctor::check_ports(&ports));
+    if let Some(login) = login {
+        let ids = port_of(setup, "Server", "IDSPort");
+        let srv = port_of(login, "Server", "ServerPort");
+        let ok = ids.is_some() && ids == srv;
+        out.push(Check {
+            name: "m2port:IDSPort~LoginSrv".into(),
+            ok,
+            detail: format!("M2 IDSPort={:?} vs LoginSrv ServerPort={:?}", ids, srv),
+        });
+    }
+    let logp = port_of(setup, "Server", "LogServerPort");
+    out.push(Check {
+        name: "m2port:LogServerPort~10000".into(),
+        ok: logp == Some(10000),
+        detail: format!(
+            "LogServerPort={:?}, OpenM2 log receiver expects 10000",
+            logp
+        ),
+    });
+    out
 }
 
 /// 导入结果：TOML 文本 + 被剔除的敏感键列表（审计报告用）。
@@ -203,6 +281,119 @@ mod tests {
         assert_eq!(IniKind::from_arg("gate"), Some(IniKind::Gate));
         assert_eq!(IniKind::from_arg("login"), Some(IniKind::Login));
         assert_eq!(IniKind::from_arg("db"), Some(IniKind::Db));
+        assert_eq!(IniKind::from_arg("m2"), Some(IniKind::M2));
         assert_eq!(IniKind::from_arg("nope"), None);
+    }
+
+    /// F12.5：Logsrv.ini 40+ 开关全量导入（真实样本键名，值取样本语义）。
+    #[test]
+    fn logsrv_40plus_switches_imported() {
+        let switches = [
+            "ShowBlockIPLog",
+            "EnableMakingID",
+            "TestServer",
+            "GetbackPassword",
+            "GetbackPasswordCheckAll",
+            "DisableIDSamePassword",
+            "DisableQuizSameAnswer",
+            "DisableIDSameL2Password",
+            "sIdentDisableL2SamePassword",
+            "DisablePasswordSameChr",
+            "DisablePasswordAllNum",
+            "DisablePasswordAllLetter",
+            "AutoClearID",
+            "UnLockAccount",
+            "DynamicIPMode",
+            "RandCodeLogin",
+            "RandCodeLoginReg",
+            "RandCodePwdGetback",
+            "RandCodePwdChange",
+            "EnabledL2Password",
+            "ChangedMACCheckL2",
+            "ChangedIPCheckL2",
+            "AlwaysCheckL2",
+            "OpenCertification",
+        ];
+        let mut text = String::from("[Server]\nServerName=LFM2\nControlPassword=secret\n");
+        for (i, k) in switches.iter().enumerate() {
+            text.push_str(&format!("{k}={}\n", i % 2));
+        }
+        text.push_str(
+            "[DB]\nIdDir=./DB/\n[DataSaveDB]\nDataSaveDBType=0\nDataSaveDBPassword=secret2\n",
+        );
+        let report = import_ini(&parse_ini(&text), IniKind::Login);
+        let doc: toml::Value = toml::from_str(&report.toml_text).unwrap();
+        // 24 个开关 + ServerName 全部保留（40+ 键规模由真实样本 CLI 冒烟覆盖）
+        for (i, k) in switches.iter().enumerate() {
+            assert_eq!(
+                doc["login"][k.to_ascii_lowercase()].as_integer(),
+                Some((i % 2) as i64),
+                "switch {k} lost"
+            );
+        }
+        assert_eq!(doc["login"]["servername"].as_str(), Some("LFM2"));
+        assert_eq!(doc["db"]["iddir"].as_str(), Some("./DB/"));
+        assert_eq!(doc["datasavedb"]["datasavedbtype"].as_integer(), Some(0));
+        // 敏感键剔除：ControlPassword 精确匹配 + DataSaveDBPassword 后缀匹配
+        assert!(report
+            .dropped_keys
+            .contains(&"Server.ControlPassword".to_string()));
+        assert!(report
+            .dropped_keys
+            .contains(&"DataSaveDB.DataSaveDBPassword".to_string()));
+        assert!(!report.toml_text.contains("secret"));
+    }
+
+    /// F12.6：!Setup.txt → m2.toml 映射（[Server]→[m2]，其余段保留）。
+    #[test]
+    fn m2_setup_mapping() {
+        let text = "[Server]\nServerIndex=0\nGatePort=5000\nDBPort=6000\nIDSPort=5600\nLogServerPort=10000\n[Setup]\nHomeMap=0\nHomeX=330\nHomeY=330\n";
+        let report = import_ini(&parse_ini(text), IniKind::M2);
+        let doc: toml::Value = toml::from_str(&report.toml_text).unwrap();
+        assert_eq!(doc["m2"]["gateport"].as_integer(), Some(5000));
+        assert_eq!(doc["m2"]["idsport"].as_integer(), Some(5600));
+        assert_eq!(doc["setup"]["homemap"].as_integer(), Some(0));
+        assert_eq!(doc["setup"]["homex"].as_integer(), Some(330));
+    }
+
+    fn setup_ini(gate: u16, db: u16, ids: u16, logp: u16) -> Ini {
+        parse_ini(&format!(
+            "[Server]\nGatePort={gate}\nDBPort={db}\nIDSPort={ids}\nLogServerPort={logp}\n"
+        ))
+    }
+
+    /// F12.6：真实样本端口组合全绿（5000/6000/5600/10000 + LoginSrv 5600）。
+    #[test]
+    fn m2_selfcheck_sample_green() {
+        let setup = setup_ini(5000, 6000, 5600, 10000);
+        let login = parse_ini("[Server]\nServerPort=5600\n");
+        let checks = m2_port_selfcheck(&setup, Some(&login));
+        assert!(checks.iter().all(|c| c.ok), "{checks:?}");
+    }
+
+    /// F12.6：违规逐项报错——IDS 不一致/日志口错/端口重复/零端口。
+    #[test]
+    fn m2_selfcheck_violations() {
+        let login = parse_ini("[Server]\nServerPort=5600\n");
+        // IDSPort 与 LoginSrv 不一致
+        let cs = m2_port_selfcheck(&setup_ini(5000, 6000, 5601, 10000), Some(&login));
+        assert!(cs
+            .iter()
+            .any(|c| !c.ok && c.name.contains("IDSPort~LoginSrv")));
+        // 日志口非 10000
+        let cs = m2_port_selfcheck(&setup_ini(5000, 6000, 5600, 9999), None);
+        assert!(cs
+            .iter()
+            .any(|c| !c.ok && c.name.contains("LogServerPort~10000")));
+        // 端口重复（GatePort=DBPort）
+        let cs = m2_port_selfcheck(&setup_ini(5000, 5000, 5600, 10000), None);
+        assert!(cs
+            .iter()
+            .any(|c| !c.ok && c.detail.contains("already used")));
+        // 零端口
+        let cs = m2_port_selfcheck(&setup_ini(0, 6000, 5600, 10000), None);
+        assert!(cs
+            .iter()
+            .any(|c| !c.ok && c.detail.contains("missing or zero")));
     }
 }
