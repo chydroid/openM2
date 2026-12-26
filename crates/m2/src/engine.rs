@@ -1998,4 +1998,66 @@ mod tests {
         assert!(e.social().is_leader(b));
         assert!(e.social().is_friend("a", "b")); // 持久关系不受掉线影响
     }
+
+    /// P6-T10 基准探针：100 实体单 actor（走/聊天/Tick 混合负载）。
+    /// 目的=为「地图分片是否必要」提供数据；上限宽松（防 CI 抖动），
+    /// 实测吞吐经 eprintln 输出，决策记录见 docs/adr/0004。
+    #[test]
+    fn bench_single_actor_100_entities() {
+        use crate::chat::ChatChannel;
+        // 64×64 全开阔图
+        let rows = "................................................................";
+        let mut src = String::from("OPENM2MAP 64 64\n");
+        for _ in 0..64 {
+            src.push_str(rows);
+            src.push('\n');
+        }
+        let mut maps = MapSet::default();
+        maps.insert(Map::parse("bench", &src).unwrap());
+        let mut e = Engine::new(maps);
+        let mut ids = Vec::new();
+        for i in 0..100u32 {
+            let id = e.alloc_entity();
+            e.handle(EngineMsg::Enter {
+                id,
+                map: "bench".into(),
+                at: MapPoint::new((i % 10 * 6 + 1) as i32, (i / 10 * 6 + 1) as i32),
+            });
+            ids.push(id);
+        }
+        let start = std::time::Instant::now();
+        let rounds = 200u64;
+        let mut msgs = 0u64;
+        for r in 0..rounds {
+            for (k, &id) in ids.iter().enumerate() {
+                let dir = Direction::ALL[(k + r as usize) % 8];
+                e.handle(EngineMsg::Walk { id, dir });
+                msgs += 1;
+                if k % 10 == 0 {
+                    e.handle(EngineMsg::Chat {
+                        from: id,
+                        channel: ChatChannel::Say,
+                        text: "hello bench".into(),
+                        target: None,
+                        now_ms: r * 1000,
+                    });
+                    msgs += 1;
+                }
+            }
+            e.handle(EngineMsg::Tick { seq: r + 1 });
+            msgs += 1;
+        }
+        let elapsed = start.elapsed();
+        let per_sec = msgs as f64 / elapsed.as_secs_f64().max(1e-9);
+        eprintln!(
+            "bench_single_actor: {} msgs in {:?} ({:.0} msg/s, 100 entities)",
+            msgs, elapsed, per_sec
+        );
+        // 宽松上限：debug 构建 22k 消息 < 30s（实测远低于此；防 CI 抖动）
+        assert!(
+            elapsed.as_secs() < 30,
+            "single-actor throughput degraded: {elapsed:?}"
+        );
+        assert_eq!(e.ticks(), rounds);
+    }
 }
