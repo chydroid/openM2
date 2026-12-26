@@ -4,7 +4,22 @@ description = "三合一网关 --mode login|sel|run（F3/F4/F5）"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-# 规划依赖（§3.3）：openm2-core/proto/net。骨架暂不互引。
+# 规划依赖（§3.3）：openm2-core/proto/net/login/db。P1 仅 login 模式。
+
+[dependencies]
+openm2-core.workspace = true
+openm2-proto.workspace = true
+openm2-net.workspace = true
+openm2-login.workspace = true
+openm2-db.workspace = true
+tokio.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["test-util"] }
+
+[lib]
+name = "openm2_gate"
+path = "src/lib.rs"
 
 [[bin]]
 name = "openm2-gate"

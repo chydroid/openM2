@@ -12,7 +12,10 @@ pub mod header;
 pub mod sixbit;
 
 pub use error::ProtoError;
-pub use frame::{ClientFrame, FrameScanner, Greeting, FRAME_END, FRAME_START, MAX_FRAME_LEN};
+pub use frame::{
+    gateway_unwrap, gateway_wrap, ClientFrame, FrameScanner, Greeting, FRAME_END, FRAME_START,
+    GREETING_BYTES, GREETING_CHARS, MAX_FRAME_LEN,
+};
 pub use handshake::{HandshakeMode, HandshakeState, VersionCheck};
 pub use header::{MessageHeader, HEADER_CHARS, HEADER_LEN};
 pub use sixbit::{decode_6bit, encode_6bit};
