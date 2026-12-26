@@ -3,6 +3,7 @@
 //! 键位：方向键/WASD → 8 向移动意图（walk_requested，外部驱动消费后发 run 线）；
 //! 相机跟随本机角色（网格以 hero 为中心，C-T05），移动钳制在地图边界内。
 //! Enter 开/发聊天，Esc 取消，Backspace 退格；聊天打开时屏蔽移动键。
+//! C-T08：空格 → 攻击意图 + 攻击动画；I 键开关物品面板；Esc 关面板。
 
 use openm2_core::{Direction, MapPoint};
 use rune::{Key, KeyEvent};
@@ -65,6 +66,19 @@ pub fn handle_key(s: &mut AppState, ev: &KeyEvent) -> bool {
         match &ev.key {
             Key::Enter => {
                 s.chat_open = true;
+                true
+            }
+            Key::Escape if s.items.open => {
+                s.items.open = false;
+                true
+            }
+            Key::Text(t) if t == " " => {
+                s.attack_requested = true;
+                s.fx.start_attack(s.now_ms);
+                true
+            }
+            Key::Text(t) if t.eq_ignore_ascii_case("i") => {
+                s.items.open = !s.items.open;
                 true
             }
             k => {
@@ -182,6 +196,34 @@ mod tests {
         assert!(handle_key(&mut s, &ev(Key::Enter)));
         assert!(handle_key(&mut s, &ev(Key::Enter)));
         assert_eq!(s.chat_send_requested.as_deref(), Some("hi"));
+    }
+
+    /// F13.12/F13.13 验收：空格攻击意图 + 动画；I 键开关面板；Esc 关面板。
+    #[test]
+    fn attack_and_item_panel_keys() {
+        let mut s = world_state();
+        s.now_ms = 1000;
+        assert!(handle_key(&mut s, &ev(Key::Text(" ".into()))));
+        assert!(s.attack_requested);
+        assert_eq!(s.fx.attack_frame(1000), Some(0));
+        assert_eq!(s.fx.attack_frame(1250), Some(1));
+        // I 键开关面板（大小写均可）
+        assert!(!s.items.open);
+        assert!(handle_key(&mut s, &ev(Key::Text("i".into()))));
+        assert!(s.items.open);
+        assert!(handle_key(&mut s, &ev(Key::Text("I".into()))));
+        assert!(!s.items.open);
+        assert!(handle_key(&mut s, &ev(Key::Text("i".into()))));
+        // Esc 关面板（面板关闭时 Esc 不消费）
+        assert!(handle_key(&mut s, &ev(Key::Escape)));
+        assert!(!s.items.open);
+        assert!(!handle_key(&mut s, &ev(Key::Escape)));
+        // 聊天打开时空格进缓冲而非攻击
+        s.attack_requested = false;
+        assert!(handle_key(&mut s, &ev(Key::Enter)));
+        assert!(handle_key(&mut s, &ev(Key::Text(" ".into()))));
+        assert_eq!(s.chat_buf, " ");
+        assert!(!s.attack_requested);
     }
 
     /// 相机钳制函数边界。

@@ -43,6 +43,14 @@ pub struct AppState {
     pub chat_buf: String,
     /// 聊天发送意图（外部驱动消费后清零）。
     pub chat_send_requested: Option<String>,
+    /// 战斗特效状态（C-T08；数值以服务端裁决为准）。
+    pub fx: crate::combat_fx::FxState,
+    /// 物品/装备面板（C-T08；I 键开关）。
+    pub items: crate::item_ui::ItemUiState,
+    /// 攻击意图（C-T08；空格置位，外部驱动消费后发 run 线并清零）。
+    pub attack_requested: bool,
+    /// 帧时钟（毫秒；外部驱动每帧推进，特效生命周期用）。
+    pub now_ms: u64,
 }
 
 impl Default for AppState {
@@ -61,6 +69,10 @@ impl Default for AppState {
             chat_open: false,
             chat_buf: String::new(),
             chat_send_requested: None,
+            fx: crate::combat_fx::FxState::default(),
+            items: crate::item_ui::ItemUiState::default(),
+            attack_requested: false,
+            now_ms: 0,
         }
     }
 }
@@ -211,12 +223,38 @@ pub fn view(s: &AppState, _: &mut Cx<AppState>) -> El {
             })
             .font(type_::BODY)
             .color(t.text);
-            col()
+            let fx_line = text(format!(
+                "hp={}/{} mp={}/{} fx=[{}]",
+                s.fx.hp,
+                s.fx.hp_max,
+                s.fx.mp,
+                s.fx.mp_max,
+                s.fx.floats
+                    .iter()
+                    .map(|f| f.label())
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            ))
+            .font(type_::BODY)
+            .color(t.text);
+            let mut screen = col()
                 .key("world-screen")
                 .gap(8.0)
                 .child(grid)
                 .child(info)
                 .child(el().key("chat-line").child(chat))
+                .child(el().key("fx-line").child(fx_line));
+            if s.items.open {
+                let mut panel = col().key("item-panel").gap(2.0);
+                for (i, line) in s.items.panel_lines().iter().enumerate() {
+                    panel = panel.child(
+                        el().key(format!("item-line-{i}"))
+                            .child(text(line).font(type_::BODY).color(t.text)),
+                    );
+                }
+                screen = screen.child(panel);
+            }
+            screen
         }
     };
     col()

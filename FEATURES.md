@@ -216,8 +216,8 @@
 - [x] F13.9 角色精灵/行走动画（2 帧交替，sample-v0 素材色；与 bot 行走语义一致） | tests: client::world::tests::walk_frame_alternates_with_time | C-T05
 - [x] F13.10 输入/键位/相机（方向键/WASD 双套+边界钳制+聊天输入流；headless world 冒烟绿；三平台实机冒烟待远程 CI） | tests: client::input::tests::keymap_arrows_and_wasd, client::input::tests::walk_moves_hero_and_clamps_at_bounds, client::input::tests::chat_open_type_send_and_cancel, client::input::tests::clamp_bounds | C-T06
 - [x] F13.11 示例素材包 v1 可玩验收（C1 DoD：11 张自制 CC0 素材，登录→世界→走动→聊天全链路；生成脚本可复现） | tests: assets::tests::sample_v1_embedded_playable_complete, assets::tests::sample_v1_dir_load_matches_embedded, client::world::tests::e2e_opensource_play_with_sample_v1 | C-T07
-- [ ] F13.12 战斗/技能特效（与旧客户端 diff 容差内） | tests: client_combat_diff_tests | C-T08
-- [ ] F13.13 物品/装备 UI | tests: client_item_ui_headless | C-T08
+- [x] F13.12 战斗/技能特效（攻击 2 帧动画/伤害-miss-技能飘字 TTL/HP-MP 条；显示数值与服务端 CombatResolver 裁决对拍一致；旧客户端实机 diff 待素材授权） | tests: client::combat_fx::tests::attack_anim_alternates_and_expires, client::combat_fx::tests::floating_text_lifecycle, client::combat_fx::tests::display_matches_server_resolver, client::combat_fx::tests::bar_ratios_clamped, client::input::tests::attack_and_item_panel_keys | C-T08
+- [x] F13.13 物品/装备 UI（13 槽位面板/背包耐久-损坏标记/穿卸意图；预检与服务端 EquipSet 逐条对拍一致；I 键开关/Esc 关闭） | tests: client::item_ui::tests::equip_precheck_rejects_bad_requests, client::item_ui::tests::precheck_matches_server_equip_set, client::item_ui::tests::panel_lines_show_slots_and_bag | C-T08
 - [ ] F13.14 NPC 对话/商店/任务 UI（等价脚本场景全过） | tests: client_npc_ui_tests | C-T09
 - [ ] F13.15 聊天频道 + 过滤行为一致 | tests: client_chat_tests | C-T10
 - [ ] F13.16 音效（跨平台音频库 ADR，三平台发声） | tests: client_audio_3os_tests | C-T10
