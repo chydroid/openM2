@@ -16,6 +16,10 @@ pub struct GateConfig {
     pub wave: u8,
     /// 版本校验最低客户端版本（2000 → 501/502）。
     pub min_client_version: i32,
+    /// 单帧线上尺寸上限（KickOverPacketSize，selgate.md §2；0=不限）。
+    pub max_packet_size: usize,
+    /// 空会话超时毫秒（CheckNullSession；0=不检测）。
+    pub null_session_ms: u64,
 }
 
 impl Default for GateConfig {
@@ -28,6 +32,8 @@ impl Default for GateConfig {
             cc_per_sec: 10,
             wave: 8,
             min_client_version: 0,
+            max_packet_size: 0,
+            null_session_ms: 0,
         }
     }
 }
