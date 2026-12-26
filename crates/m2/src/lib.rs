@@ -8,6 +8,7 @@ pub mod castle;
 pub mod chat;
 pub mod combat;
 pub mod engine;
+pub mod gold;
 pub mod guild;
 pub mod hero;
 pub mod item;
@@ -29,6 +30,10 @@ pub use combat::{
     ShieldAbsorb, SpellOutcome, MAGIC_TABLE,
 };
 pub use engine::{spawn, Engine, EngineEvent, EngineHandle, EngineMsg};
+pub use gold::{
+    Account as GoldAccount, Deal, DealKind, GoldConfig, GoldError, GoldWorld, MockGateway,
+    RechargeGateway, RechargeOrder, SmsGateway,
+};
 pub use guild::{Guild, GuildError, GuildMember, GuildWorld, Rank as GuildRank, WareItem};
 pub use hero::{Hero, HeroConfig, HeroError, HeroJob, HeroMode, HeroOwner, HeroWorld};
 pub use item::{
