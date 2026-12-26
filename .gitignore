@@ -1,4 +1,6 @@
 /target
+# C-T14 客户端 bundle 产物（CI 上传 artifact，不入库）
+/dist
 **/*.rs.bk
 *.pdb
 .DS_Store

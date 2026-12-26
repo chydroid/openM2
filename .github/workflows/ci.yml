@@ -149,6 +149,19 @@ jobs:
           grep -q 'char-select-screen' client_char_tree.json
           grep -q 'create-btn' client_char_tree.json
 
+      # C-T14：客户端 bundle 打包（release）+ 打包产物 headless world 冒烟（三 OS 矩阵）
+      - name: Client bundle + world smoke (C-T14)
+        run: |
+          cargo run -p xtask -- bundle
+          case "${{ runner.os }}" in
+            Windows) BIN="dist/openm2-client-windows/openm2-client.exe";;
+            macOS) BIN="dist/openm2-client-macos/OpenM2Client.app/Contents/MacOS/openm2-client";;
+            Linux) BIN="dist/openm2-client-linux/openm2-client";;
+          esac
+          "$BIN" --tree client_world_tree.json --scene world
+          grep -q 'world-screen' client_world_tree.json
+          grep -q 'hero-cell' client_world_tree.json
+
       - name: Upload headless artifacts
         if: always()
         uses: actions/upload-artifact@v4
@@ -176,6 +189,8 @@ jobs:
             client_login.png
             client_login_tree.json
             client_char_tree.json
+            client_world_tree.json
+            dist/**/manifest.json
           if-no-files-found: warn
 
       - name: FEATURES matrix check

@@ -72,7 +72,7 @@
 - [x] F5.10 Config.ini [Switch] 组语义逐项映射 | tests: gate::config::tests::gate_run_switch_matrix_tests（六开关全翻转/独立性/门控阈值；RunGate 节同构；BlockIPMethod 0/1） | P2-T03
 - [x] F5.11 网关↔M2 连接池与重连 | tests: gate::backend::tests::gate_backend_pool_tests, gate::backend::tests::pool_start_fails_when_upstream_down, gate::backend::tests::pool_reconnect_backoff_capped（N 槽轮转/指数退避封顶重连/断开回调清路由；ForwardGate 接入后 forward 4 项回归绿） | P2-T03
 - [x] F5.12 UI 网关监控页（连接/IP/封禁/限速热调/封包统计） | tests: ui::gate_monitor::tests::cards_dots_stats_exist, ui::gate_monitor::tests::total_connections_sum, ui::gate_monitor::tests::flood_scene_updates_stats | P2-T11, P3-T06
-- [ ] F5.13 混合部署互通（OpenM2 网关 ↔ LFM2 M2） | tests: interop_mixed_deploy | P2-T10
+- [ ] F5.13 混合部署互通（OpenM2 网关 ↔ LFM2 M2；规划 P2-T10 deferred：依赖 sel/run 线 REA 证据，当前以黄金回放 + 同库 e2e 替代，实机互通待证据与用户窗口） | tests: xtask replay（tests/replay/login/0001_greeting.jsonl）, bot::e2e::e2e_p2_demo_login_to_save | P2-T10
 
 ## F6 游戏主引擎（M2Server → openm2-m2）
 
@@ -166,7 +166,7 @@
 - [x] F10.3 Config.ini 生成（RunGatePassword/更新密码字段，不内置出厂值） | tests: launchgen::tests::render_lf_and_no_secrets | P5-T08
 - [x] F10.4 列表格式.txt 对齐 | tests: listsrv::tests::parse_entries_and_group_header, launchgen::tests::generate_cross_loadable | P5-T08
 - [x] F10.5 NewopUI.Pak(V8M2) 界面配置引用（不捆绑版权素材） | tests: launchgen::tests::ui_ref_renders_sample_sections, ui_ref_empty_means_no_gui_config, ui_ref_generate_gbk_roundtrip（GUI_Config.ini [NewUIN_PAK] 节 + Config.ini 补丁文件键；Password 留空不内置 V8M2；launchgen.md §2.5） | P5-T08
-- [ ] F10.6 生成配置被现有 GameLogin.exe 加载（实机） | tests: e2e_launchgen_real_client | P5-T08, P5-T11
+- [ ] F10.6 生成配置被现有 GameLogin.exe 加载（实机；规划 P5-T08/T11 deferred：以交叉加载验证 + GBK 回读测试替代，GameLogin.exe 实机加载待用户窗口，Config.txt 键名待复核） | tests: launchgen::tests::generate_cross_loadable, launchgen::tests::ui_ref_generate_gbk_roundtrip | P5-T08, P5-T11
 - [x] F10.7 UI 登录器生成向导页（预览/导出） | tests: ui::launchgen_wizard::tests::steps_and_actions_exist, ui::launchgen_wizard::tests::generated_scene_lists_outputs, ui::launchgen_wizard::tests::invalid_scene_blocks_generate + headless wizard.png/wizard_tree.json | P5-T09
 
 ## F11 微端更新（MirUpdateGate + UpdateServer → openm2-update）
@@ -177,7 +177,7 @@
 - [x] F11.4 掉线重分配 | tests: update::tests::sticky_and_reassign | P5-T06
 - [x] F11.5 缓存/无缓存双模式 | tests: update::tests::cache_modes | P5-T06
 - [x] F11.6 微端 Config.ini/!serverinfo.txt 导入映射 | tests: tools::import_ini::tests::updategate_mapping, tools::import_ini::tests::serverinfo_import_sample_and_groups, tools::import_ini::tests::serverinfo_import_bad_and_empty（+真实样本 CLI 冒烟） | P1-T10, P5-T06
-- [ ] F11.7 客户端实机资源更新成功 | tests: e2e_update_real_client | P5-T06, P5-T11
+- [ ] F11.7 客户端实机资源更新成功（规划 P5-T06/T11 deferred：以线路分配/粘性重分配/缓存双模式回环测试替代，真实客户端更新待用户窗口） | tests: update::tests::parse_lines, update::tests::hd_window_then_region, update::tests::sticky_and_reassign, update::tests::cache_modes | P5-T06, P5-T11
 - [x] F11.8 UI 微端管理页（线路/缓存/更新进度） | tests: ui::micro_admin::tests::resources_lines_actions_exist, ui::micro_admin::tests::summary_and_crc_bad_flag, ui::micro_admin::tests::direct_and_repaired_scenes + headless micro.png/micro_tree.json | P5-T09
 
 ## F12 列表/运维工具（TCP列表服务器 + 各工具 → openm2-listsrv + openm2-tools）

@@ -2,6 +2,7 @@
 //! 子命令：features-check（FEATURES 矩阵校验）、portability-check（跨平台纪律扫描）、
 //! record / replay（P0-T05/T07 黄金回放录制与回放）。后续扩展：发布打包（P7-T06）。
 
+mod bundle;
 mod features;
 mod portability;
 mod recordreplay;
@@ -25,6 +26,7 @@ fn usage() {
     eprintln!(
         "  replay              黄金回放 + 流级 diff（--session --target [--speed] [--quiet-ms]）"
     );
+    eprintln!("  bundle              客户端三平台打包（C-T14；[--out <dir>] [--skip-build]）");
 }
 
 /// 定位 workspace 根：xtask 的 CARGO_MANIFEST_DIR 的上一级。
@@ -45,6 +47,7 @@ fn main() -> ExitCode {
         Some("script-coverage") => script_coverage::run(&root),
         Some("record") => recordreplay::run_record(&args[1..]),
         Some("replay") => recordreplay::run_replay(&args[1..]),
+        Some("bundle") => bundle::run(&root, &args[1..]),
         _ => {
             usage();
             return ExitCode::from(2);
