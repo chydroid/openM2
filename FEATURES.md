@@ -121,7 +121,7 @@
 - [x] F7.8 崩溃恢复（数据一致，最后 flush 后不丢） | tests: m2::save::tests::crash_recovery_last_flush_consistent | P2-T08
 - [x] F7.9 名字过滤（filter_names + FilterNewHumanNameString 配置组） | tests: db::moderation::tests::name_filter_two_groups_case_insensitive, m2::sel::tests::name_filter_and_deny_chr_name | P3-T02
 - [x] F7.10 禁言/封禁体系配置组全映射 | tests: db::moderation::tests::switches_gate_each_list_independently, db::character::tests::mute_set_expire_and_deleted_rejected, m2::engine::tests::mute_blocks_chat_until_expiry_and_leave_clears, login::service::tests::deny_lists_block_login_per_switch | P3-T02
-- [ ] F7.11 静态定义表（std_items/std_monsters/std_magic/std_maps） | tests: db_std_tables_tests | P2-T05
+- [x] F7.11 静态定义表（std_items/std_monsters/std_magic/std_maps） | tests: db::std_tables::tests::db_std_tables_tests, db::std_tables::tests::std_tables_reject_invalid, db::std_tables::tests::std_tables_share_account_pool（迁移 0004 双方言；upsert 幂等/core StdItem validate 复用/共池；db 27 测试全绿） | P2-T05
 - [ ] F7.12 item_instance 表（极品 JSON/绑定/强化） | tests: db_item_instance_tests | P5-T03
 - [ ] F7.13 guild/castle/friend/master_apprentice 表 | tests: db_social_tables_tests | P5-T04, P5-T05
 - [x] F7.14 Dbsrc.ini/!ServerInfo.txt/!AddrTable.txt 多区地址表导入 | tests: tools::import_ini::tests::db_mapping, tools::import_ini::tests::import_bytes_gbk_end_to_end | P1-T10

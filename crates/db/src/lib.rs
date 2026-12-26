@@ -10,6 +10,7 @@ pub mod error;
 pub mod import_accounts;
 pub mod moderation;
 pub mod password;
+pub mod std_tables;
 
 pub use account::{Account, AccountStore, NewAccount, MIGRATOR};
 pub use character::{
@@ -17,3 +18,4 @@ pub use character::{
 };
 pub use error::DbError;
 pub use moderation::{DenyLists, Moderation, ModerationSwitches, NameFilter};
+pub use std_tables::{StdMagic, StdMap, StdMonster, StdTables};
