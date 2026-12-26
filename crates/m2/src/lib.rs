@@ -7,6 +7,7 @@ pub mod aoi;
 pub mod chat;
 pub mod engine;
 pub mod map;
+pub mod save;
 pub mod sel;
 pub mod speed;
 
