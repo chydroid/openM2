@@ -115,7 +115,7 @@
 - [x] F7.2 argon2 密码哈希 | tests: db::password::tests::hash_verify_roundtrip, db::password::tests::salts_differ_per_hash, db::password::tests::bad_phc_is_error | P1-T04
 - [x] F7.3 character 表骨架与填充 | tests: db::character::tests::create_list_select_flow, db::character::tests::name_conflict_and_limit, db::character::tests::save_progress_roundtrip | P1-T04, P2-T05
 - [x] F7.4 MySQL 后端 + 方言迁移（环境门控 OPENM2_MYSQL_URL，无库时 SKIP 不阻塞 CI） | tests: db::mysql_backend::mysql_full_suite | P3-T01
-- [ ] F7.5 M2 :6000 / LoginSrv :16300 双链路服务 | tests: replay/db/* | P1-T04
+- [x] F7.5 M2 :6000 / LoginSrv :16300 双链路服务 | tests: db::service::tests::login_link_account_flow_and_isolation, db::service::tests::m2_link_char_flow, db::service::tests::dual_link_tcp_shared_pool, db::service::tests::bad_line_keeps_conn_and_flood_cut, db::service::tests::replay_db_login_register, db::service::tests::replay_db_m2_char（replay/db/0001+0002；净室 JSON-lines，db.md；serve CLI 兼容 center 位置端口，--login-port 0 多区共享账号链路） | P1-T04
 - [x] F7.6 存盘队列（批量写合并，周期落库可配） | tests: m2::save::tests::coalesce_and_flush, m2::save::tests::periodic_flush_and_shutdown_flush | P2-T08
 - [x] F7.7 关键事件即时写（交易/元宝/删角） | tests: m2::save::tests::critical_event_immediate_write | P2-T08
 - [x] F7.8 崩溃恢复（数据一致，最后 flush 后不丢） | tests: m2::save::tests::crash_recovery_last_flush_consistent | P2-T08

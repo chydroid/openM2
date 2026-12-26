@@ -11,6 +11,7 @@ pub mod import_accounts;
 pub mod item_instance;
 pub mod moderation;
 pub mod password;
+pub mod service;
 pub mod social;
 pub mod std_tables;
 
