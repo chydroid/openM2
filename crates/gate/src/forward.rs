@@ -13,17 +13,16 @@ use openm2_net::{
     spawn_session, Listener, ListenerConfig, SessionConfig, SessionHandle, TokenBucket,
 };
 use openm2_proto::gateway_wrap;
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
-use tokio::sync::Mutex as AsyncMutex;
 
+use crate::backend::BackendPool;
 use crate::config::GateConfig;
 use crate::guard::{over_packet_size, IpBlocklist};
 
 /// 网关链路扫描：封包 `A<conn>/#1<内层帧>!`，内层帧恒以 `!` 结尾，
 /// 故整包以 `!!` 收尾；连接号/头/正文均不含 `!`，`!!` 是可靠终止符。
 /// 不能用 FrameScanner（会在内层 `!` 处截断）。
-fn feed_gateway(buf: &mut Vec<u8>, data: &[u8]) -> Vec<Vec<u8>> {
+pub(crate) fn feed_gateway(buf: &mut Vec<u8>, data: &[u8]) -> Vec<Vec<u8>> {
     buf.extend_from_slice(data);
     let mut out = Vec::new();
     while let Some(pos) = buf.windows(2).position(|w| w == b"!!") {
@@ -34,10 +33,10 @@ fn feed_gateway(buf: &mut Vec<u8>, data: &[u8]) -> Vec<Vec<u8>> {
     out
 }
 
-/// 转发网关：客户端 ↔ 上游 LoginSrv 单条共享连接。
+/// 转发网关：客户端 ↔ 上游连接池（F5.11：断线指数退避自动重连）。
 pub struct ForwardGate {
     cfg: GateConfig,
-    upstream: String,
+    pool: Arc<BackendPool>,
     next_conn: AtomicU32,
     routes: Arc<Mutex<HashMap<u32, SessionHandle>>>,
     blocklist: IpBlocklist,
@@ -47,7 +46,7 @@ impl ForwardGate {
     pub fn new(cfg: GateConfig, upstream: String) -> Self {
         Self {
             cfg,
-            upstream,
+            pool: Arc::new(BackendPool::new(upstream, 1)),
             next_conn: AtomicU32::new(1),
             routes: Arc::new(Mutex::new(HashMap::new())),
             blocklist: IpBlocklist::default(),
@@ -60,37 +59,27 @@ impl ForwardGate {
         self
     }
 
-    /// 启动：连接上游 + accept 循环。返回监听地址。
+    /// 启动：连接上游（池，断线自动重连）+ accept 循环。返回监听地址。
     pub async fn start(self: Arc<Self>) -> std::io::Result<std::net::SocketAddr> {
-        let up = TcpStream::connect(&self.upstream).await?;
-        let (up_rd, up_wr) = up.into_split();
-        let up_wr = Arc::new(AsyncMutex::new(up_wr));
-        // 上游读 task：按 A<conn>/ 路由回客户端
+        // 上游回包按 A<conn>/ 路由回客户端；断开时关闭旧会话（上游状态不可迁移），池自动重连
         {
             let routes = self.routes.clone();
-            tokio::spawn(async move {
-                let mut rd = up_rd;
-                let mut gbuf: Vec<u8> = Vec::new();
-                let mut buf = vec![0u8; 8192];
-                loop {
-                    let n = match rd.read(&mut buf).await {
-                        Ok(0) | Err(_) => break,
-                        Ok(n) => n,
-                    };
-                    for wire in feed_gateway(&mut gbuf, &buf[..n]) {
-                        if let Some((conn, inner)) = openm2_proto::gateway_unwrap(&wire) {
-                            let h = routes.lock().unwrap().get(&conn).cloned();
-                            if let Some(h) = h {
-                                let _ = h.send(inner);
-                            }
+            let routes2 = self.routes.clone();
+            self.pool
+                .start(
+                    move |conn, inner| {
+                        let h = routes.lock().unwrap().get(&conn).cloned();
+                        if let Some(h) = h {
+                            let _ = h.send(inner);
                         }
-                    }
-                }
-                // 上游断开：关闭全部客户端会话
-                for (_, h) in routes.lock().unwrap().drain() {
-                    h.close();
-                }
-            });
+                    },
+                    move || {
+                        for (_, h) in routes2.lock().unwrap().drain() {
+                            h.close();
+                        }
+                    },
+                )
+                .await?;
         }
         let lis = Arc::new(
             Listener::bind(
@@ -108,21 +97,17 @@ impl ForwardGate {
         tokio::spawn(async move {
             while let Some(acc) = rx.recv().await {
                 let g = gate.clone();
-                let wr = up_wr.clone();
+                let pool = gate.pool.clone();
                 tokio::spawn(async move {
                     let _guard = acc.guard();
-                    g.handle_conn(acc.stream, wr).await;
+                    g.handle_conn(acc.stream, pool).await;
                 });
             }
         });
         Ok(addr)
     }
 
-    async fn handle_conn(
-        &self,
-        stream: TcpStream,
-        up_wr: Arc<AsyncMutex<tokio::net::tcp::OwnedWriteHalf>>,
-    ) {
+    async fn handle_conn(&self, stream: TcpStream, pool: Arc<BackendPool>) {
         // 黑名单：命中即拒（BlockIPMethod=disconnect 语义）
         if let Ok(peer) = stream.peer_addr() {
             if self.blocklist.is_blocked(peer.ip()) {
@@ -147,7 +132,7 @@ impl ForwardGate {
             match first {
                 Ok(Some(wire)) => {
                     if !self
-                        .forward_wire(&handle, &mut bucket, conn_id, &up_wr, &wire)
+                        .forward_wire(&handle, &mut bucket, conn_id, &pool, &wire)
                         .await
                     {
                         self.routes.lock().unwrap().remove(&conn_id);
@@ -164,7 +149,7 @@ impl ForwardGate {
         }
         while let Some(wire) = inbound.recv().await {
             if !self
-                .forward_wire(&handle, &mut bucket, conn_id, &up_wr, &wire)
+                .forward_wire(&handle, &mut bucket, conn_id, &pool, &wire)
                 .await
             {
                 break;
@@ -180,7 +165,7 @@ impl ForwardGate {
         handle: &SessionHandle,
         bucket: &mut TokenBucket,
         conn_id: u32,
-        up_wr: &Arc<AsyncMutex<tokio::net::tcp::OwnedWriteHalf>>,
+        pool: &BackendPool,
         wire: &[u8],
     ) -> bool {
         if !bucket.try_acquire(Instant::now()) {
@@ -192,8 +177,7 @@ impl ForwardGate {
             return false;
         }
         let wrapped = gateway_wrap(conn_id, wire);
-        let mut w = up_wr.lock().await;
-        if w.write_all(&wrapped).await.is_err() {
+        if pool.send(&wrapped).await.is_err() {
             handle.close();
             return false;
         }
@@ -205,6 +189,7 @@ impl ForwardGate {
 mod tests {
     use super::*;
     use openm2_proto::{gateway_unwrap, ClientFrame, FrameScanner, MessageHeader};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::TcpListener;
 
     /// mock 上游：收 A<conn>/#1<帧>!，把内层帧原样 wrap 回发（echo）。
