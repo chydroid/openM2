@@ -1,0 +1,45 @@
+; 魔王岭等价场景脚本（净室自建，P4-T05；仅使用 docs/script/commands.md 已录入命令）
+; 玩法：35 级门槛 → 每日一次（D0）→ 1000 金币门票 → 传送+刷怪+波次定时器 → 击杀奖励
+[@main]
+#IF
+CHECKLEVEL 35
+#ACT
+GOTO @daily
+#ELSESAY
+需要等级 35 才能进入魔王岭。
+
+[@daily]
+#IF
+EQUAL D0 1
+#SAY
+今日已挑战过魔王岭，明日再来。
+#ELSEACT
+GOTO @fee
+
+[@fee]
+#IF
+CHECKITEM 金币 1000
+#ACT
+TAKE 金币 1000
+SET D0 1
+MAPMOVE mwl 100 100
+MONGEN mwl 100 100 魔王 1 10
+SETONTIMER 1 60 @wave
+SENDMSG 5 魔王岭挑战开始！
+#SAY
+勇士 <$USERNAME>，准备战斗！
+#ELSESAY
+门票需要 1000 金币。
+
+[@wave]
+#ACT
+MONGEN mwl 100 100 魔王护卫 5 20
+SENDMSG 5 新一波怪物来袭！
+
+[@reward]
+#ACT
+GIVE 屠龙 1
+CHANGEEXP +50000
+ADDNAMELIST mwl_heroes.txt
+SENDMSG 0 恭喜 <$USERNAME> 击杀魔王！
+CLOSE

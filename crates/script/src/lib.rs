@@ -8,6 +8,9 @@ pub mod timer;
 pub mod vars;
 pub mod vm;
 
+#[cfg(test)]
+mod scenarios;
+
 pub use commands::register_batch1;
 pub use error::ScriptError;
 pub use parser::{parse, Cmd, Flow, Script, Section};

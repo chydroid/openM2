@@ -1,0 +1,212 @@
+//! P4-T05 等价脚本集场景测试（F9.8/F9.9/F9.10）。
+//! 脚本为净室自建（tests/scripts/*.txt），仅使用矩阵已录入命令。
+
+use std::collections::BTreeMap;
+
+use crate::commands::register_batch1;
+use crate::parser::parse;
+use crate::timer::TimerWheel;
+use crate::vars::VarStore;
+use crate::vm::tests_support::TestHost;
+use crate::vm::{run, ExecCtx, Program, Registry};
+
+const MOWANGLING: &str = include_str!("../../../tests/scripts/mowangling.txt");
+const TAVERN: &str = include_str!("../../../tests/scripts/tavern.txt");
+const SHOP: &str = include_str!("../../../tests/scripts/personal_shop.txt");
+
+struct Rig {
+    prog: Program,
+    reg: Registry,
+    host: TestHost,
+    vars: VarStore,
+    timers: TimerWheel,
+}
+
+impl Rig {
+    fn new(text: &str) -> Rig {
+        let s = parse(text).unwrap();
+        let mut reg = Registry::new();
+        register_batch1(&mut reg);
+        Rig {
+            prog: Program::compile(&s),
+            reg,
+            host: TestHost::default(),
+            vars: VarStore::new(),
+            timers: TimerWheel::new(),
+        }
+    }
+
+    fn run(&mut self, label: &str, tick: u64) -> crate::vm::RunOutcome {
+        let mut builtin = BTreeMap::new();
+        builtin.insert("USERNAME".to_string(), "alice".to_string());
+        builtin.insert("MAPNAME".to_string(), "0".to_string());
+        let mut ctx = ExecCtx {
+            vars: &mut self.vars,
+            builtin,
+            timers: &mut self.timers,
+            tick,
+            npc: "场景NPC".into(),
+        };
+        run(&self.prog, &self.reg, &mut self.host, &mut ctx, label, 2000).unwrap()
+    }
+}
+
+// ---- F9.8 魔王岭 ----
+
+#[test]
+fn mowangling_level_gate() {
+    let mut r = Rig::new(MOWANGLING);
+    r.host.level = 20;
+    let out = r.run("main", 0);
+    assert_eq!(out.say, vec!["需要等级 35 才能进入魔王岭。"]);
+    assert!(r.host.moves.is_empty());
+    assert!(out.errors.is_empty());
+}
+
+#[test]
+fn mowangling_full_entry_flow() {
+    let mut r = Rig::new(MOWANGLING);
+    r.host.level = 40;
+    r.host.items.insert("金币".into(), 1000);
+    let out = r.run("main", 0);
+    assert!(out.errors.is_empty(), "{:?}", out.errors);
+    assert_eq!(out.say, vec!["勇士 alice，准备战斗！"]);
+    assert_eq!(r.host.items.get("金币"), Some(&0));
+    assert_eq!(r.host.moves, vec![("mwl".into(), 100, 100)]);
+    assert!(r.host.effects.iter().any(|(n, _)| n == "MONGEN"));
+    assert_eq!(r.timers.len(), 1);
+    // 每日一次：D0 已置位，同日再进被拒
+    let out2 = r.run("main", 1);
+    assert_eq!(out2.say, vec!["今日已挑战过魔王岭，明日再来。"]);
+}
+
+#[test]
+fn mowangling_fee_insufficient() {
+    let mut r = Rig::new(MOWANGLING);
+    r.host.level = 40;
+    r.host.items.insert("金币".into(), 999);
+    let out = r.run("main", 0);
+    assert_eq!(out.say, vec!["门票需要 1000 金币。"]);
+    assert!(r.host.moves.is_empty());
+}
+
+#[test]
+fn mowangling_wave_timer_and_reward() {
+    let mut r = Rig::new(MOWANGLING);
+    r.host.level = 40;
+    r.host.items.insert("金币".into(), 1000);
+    r.run("main", 0);
+    // 60 tick 后波次定时器到期
+    let due = r.timers.due(60);
+    assert_eq!(due.len(), 1);
+    assert_eq!(due[0].1, "wave");
+    let out = r.run("wave", 60);
+    assert!(out.errors.is_empty());
+    assert!(r.host.msgs.iter().any(|(_, t)| t.contains("新一波怪物")));
+    // 周期任务顺延，120 tick 再次到期
+    assert_eq!(r.timers.due(120).len(), 1);
+    // 击杀奖励
+    let out = r.run("reward", 130);
+    assert!(out.closed);
+    assert_eq!(r.host.items.get("屠龙"), Some(&1));
+    assert!(r.host.lists["mwl_heroes.txt"].contains(&"alice".to_string()));
+}
+
+// ---- F9.9 酒馆 ----
+
+#[test]
+fn tavern_buy_success_and_fail() {
+    let mut r = Rig::new(TAVERN);
+    r.host.items.insert("金币".into(), 100);
+    let out = r.run("buy", 0);
+    assert_eq!(out.say, vec!["好酒一坛，请慢用。"]);
+    assert_eq!(r.host.items.get("烧酒"), Some(&1));
+    assert_eq!(r.host.items.get("金币"), Some(&0));
+    let out2 = r.run("buy", 1);
+    assert_eq!(out2.say, vec!["金币不足，一坛烧酒 100 金币。"]);
+}
+
+#[test]
+fn tavern_gossip_picks_exactly_one() {
+    // RAND 三选一：每次运行只发一条传闻（回归 fall-through 缺陷）
+    for seed in 0u32..8 {
+        let mut r = Rig::new(TAVERN);
+        r.host.rng_state = seed;
+        let out = r.run("gossip", 0);
+        assert!(out.errors.is_empty());
+        let gossips: Vec<_> = r
+            .host
+            .msgs
+            .iter()
+            .filter(|(_, t)| t.starts_with("传闻"))
+            .collect();
+        assert_eq!(gossips.len(), 1, "seed={seed}: {:?}", r.host.msgs);
+    }
+}
+
+#[test]
+fn tavern_job_dialog() {
+    let mut r = Rig::new(TAVERN);
+    let out = r.run("jobtalk", 0);
+    assert_eq!(out.say, vec!["战士当饮烈酒，壮胆气！"]);
+    r.host.job = "wizard".into();
+    let out2 = r.run("jobtalk", 1);
+    assert_eq!(out2.say, vec!["法师或道士？来杯清心茶吧。"]);
+}
+
+// ---- F9.10 个人商店 ----
+
+#[test]
+fn shop_open_listing() {
+    let mut r = Rig::new(SHOP);
+    r.host.items.insert("金创药".into(), 1);
+    let out = r.run("open", 0);
+    assert!(out.errors.is_empty(), "{:?}", out.errors);
+    assert_eq!(r.host.items.get("金创药"), Some(&0));
+    assert_eq!(r.vars.get_int("G10", "").unwrap(), 1);
+    assert_eq!(r.vars.get_int("G11", "").unwrap(), 500);
+    assert!(r
+        .host
+        .msgs
+        .iter()
+        .any(|(_, t)| t.contains("alice") && t.contains("开张")));
+    // 无货再开店被拒
+    let out2 = r.run("open", 1);
+    assert_eq!(out2.say, vec!["背包里没有金创药可卖。"]);
+}
+
+#[test]
+fn shop_buy_and_accounting() {
+    let mut r = Rig::new(SHOP);
+    r.host.items.insert("金创药".into(), 1);
+    r.run("open", 0);
+    // 买家（同一宿主模拟）金币足量购买
+    r.host.items.insert("金币".into(), 500);
+    let out = r.run("buy", 1);
+    assert!(out.errors.is_empty(), "{:?}", out.errors);
+    assert_eq!(out.say, vec!["购买成功，欢迎再来。"]);
+    assert_eq!(r.host.items.get("金创药"), Some(&1));
+    assert_eq!(r.host.items.get("金币"), Some(&0));
+    assert_eq!(r.vars.get_int("G10", "").unwrap(), 0);
+    assert_eq!(r.vars.get_int("G12", "").unwrap(), 500);
+    // 售罄后再买被拒
+    let out2 = r.run("buy", 2);
+    assert_eq!(out2.say, vec!["无货或金币不足（单价 500）。"]);
+    // 账目展开 <$INT(G*)>
+    let out3 = r.run("status", 3);
+    assert!(out3.errors.is_empty());
+    assert!(r
+        .host
+        .msgs
+        .iter()
+        .any(|(_, t)| t.contains("G10=0") && t.contains("G12=500")));
+}
+
+#[test]
+fn shop_buy_without_listing() {
+    let mut r = Rig::new(SHOP);
+    r.host.items.insert("金币".into(), 500);
+    let out = r.run("buy", 0);
+    assert_eq!(out.say, vec!["无货或金币不足（单价 500）。"]);
+    assert_eq!(r.host.items.get("金币"), Some(&500));
+}

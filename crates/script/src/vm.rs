@@ -185,6 +185,7 @@ impl Program {
                         targets: Vec::new(),
                     });
                     let mut j = i;
+                    let mut exits = Vec::new();
                     while j < sec.flows.len() && sec.flows[j].rand == Some(n) {
                         targets.push(code.len());
                         emit_flow(
@@ -194,9 +195,18 @@ impl Program {
                             &mut says,
                             &mut else_says,
                         );
+                        // 分支（含 else 路径）结束后必须跳出随机组，不得串入下一分支
+                        exits.push(code.len());
+                        code.push(Instr::Jump(0));
                         j += 1;
                     }
+                    let end_at = code.len();
                     code.push(Instr::End);
+                    for e in exits {
+                        if let Instr::Jump(t) = &mut code[e] {
+                            *t = end_at;
+                        }
+                    }
                     if let Instr::RandPick { targets: t, .. } = &mut code[pick_at] {
                         *t = targets;
                     }

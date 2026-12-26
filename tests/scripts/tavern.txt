@@ -1,0 +1,36 @@
+; 酒馆等价场景脚本（净室自建，P4-T05）
+; 玩法：买酒（100 金币）→ 随机传闻（#RAND 三选一）→ 职业对话
+[@main]
+#SAY
+欢迎来到酒馆，<$USERNAME>！
+买酒请选 @buy，听传闻请选 @gossip。
+
+[@buy]
+#IF
+CHECKITEM 金币 100
+#ACT
+TAKE 金币 100
+GIVE 烧酒 1
+#SAY
+好酒一坛，请慢用。
+#ELSESAY
+金币不足，一坛烧酒 100 金币。
+
+[@gossip]
+#RAND 3
+#ACT
+SENDMSG 5 传闻：魔王岭近日有魔王出没。
+#RAND 3
+#ACT
+SENDMSG 5 传闻：安全区有高手在收徒。
+#RAND 3
+#ACT
+SENDMSG 5 传闻：酒馆老板藏了一张藏宝图。
+
+[@jobtalk]
+#IF
+CHECKJOB warrior
+#SAY
+战士当饮烈酒，壮胆气！
+#ELSESAY
+法师或道士？来杯清心茶吧。

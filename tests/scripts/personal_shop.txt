@@ -1,0 +1,39 @@
+; 个人商店等价场景脚本（净室自建，P4-T05）
+; 玩法：玩家用 G 变量记录库存，开店挂单，买家扣金币取货，卖家记账
+[@main]
+#SAY
+个人商店：@open 开店挂单，@buy 购买，@status 查看账目。
+
+[@open]
+#IF
+CHECKITEM 金创药 1
+#ACT
+TAKE 金创药 1
+SET G10 1
+SET G11 500
+SENDMSG 0 <$USERNAME> 的个人商店开张：金创药 500 金币。
+#SAY
+挂单成功：金创药 ×1，单价 500 金币。
+#ELSESAY
+背包里没有金创药可卖。
+
+[@buy]
+#IF
+EQUAL G10 1
+CHECKITEM 金币 500
+#ACT
+TAKE 金币 500
+GIVE 金创药 1
+SET G10 0
+INC G12 500
+SENDMSG 5 交易完成。
+#SAY
+购买成功，欢迎再来。
+#ELSESAY
+无货或金币不足（单价 500）。
+
+[@status]
+#ACT
+SENDMSG 5 当前库存标记 G10=<$INT(G10)>，累计收入 G12=<$INT(G12)>。
+#SAY
+账目已发送到消息栏。
