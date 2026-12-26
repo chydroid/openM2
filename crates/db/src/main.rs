@@ -4,6 +4,7 @@
 //!   openm2-db --db <sqlite路径|URL>            迁移+自检
 //!   openm2-db convert --from <URL> --to <URL>  互转（目标须为空），双端校验和一致
 //!   openm2-db checksum --db <URL>              打印规范化校验和
+//!   openm2-db import-accounts --old <旧库路径> --db <目标URL>  旧账号迁移（强制首登改密，ADR D4）
 
 use openm2_db::{convert, AccountStore};
 
@@ -34,6 +35,25 @@ async fn main() {
                 println!(
                     "convert: accounts={} characters={} checksum={}",
                     r.accounts, r.characters, r.checksum
+                );
+                Ok(())
+            }
+            .await
+        }
+        "import-accounts" => {
+            let (Some(old), Some(db)) = (arg_value(&args, "--old"), arg_value(&args, "--db"))
+            else {
+                eprintln!("usage: openm2-db import-accounts --old <旧库路径> --db <目标URL>");
+                std::process::exit(2);
+            };
+            async {
+                let store = AccountStore::open(&db).await.map_err(|e| e.to_string())?;
+                let r = openm2_db::import_accounts::import_accounts(&old, &store)
+                    .await
+                    .map_err(|e| e.to_string())?;
+                println!(
+                    "import-accounts: total={} imported={} skipped(existing={} disabled={} invalid={})",
+                    r.total, r.imported, r.skipped_existing, r.skipped_disabled, r.skipped_invalid
                 );
                 Ok(())
             }

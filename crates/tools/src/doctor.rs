@@ -16,10 +16,18 @@ pub struct Check {
 
 impl Check {
     fn pass(name: impl Into<String>, detail: impl Into<String>) -> Self {
-        Self { name: name.into(), ok: true, detail: detail.into() }
+        Self {
+            name: name.into(),
+            ok: true,
+            detail: detail.into(),
+        }
     }
     fn fail(name: impl Into<String>, detail: impl Into<String>) -> Self {
-        Self { name: name.into(), ok: false, detail: detail.into() }
+        Self {
+            name: name.into(),
+            ok: false,
+            detail: detail.into(),
+        }
     }
 }
 
@@ -96,9 +104,15 @@ pub fn check_wordlist(name: &str, text: &str) -> Check {
         .map(|(w, n)| format!("{w}×{n}"))
         .collect();
     if dups.is_empty() {
-        Check::pass(format!("words:{name}"), format!("{} unique words", words.len()))
+        Check::pass(
+            format!("words:{name}"),
+            format!("{} unique words", words.len()),
+        )
     } else {
-        Check::fail(format!("words:{name}"), format!("duplicates: {}", dups.join(", ")))
+        Check::fail(
+            format!("words:{name}"),
+            format!("duplicates: {}", dups.join(", ")),
+        )
     }
 }
 
@@ -107,7 +121,12 @@ pub fn summarize(checks: &[Check]) -> (bool, String) {
     let healthy = checks.iter().all(|c| c.ok);
     let mut text = String::new();
     for c in checks {
-        text.push_str(&format!("[{}] {} — {}\n", if c.ok { "OK" } else { "FAIL" }, c.name, c.detail));
+        text.push_str(&format!(
+            "[{}] {} — {}\n",
+            if c.ok { "OK" } else { "FAIL" },
+            c.name,
+            c.detail
+        ));
     }
     let fails = checks.iter().filter(|c| !c.ok).count();
     text.push_str(&format!(
@@ -129,7 +148,12 @@ mod tests {
 
     #[test]
     fn port_conflicts_and_zero() {
-        let cs = check_ports(&ports(&[("gate", 7000), ("sel", 7100), ("run", 7000), ("bad", 0)]));
+        let cs = check_ports(&ports(&[
+            ("gate", 7000),
+            ("sel", 7100),
+            ("run", 7000),
+            ("bad", 0),
+        ]));
         assert!(cs[0].ok);
         assert!(cs[1].ok);
         assert!(!cs[2].ok);

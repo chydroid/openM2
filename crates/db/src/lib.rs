@@ -7,6 +7,7 @@ pub mod account;
 pub mod character;
 pub mod convert;
 pub mod error;
+pub mod import_accounts;
 pub mod moderation;
 pub mod password;
 
