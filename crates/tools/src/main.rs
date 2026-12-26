@@ -7,8 +7,8 @@
 //! 合区交换格式见 docs/protocol/merge-zone.md（account|/char|/guild| 行文本）。
 
 use openm2_tools::{
-    add_need_level, batch_merge, dbc_to_sql, idx_sort, import_bytes, parse_dbc, parse_pak_txt,
-    to_png, GuildPolicy, IniKind, Wzl, ZoneData,
+    add_need_level, batch_merge, dbc_to_sql, decide_upgrade, idx_sort, import_bytes, parse_dbc,
+    parse_pak_txt, to_png, GuildPolicy, IniKind, IpDb, SoundTable, UpgradeDecision, Wzl, ZoneData,
 };
 
 fn main() {
@@ -20,6 +20,11 @@ fn main() {
         Some("wzl-info") => wzl_info_main(&args),
         Some("wzl-export") => wzl_export_main(&args),
         Some("pak-list") => pak_list_main(&args),
+        Some("ipdb-info") => ipdb_info_main(&args),
+        Some("ipdb-lookup") => ipdb_lookup_main(&args),
+        Some("ipdb-upgrade") => ipdb_upgrade_main(&args),
+        Some("sound-split") => sound_split_main(&args),
+        Some("sound-merge") => sound_merge_main(&args),
         _ => {
             eprintln!(
                 "usage: openm2-tools import-ini --kind gate|login|db <input.ini> [-o out.toml]\n\
@@ -324,6 +329,188 @@ fn merge_zone_main(args: &[String]) {
                 std::process::exit(1);
             }
             println!("merged {} zones -> {path}", all.len());
+        }
+        None => print!("{text}"),
+    }
+}
+
+fn read_ipdb(path: &str) -> IpDb {
+    let bytes = std::fs::read(path).unwrap_or_else(|e| {
+        eprintln!("read {path} failed: {e}");
+        std::process::exit(1);
+    });
+    IpDb::parse(&bytes).unwrap_or_else(|e| {
+        eprintln!("parse {path} failed: {e}");
+        std::process::exit(1);
+    })
+}
+
+fn ipdb_info_main(args: &[String]) {
+    // openm2-tools ipdb-info <qqwry.dat>
+    let Some(input) = args.get(2) else {
+        eprintln!("usage: openm2-tools ipdb-info <qqwry.dat>");
+        std::process::exit(2);
+    };
+    let db = read_ipdb(input);
+    println!("records: {}", db.count);
+    println!("version: {}", db.version);
+    match db.version_date {
+        Some((y, m, d)) => println!("version-date: {y:04}-{m:02}-{d:02}"),
+        None => println!("version-date: (unparsed)"),
+    }
+}
+
+fn ipdb_lookup_main(args: &[String]) {
+    // openm2-tools ipdb-lookup <qqwry.dat> <a.b.c.d>
+    let (Some(input), Some(ip_s)) = (args.get(2), args.get(3)) else {
+        eprintln!("usage: openm2-tools ipdb-lookup <qqwry.dat> <a.b.c.d>");
+        std::process::exit(2);
+    };
+    let Some(ip) = IpDb::ip_from_str(ip_s) else {
+        eprintln!("invalid ip: {ip_s}");
+        std::process::exit(2);
+    };
+    let db = read_ipdb(input);
+    let (country, area) = db.lookup(ip).unwrap_or_else(|e| {
+        eprintln!("lookup failed: {e}");
+        std::process::exit(1);
+    });
+    println!("{country}\t{area}");
+}
+
+fn ipdb_upgrade_main(args: &[String]) {
+    // openm2-tools ipdb-upgrade <current.dat> <candidate.dat> [-o out.dat]
+    let mut output: Option<String> = None;
+    let mut pos: Vec<&String> = Vec::new();
+    let mut i = 2;
+    while i < args.len() {
+        if args[i] == "-o" {
+            i += 1;
+            output = args.get(i).cloned();
+        } else {
+            pos.push(&args[i]);
+        }
+        i += 1;
+    }
+    let (Some(cur_path), Some(cand_path)) = (pos.first(), pos.get(1)) else {
+        eprintln!("usage: openm2-tools ipdb-upgrade <current.dat> <candidate.dat> [-o out.dat]");
+        std::process::exit(2);
+    };
+    let current = read_ipdb(cur_path);
+    let candidate = read_ipdb(cand_path);
+    let (decision, msg) = decide_upgrade(&current, &candidate);
+    match decision {
+        UpgradeDecision::Upgrade => {
+            println!("UPGRADE: {msg}");
+            if let Some(path) = output {
+                let bytes = std::fs::read(cand_path.as_str()).unwrap_or_else(|e| {
+                    eprintln!("read {cand_path} failed: {e}");
+                    std::process::exit(1);
+                });
+                if let Err(e) = std::fs::write(&path, &bytes) {
+                    eprintln!("write {path} failed: {e}");
+                    std::process::exit(1);
+                }
+                println!("成功更新IP数据库 -> {path}");
+            }
+        }
+        UpgradeDecision::NoUpgrade => println!("NO-UPGRADE: {msg}"),
+    }
+}
+
+fn read_sound(path: &str) -> SoundTable {
+    let bytes = std::fs::read(path).unwrap_or_else(|e| {
+        eprintln!("read {path} failed: {e}");
+        std::process::exit(1);
+    });
+    let t = if bytes.starts_with(b"OWSD") {
+        SoundTable::from_bytes(&bytes)
+    } else {
+        SoundTable::from_text(&String::from_utf8_lossy(&bytes))
+    };
+    t.unwrap_or_else(|e| {
+        eprintln!("parse {path} failed: {e}");
+        std::process::exit(1);
+    })
+}
+
+fn sound_split_main(args: &[String]) {
+    // openm2-tools sound-split <input.owsd|txt> --parts N -o <prefix>
+    let mut parts: Option<usize> = None;
+    let mut prefix: Option<String> = None;
+    let mut input: Option<String> = None;
+    let mut i = 2;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--parts" => {
+                i += 1;
+                parts = args.get(i).and_then(|s| s.parse().ok());
+            }
+            "-o" => {
+                i += 1;
+                prefix = args.get(i).cloned();
+            }
+            other => input = Some(other.to_string()),
+        }
+        i += 1;
+    }
+    let (Some(input), Some(parts), Some(prefix)) = (input, parts, prefix) else {
+        eprintln!("usage: openm2-tools sound-split <input> --parts N -o <prefix>");
+        std::process::exit(2);
+    };
+    let t = read_sound(&input);
+    let shards = t.split(parts).unwrap_or_else(|e| {
+        eprintln!("split failed: {e}");
+        std::process::exit(1);
+    });
+    for (i, (shard, (lo, hi))) in shards.iter().enumerate() {
+        let path = format!("{prefix}.{i}.txt");
+        if let Err(e) = std::fs::write(&path, shard.to_text()) {
+            eprintln!("write {path} failed: {e}");
+            std::process::exit(1);
+        }
+        println!(
+            "shard {i}: weapons {lo}..{hi}, {} entries -> {path}",
+            shard.entries.len()
+        );
+    }
+}
+
+fn sound_merge_main(args: &[String]) {
+    // openm2-tools sound-merge <file1> <file2> [...] [-o out.txt]
+    let mut output: Option<String> = None;
+    let mut inputs: Vec<String> = Vec::new();
+    let mut i = 2;
+    while i < args.len() {
+        if args[i] == "-o" {
+            i += 1;
+            output = args.get(i).cloned();
+        } else {
+            inputs.push(args[i].clone());
+        }
+        i += 1;
+    }
+    if inputs.len() < 2 {
+        eprintln!("usage: openm2-tools sound-merge <file1> <file2> [...] [-o out.txt]");
+        std::process::exit(2);
+    }
+    let tables: Vec<SoundTable> = inputs.iter().map(|p| read_sound(p)).collect();
+    let merged = SoundTable::merge(&tables).unwrap_or_else(|e| {
+        eprintln!("merge failed: {e}");
+        std::process::exit(1);
+    });
+    let text = merged.to_text();
+    match output {
+        Some(path) => {
+            if let Err(e) = std::fs::write(&path, &text) {
+                eprintln!("write {path} failed: {e}");
+                std::process::exit(1);
+            }
+            println!(
+                "merged {} files, {} entries -> {path}",
+                inputs.len(),
+                merged.entries.len()
+            );
         }
         None => print!("{text}"),
     }
