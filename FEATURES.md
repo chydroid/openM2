@@ -128,13 +128,13 @@
 
 ## F8 日志服务（LogDataServer → openm2-log）
 
-- [ ] F8.1 :10000 兼容接收（M2 结构化日志链路） | tests: replay/log/* | P3-T04
-- [ ] F8.2 日志分类存储（登录/交易/聊天/物品流转/元宝） | tests: log_storage_tests | P3-T04
-- [ ] F8.3 多条件查询 API + 契约测试 | tests: log_query_contract_tests | P3-T04
+- [x] F8.1 :10000 接收（原生 JSON-lines 链路；LFM2 .nlf 二进制兼容延后，log.md §1.2） | tests: replay/log/0001_ingest.jsonl（实机回放 ok=true+查库 3 条）, log::receiver::tests | P3-T04
+- [x] F8.2 日志分类存储（登录/交易/聊天/物品流转/元宝） | tests: log::store::tests（insert_roundtrip/file_db_migration_replayable） | P3-T04
+- [x] F8.3 多条件查询 API + 契约测试 | tests: log::store::tests::query_contract_multi_condition_and_time_range, limit_default_and_cap | P3-T04
 - [ ] F8.4 ServerList.txt 远程查询兼容（原工具可连或等价验收） | tests: log_legacy_query_tests | P3-T04
-- [ ] F8.5 日志导出 | tests: log_export_tests | P3-T04
+- [x] F8.5 日志导出 | tests: log::store::tests::export_jsonl_reimportable | P3-T04
 - [ ] F8.6 UI 日志查询页（检索/导出） | tests: ui_headless_log_query | P3-T06
-- [ ] F8.7 tracing 结构化字段与级别约定（conn_id/account/char/map） | tests: log_tracing_fields_tests | P3-T04
+- [x] F8.7 tracing 结构化字段与级别约定（conn_id/account/char/map） | tests: log::record::tests（full_fields_and_tracing_convention 等 3 项） | P3-T04
 
 ## F9 NPC 脚本引擎（M2 内嵌 + 远程Npc脚本服务器 → openm2-script）
 

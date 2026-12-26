@@ -1,10 +1,24 @@
 [package]
 name = "openm2-log"
-description = "日志服务（F8，P3-T04）"
+description = "日志服务：结构化接收/存储/查询/导出（F8，P3-T04）"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-# 规划依赖（§3.3）：openm2-core/proto/net。骨架暂不互引。
+# 规划依赖（§3.3）：sqlx SQLite（ADR-0003）+ tokio 网络；协议见 docs/protocol/log.md。
+
+[dependencies]
+thiserror.workspace = true
+tokio.workspace = true
+sqlx.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["test-util"] }
+
+[lib]
+name = "openm2_log"
+path = "src/lib.rs"
 
 [[bin]]
 name = "openm2-log"
