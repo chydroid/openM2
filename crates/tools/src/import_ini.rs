@@ -6,7 +6,9 @@
 //! - LoginSrv/Logsrv.ini → login.toml：[Server]→[login]、[DB]→[db]；ControlPassword 不导入（净室）；
 //! - DBServer/Dbsrc.ini → db.toml：[Setup]→[db]；
 //! - Mir200/!Setup.txt → m2.toml：[Server]→[m2]，其余段保留；附端口自检
-//!   （F12.6：非零/不重复/IDSPort 与 LoginSrv ServerPort 一致/日志口 10000）。
+//!   （F12.6：非零/不重复/IDSPort 与 LoginSrv ServerPort 一致/日志口 10000）；
+//! - 微端网关 Config.ini → update_gate.toml：[Setup]→[update_gate]（F11.6）；
+//!   !serverinfo.txt → 线路 TOML（import_serverinfo，复用 update.md §2 分组）。
 //!
 //! 值类型推断：纯整数 → integer；其余 → string。未知键保留（前缀注释标记来源）。
 
@@ -63,6 +65,8 @@ pub enum IniKind {
     Db,
     /// Mir200/!Setup.txt → m2.toml（F12.6，附端口自检）
     M2,
+    /// 微端网关 Config.ini → update_gate.toml（F11.6）
+    UpdateGate,
 }
 
 impl IniKind {
@@ -72,6 +76,7 @@ impl IniKind {
             "login" => Some(Self::Login),
             "db" => Some(Self::Db),
             "m2" => Some(Self::M2),
+            "update-gate" | "updategate" => Some(Self::UpdateGate),
             _ => None,
         }
     }
@@ -93,6 +98,10 @@ impl IniKind {
             },
             Self::M2 => match lower.as_str() {
                 "server" => "m2".into(),
+                other => other.into(),
+            },
+            Self::UpdateGate => match lower.as_str() {
+                "setup" => "update_gate".into(),
                 other => other.into(),
             },
         }
@@ -206,6 +215,38 @@ pub fn import_bytes(bytes: &[u8], kind: IniKind) -> ImportReport {
     import_ini(&ini, kind)
 }
 
+/// F11.6：!serverinfo.txt 导入结果（TOML `[[line]]` 表 + 线路数）。
+#[derive(Debug, Clone)]
+pub struct ServerInfoReport {
+    pub toml_text: String,
+    pub line_count: usize,
+}
+
+/// F11.6：微端 !serverinfo.txt（GBK）→ update-gate 线路 TOML。
+/// 复用 openm2-update 的 parse_serverinfo（update.md §2 关键字分组：
+/// 电信→telecom、联通→unicom、高防→highdefense、其余→default）。
+pub fn import_serverinfo(bytes: &[u8]) -> Result<ServerInfoReport, openm2_update::UpdateError> {
+    let text = decode_gbk(bytes);
+    let lines = openm2_update::parse_serverinfo(&text)?;
+    let mut arr = Vec::new();
+    for l in &lines {
+        let mut t = toml::map::Map::new();
+        t.insert("addr".into(), toml::Value::String(l.addr.clone()));
+        t.insert("port".into(), toml::Value::Integer(l.port as i64));
+        t.insert(
+            "group".into(),
+            toml::Value::String(format!("{:?}", l.group).to_ascii_lowercase()),
+        );
+        arr.push(toml::Value::Table(t));
+    }
+    let mut doc = toml::map::Map::new();
+    doc.insert("line".into(), toml::Value::Array(arr));
+    Ok(ServerInfoReport {
+        toml_text: toml::to_string_pretty(&toml::Value::Table(doc)).expect("toml serialize"),
+        line_count: lines.len(),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -282,7 +323,46 @@ mod tests {
         assert_eq!(IniKind::from_arg("login"), Some(IniKind::Login));
         assert_eq!(IniKind::from_arg("db"), Some(IniKind::Db));
         assert_eq!(IniKind::from_arg("m2"), Some(IniKind::M2));
+        assert_eq!(IniKind::from_arg("update-gate"), Some(IniKind::UpdateGate));
         assert_eq!(IniKind::from_arg("nope"), None);
+    }
+
+    /// F11.6：微端网关 Config.ini 真实样本键（[Setup]→[update_gate]）。
+    #[test]
+    fn updategate_mapping() {
+        let text = "[Setup]\nGateAddr=0.0.0.0\nGatePort=7008\nShowLog=1\nCheckTime=3000\n";
+        let report = import_ini(&parse_ini(text), IniKind::UpdateGate);
+        let doc: toml::Value = toml::from_str(&report.toml_text).unwrap();
+        assert_eq!(doc["update_gate"]["gateaddr"].as_str(), Some("0.0.0.0"));
+        assert_eq!(doc["update_gate"]["gateport"].as_integer(), Some(7008));
+        assert_eq!(doc["update_gate"]["showlog"].as_integer(), Some(1));
+        assert_eq!(doc["update_gate"]["checktime"].as_integer(), Some(3000));
+        assert!(report.dropped_keys.is_empty());
+    }
+
+    /// F11.6：!serverinfo.txt GBK 导入（真实样本行格式 + 四组关键字映射）。
+    #[test]
+    fn serverinfo_import_sample_and_groups() {
+        let text = ";微端IP:微端端口 关键字\n127.0.0.1:7009 默认\t0\n10.0.0.1:7009 电信\n10.0.0.2:7009 联通\n10.0.0.3:7009 高防\n";
+        let (gbk, _, _) = encoding_rs::GBK.encode(text);
+        let report = import_serverinfo(&gbk).unwrap();
+        assert_eq!(report.line_count, 4);
+        let doc: toml::Value = toml::from_str(&report.toml_text).unwrap();
+        let lines = doc["line"].as_array().unwrap();
+        assert_eq!(lines[0]["addr"].as_str(), Some("127.0.0.1"));
+        assert_eq!(lines[0]["port"].as_integer(), Some(7009));
+        assert_eq!(lines[0]["group"].as_str(), Some("default"));
+        assert_eq!(lines[1]["group"].as_str(), Some("telecom"));
+        assert_eq!(lines[2]["group"].as_str(), Some("unicom"));
+        assert_eq!(lines[3]["group"].as_str(), Some("highdefense"));
+    }
+
+    /// F11.6：非法行报错（缺 :port）；空文件/纯注释 → 0 线路。
+    #[test]
+    fn serverinfo_import_bad_and_empty() {
+        assert!(import_serverinfo(b"no-port-here kw\n").is_err());
+        let report = import_serverinfo(b"; only comment\n\n").unwrap();
+        assert_eq!(report.line_count, 0);
     }
 
     /// F12.5：Logsrv.ini 40+ 开关全量导入（真实样本键名，值取样本语义）。

@@ -15,7 +15,9 @@ pub use asset_tools::{
 pub use convert_dbc::{
     add_need_level, idx_sort, parse as parse_dbc, to_sql as dbc_to_sql, DbcError, Table as DbcTable,
 };
-pub use import_ini::{import_bytes, import_ini, parse_ini, ImportReport, IniKind};
+pub use import_ini::{
+    import_bytes, import_ini, import_serverinfo, parse_ini, ImportReport, IniKind, ServerInfoReport,
+};
 pub use ipdb::{decide_upgrade, IpDb, IpDbError, UpgradeDecision};
 pub use merge_zone::{batch_merge, merge_zones, GuildPolicy, MergeAudit, MergeError, ZoneData};
 pub use weapon_sound::{SoundEntry, SoundError, SoundTable};

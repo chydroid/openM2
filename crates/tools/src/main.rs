@@ -7,15 +7,16 @@
 //! 合区交换格式见 docs/protocol/merge-zone.md（account|/char|/guild| 行文本）。
 
 use openm2_tools::{
-    add_need_level, batch_merge, dbc_to_sql, decide_upgrade, idx_sort, import_bytes, pak_optimize,
-    parse_dbc, parse_pak_txt, to_png, GuildPolicy, IniKind, IpDb, Pak, PakFile, SoundTable,
-    UpgradeDecision, Wzl, ZoneData,
+    add_need_level, batch_merge, dbc_to_sql, decide_upgrade, idx_sort, import_bytes,
+    import_serverinfo, pak_optimize, parse_dbc, parse_pak_txt, to_png, GuildPolicy, IniKind, IpDb,
+    Pak, PakFile, SoundTable, UpgradeDecision, Wzl, ZoneData,
 };
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     match args.get(1).map(String::as_str) {
         Some("import-ini") => import_ini_main(&args),
+        Some("import-serverinfo") => import_serverinfo_main(&args),
         Some("merge-zone") => merge_zone_main(&args),
         Some("convert-dbc") => convert_dbc_main(&args),
         Some("wzl-info") => wzl_info_main(&args),
@@ -33,11 +34,57 @@ fn main() {
         Some("doctor") => doctor_main(&args),
         _ => {
             eprintln!(
-                "usage: openm2-tools import-ini --kind gate|login|db|m2 <input.ini> [-o out.toml]\n\
+                "usage: openm2-tools import-ini --kind gate|login|db|m2|update-gate <input.ini> [-o out.toml]\n\
+                 usage: openm2-tools import-serverinfo <!serverinfo.txt> [-o out.toml]\n\
                  usage: openm2-tools merge-zone --base <base.txt> --zone <id>=<file> [--policy rename|merge|reject] [-o out.txt]"
             );
             std::process::exit(2);
         }
+    }
+}
+
+fn import_serverinfo_main(args: &[String]) {
+    // openm2-tools import-serverinfo <!serverinfo.txt> [-o out.toml]
+    let mut input: Option<String> = None;
+    let mut output: Option<String> = None;
+    let mut i = 2;
+    while i < args.len() {
+        match args[i].as_str() {
+            "-o" => {
+                i += 1;
+                output = args.get(i).cloned();
+            }
+            other => input = Some(other.to_string()),
+        }
+        i += 1;
+    }
+    let Some(input) = input else {
+        eprintln!("usage: openm2-tools import-serverinfo <!serverinfo.txt> [-o out.toml]");
+        std::process::exit(2);
+    };
+    let bytes = match std::fs::read(&input) {
+        Ok(b) => b,
+        Err(e) => {
+            eprintln!("read {input} failed: {e}");
+            std::process::exit(1);
+        }
+    };
+    let report = match import_serverinfo(&bytes) {
+        Ok(r) => r,
+        Err(e) => {
+            eprintln!("parse serverinfo failed: {e}");
+            std::process::exit(1);
+        }
+    };
+    match output {
+        Some(path) => {
+            if let Err(e) = std::fs::write(&path, &report.toml_text) {
+                eprintln!("write {path} failed: {e}");
+                std::process::exit(1);
+            }
+            println!("imported {} lines -> {path}", report.line_count);
+        }
+        None => print!("{}", report.toml_text),
     }
 }
 
@@ -163,7 +210,7 @@ fn import_ini_main(args: &[String]) {
                 i += 1;
                 kind = args.get(i).and_then(|s| IniKind::from_arg(s));
                 if kind.is_none() {
-                    eprintln!("invalid --kind (gate|login|db|m2)");
+                    eprintln!("invalid --kind (gate|login|db|m2|update-gate)");
                     std::process::exit(2);
                 }
             }
@@ -181,7 +228,7 @@ fn import_ini_main(args: &[String]) {
     }
     let (Some(kind), Some(input)) = (kind, input) else {
         eprintln!(
-            "usage: openm2-tools import-ini --kind gate|login|db|m2 <input.ini> [-o output.toml] [--login-srv Logsrv.ini]"
+            "usage: openm2-tools import-ini --kind gate|login|db|m2|update-gate <input.ini> [-o output.toml] [--login-srv Logsrv.ini]"
         );
         std::process::exit(2);
     };
@@ -389,7 +436,10 @@ fn pak_convert_main(args: &[String]) {
                 eprintln!("expected name=file.openwzl, got '{}'", args[i]);
                 std::process::exit(2);
             };
-            entries.push(PakFile { name: name.to_string(), wzl: read_wzl(path) });
+            entries.push(PakFile {
+                name: name.to_string(),
+                wzl: read_wzl(path),
+            });
         }
         i += 1;
     }
@@ -438,7 +488,11 @@ fn pak_optimize_main(args: &[String]) {
         eprintln!("write {output} failed: {e}");
         std::process::exit(1);
     });
-    println!("optimized {input} -> {output}: {} -> {} bytes (saved {saved})", bytes.len(), out.len());
+    println!(
+        "optimized {input} -> {output}: {} -> {} bytes (saved {saved})",
+        bytes.len(),
+        out.len()
+    );
 }
 
 fn pak_info_main(args: &[String]) {
@@ -452,11 +506,18 @@ fn pak_info_main(args: &[String]) {
         std::process::exit(1);
     });
     let pak = Pak::from_bytes(&bytes).unwrap_or_else(|e| {
-        eprintln!("parse {input} failed: {e} (openpak format only; encrypted legacy PAK unsupported)");
+        eprintln!(
+            "parse {input} failed: {e} (openpak format only; encrypted legacy PAK unsupported)"
+        );
         std::process::exit(1);
     });
     for (i, e) in pak.entries.iter().enumerate() {
-        println!("[{i}] {} ({} images, title={})", e.name, e.wzl.images.len(), e.wzl.title);
+        println!(
+            "[{i}] {} ({} images, title={})",
+            e.name,
+            e.wzl.images.len(),
+            e.wzl.title
+        );
     }
     eprintln!("{} entries", pak.entries.len());
 }

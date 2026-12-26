@@ -176,7 +176,7 @@
 - [x] F11.3 线路智能分配（电信/联通/默认） | tests: update::tests::parse_lines, update::tests::hd_window_then_region | P5-T06
 - [x] F11.4 掉线重分配 | tests: update::tests::sticky_and_reassign | P5-T06
 - [x] F11.5 缓存/无缓存双模式 | tests: update::tests::cache_modes | P5-T06
-- [ ] F11.6 微端 Config.ini/!serverinfo.txt 导入映射 | tests: tools_import_ini_update_tests | P1-T10, P5-T06
+- [x] F11.6 微端 Config.ini/!serverinfo.txt 导入映射 | tests: tools::import_ini::tests::updategate_mapping, tools::import_ini::tests::serverinfo_import_sample_and_groups, tools::import_ini::tests::serverinfo_import_bad_and_empty（+真实样本 CLI 冒烟） | P1-T10, P5-T06
 - [ ] F11.7 客户端实机资源更新成功 | tests: e2e_update_real_client | P5-T06, P5-T11
 - [x] F11.8 UI 微端管理页（线路/缓存/更新进度） | tests: ui::micro_admin::tests::resources_lines_actions_exist, ui::micro_admin::tests::summary_and_crc_bad_flag, ui::micro_admin::tests::direct_and_repaired_scenes + headless micro.png/micro_tree.json | P5-T09
 

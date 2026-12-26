@@ -368,7 +368,10 @@ impl Pak {
             if !name_raw.is_ascii() {
                 return Err(AssetError::BadTitle);
             }
-            let end = name_raw.iter().position(|&b| b == 0).unwrap_or(PAK_NAME_LEN);
+            let end = name_raw
+                .iter()
+                .position(|&b| b == 0)
+                .unwrap_or(PAK_NAME_LEN);
             if end == 0 {
                 return Err(AssetError::BadTitle);
             }
@@ -558,8 +561,14 @@ mod tests {
     fn pak_roundtrip_multi_file() {
         let pak = Pak {
             entries: vec![
-                PakFile { name: "hum.openwzl".into(), wzl: wzl("hum", 1) },
-                PakFile { name: "weapon.openwzl".into(), wzl: wzl("weapon", 9) },
+                PakFile {
+                    name: "hum.openwzl".into(),
+                    wzl: wzl("hum", 1),
+                },
+                PakFile {
+                    name: "weapon.openwzl".into(),
+                    wzl: wzl("weapon", 9),
+                },
             ],
         };
         let bytes = pak.to_bytes().unwrap();
@@ -574,9 +583,18 @@ mod tests {
         let same = wzl("same", 5);
         let pak = Pak {
             entries: vec![
-                PakFile { name: "a.openwzl".into(), wzl: same.clone() },
-                PakFile { name: "b.openwzl".into(), wzl: same.clone() },
-                PakFile { name: "c.openwzl".into(), wzl: wzl("other", 7) },
+                PakFile {
+                    name: "a.openwzl".into(),
+                    wzl: same.clone(),
+                },
+                PakFile {
+                    name: "b.openwzl".into(),
+                    wzl: same.clone(),
+                },
+                PakFile {
+                    name: "c.openwzl".into(),
+                    wzl: wzl("other", 7),
+                },
             ],
         };
         let bytes = pak.to_bytes().unwrap();
@@ -612,7 +630,10 @@ mod tests {
     #[test]
     fn pak_errors_explicit() {
         let good = Pak {
-            entries: vec![PakFile { name: "a.openwzl".into(), wzl: wzl("a", 0) }],
+            entries: vec![PakFile {
+                name: "a.openwzl".into(),
+                wzl: wzl("a", 0),
+            }],
         };
         let bytes = good.to_bytes().unwrap();
         assert_eq!(Pak::from_bytes(&[]), Err(AssetError::UnsupportedFormat));
@@ -626,7 +647,10 @@ mod tests {
         // 名字超长/非 ASCII
         assert_eq!(
             Pak {
-                entries: vec![PakFile { name: "x".repeat(33), wzl: wzl("a", 0) }]
+                entries: vec![PakFile {
+                    name: "x".repeat(33),
+                    wzl: wzl("a", 0)
+                }]
             }
             .to_bytes(),
             Err(AssetError::BadTitle)

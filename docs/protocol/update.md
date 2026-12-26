@@ -44,7 +44,18 @@ OpenM2 行为规格：
 3. `invalidate(path)` 主动失效（资源热更）。
 4. 资源根目录之外的路径一律拒绝（目录穿越防护）。
 
-## 4. 延后项
+## 4. 配置导入映射（F11.6，P1-T10/P5-T06）
+
+- 微端网关 `Config.ini`（GBK，[Setup] GateAddr/GatePort/ShowLog/CheckTime）→
+  `update_gate.toml`：`openm2-tools import-ini --kind update-gate`，[Setup]→[update_gate]，
+  键小写、整数推断（与其余 IniKind 同规则）。
+- `!serverinfo.txt`（GBK，行格式 `ip:port 关键字`）→ 线路 TOML（`[[line]]` addr/port/group）：
+  `openm2-tools import-serverinfo`；解析复用 `openm2_update::parse_serverinfo`（§2 分组），
+  非法行报错退出，空文件/纯注释 → 0 线路。
+- 真实样本冒烟：`微端服务器/微端网关/{Config.ini,!serverinfo.txt}` →
+  gateport=7008 / 127.0.0.1:7009 default。
+
+## 5. 延后项
 
 - 实机登录器更新验收（需人工/真实登录器）→ 以单测 + TCP 回环集成测试替代（用户决策：测试集中自动化）。
 - FilePassword 口令校验与 pak.txt 清单解析在 P5-T08 launchgen 联动时补充。
