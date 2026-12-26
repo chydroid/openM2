@@ -1143,6 +1143,7 @@ dependencies = [
  "openm2-login",
  "openm2-m2",
  "openm2-proto",
+ "openm2-script",
  "rune",
  "thiserror",
  "tokio",

@@ -10,6 +10,10 @@ license.workspace = true
 name = "openm2_script"
 path = "src/lib.rs"
 
+[features]
+# 测试宿主 TestHost 对外可见（客户端等价场景对拍用；生产不启用）。
+test-support = []
+
 [dependencies]
 rhai.workspace = true
 wasmi.workspace = true

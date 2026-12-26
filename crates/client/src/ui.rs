@@ -47,6 +47,8 @@ pub struct AppState {
     pub fx: crate::combat_fx::FxState,
     /// 物品/装备面板（C-T08；I 键开关）。
     pub items: crate::item_ui::ItemUiState,
+    /// NPC 对话面板（C-T09；服务端 SAY 推送打开，数字键选项/Esc 关闭）。
+    pub npc: crate::npc_ui::NpcUiState,
     /// 攻击意图（C-T08；空格置位，外部驱动消费后发 run 线并清零）。
     pub attack_requested: bool,
     /// 帧时钟（毫秒；外部驱动每帧推进，特效生命周期用）。
@@ -71,6 +73,7 @@ impl Default for AppState {
             chat_send_requested: None,
             fx: crate::combat_fx::FxState::default(),
             items: crate::item_ui::ItemUiState::default(),
+            npc: crate::npc_ui::NpcUiState::default(),
             attack_requested: false,
             now_ms: 0,
         }
@@ -253,6 +256,16 @@ pub fn view(s: &AppState, _: &mut Cx<AppState>) -> El {
                     );
                 }
                 screen = screen.child(panel);
+            }
+            if s.npc.open {
+                let mut dlg = col().key("npc-dialog").gap(2.0);
+                for (i, line) in s.npc.panel_lines().iter().enumerate() {
+                    dlg = dlg.child(
+                        el().key(format!("npc-line-{i}"))
+                            .child(text(line).font(type_::BODY).color(t.text)),
+                    );
+                }
+                screen = screen.child(dlg);
             }
             screen
         }

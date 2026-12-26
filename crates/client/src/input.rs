@@ -4,6 +4,7 @@
 //! 相机跟随本机角色（网格以 hero 为中心，C-T05），移动钳制在地图边界内。
 //! Enter 开/发聊天，Esc 取消，Backspace 退格；聊天打开时屏蔽移动键。
 //! C-T08：空格 → 攻击意图 + 攻击动画；I 键开关物品面板；Esc 关面板。
+//! C-T09：NPC 对话打开时数字键 1-9 选项、Esc 关闭（屏蔽移动/攻击键）。
 
 use openm2_core::{Direction, MapPoint};
 use rune::{Key, KeyEvent};
@@ -59,6 +60,18 @@ pub fn handle_key(s: &mut AppState, ev: &KeyEvent) -> bool {
             Key::Text(t) => {
                 s.chat_buf.push_str(t);
                 true
+            }
+            _ => false,
+        }
+    } else if s.npc.open {
+        match &ev.key {
+            Key::Escape => {
+                s.npc.close();
+                true
+            }
+            Key::Text(t) if t.len() == 1 && t.as_bytes()[0].is_ascii_digit() => {
+                let n = (t.as_bytes()[0] - b'0') as usize;
+                s.npc.select(n)
             }
             _ => false,
         }
@@ -224,6 +237,31 @@ mod tests {
         assert!(handle_key(&mut s, &ev(Key::Text(" ".into()))));
         assert_eq!(s.chat_buf, " ");
         assert!(!s.attack_requested);
+    }
+
+    /// F13.14 验收：NPC 对话打开时数字键选项/Esc 关闭，屏蔽移动与攻击键。
+    #[test]
+    fn npc_dialog_keys() {
+        let mut s = world_state();
+        s.npc
+            .on_server_say("tavern", vec!["Buy @buy or gossip @gossip.".into()]);
+        // 数字键选项
+        assert!(handle_key(&mut s, &ev(Key::Text("2".into()))));
+        assert_eq!(s.npc.select_requested.as_deref(), Some("gossip"));
+        // 越界数字不消费
+        assert!(!handle_key(&mut s, &ev(Key::Text("9".into()))));
+        // 对话打开时移动/攻击键被屏蔽
+        assert!(!handle_key(&mut s, &ev(Key::Right)));
+        assert!(!handle_key(&mut s, &ev(Key::Text(" ".into()))));
+        assert!(!s.attack_requested);
+        assert_eq!(s.walk_requested, None);
+        // Esc 关闭
+        assert!(handle_key(&mut s, &ev(Key::Escape)));
+        assert!(!s.npc.open);
+        assert!(s.npc.close_requested);
+        // 关闭后移动键恢复
+        assert!(handle_key(&mut s, &ev(Key::Right)));
+        assert!(s.walk_requested.is_some());
     }
 
     /// 相机钳制函数边界。

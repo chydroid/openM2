@@ -7,6 +7,7 @@
 pub mod combat_fx;
 pub mod input;
 pub mod item_ui;
+pub mod npc_ui;
 pub mod session;
 pub mod ui;
 pub mod world;

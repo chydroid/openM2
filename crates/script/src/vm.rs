@@ -432,7 +432,7 @@ pub fn run(
     Ok(out)
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 pub mod tests_support {
     use super::*;
 

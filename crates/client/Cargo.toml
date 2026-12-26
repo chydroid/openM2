@@ -21,6 +21,7 @@ openm2-gate.workspace = true
 openm2-login.workspace = true
 openm2-db.workspace = true
 openm2-m2.workspace = true
+openm2-script = { workspace = true, features = ["test-support"] }
 tokio = { workspace = true, features = ["test-util"] }
 
 [lib]
