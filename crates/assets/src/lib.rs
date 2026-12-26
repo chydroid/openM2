@@ -3,10 +3,16 @@
 //! 素材策略（ADR 0005）：仓库只含自制/CC0 素材；版权 WZL/PAK 由用户自备、
 //! 本地导入，不入库不分发。sample-v0 全部像素由生成脚本确定性产出（CC0-1.0）。
 
+pub mod container;
+
 use std::collections::BTreeMap;
 use std::path::Path;
 
 use serde::Deserialize;
+
+pub use container::{
+    pak_optimize, parse_pak_txt, to_png, ContainerError, Image, Pak, PakEntry, PakFile, Wzl,
+};
 
 /// 资源文件名大小写规范化（§2.5：Linux/macOS 大小写敏感，统一小写索引）。
 pub fn normalize_asset_name(name: &str) -> String {
@@ -29,6 +35,8 @@ pub enum AssetError {
     License(String),
     #[error("duplicate entry name: {0}")]
     Duplicate(String),
+    #[error("container: {0}")]
+    Container(#[from] container::ContainerError),
 }
 
 /// 示例包清单（assets/sample-v0/manifest.json 同构）。
@@ -55,6 +63,9 @@ pub struct Sprite {
     pub name: String,
     pub width: u32,
     pub height: u32,
+    /// 绘制偏移（openwzl 记录 px/py；示例包恒 0）。
+    pub px: i16,
+    pub py: i16,
     pub pixels: Vec<u8>,
 }
 
@@ -131,6 +142,8 @@ impl SamplePack {
                 name: key.clone(),
                 width: e.width,
                 height: e.height,
+                px: 0,
+                py: 0,
                 pixels,
             };
             if sprites.insert(key.clone(), sprite).is_some() {
@@ -143,6 +156,40 @@ impl SamplePack {
     pub fn get(&self, name: &str) -> Option<&Sprite> {
         self.sprites.get(&normalize_asset_name(name))
     }
+}
+
+/// 用户自备 openpak 包导入（F13.7）：展开为小写索引 Sprite 表。
+/// 版权包由用户本地自备，不入库不分发（ADR 0005 D2）。
+pub fn import_user_pak(bytes: &[u8]) -> Result<BTreeMap<String, Sprite>, AssetError> {
+    let pak = container::Pak::from_bytes(bytes)?;
+    let mut out = BTreeMap::new();
+    for f in &pak.entries {
+        for (i, img) in f.wzl.images.iter().enumerate() {
+            let key = normalize_asset_name(&format!("{}/{i}", f.name));
+            out.insert(
+                key.clone(),
+                Sprite {
+                    name: key,
+                    width: u32::from(img.w),
+                    height: u32::from(img.h),
+                    px: img.px,
+                    py: img.py,
+                    pixels: img.rgba.clone(),
+                },
+            );
+        }
+    }
+    Ok(out)
+}
+
+/// 资源解析：用户包覆盖示例包兜底（ADR 0005 D2）。
+pub fn resolve_sprite<'a>(
+    user: &'a BTreeMap<String, Sprite>,
+    sample: &'a SamplePack,
+    name: &str,
+) -> Option<&'a Sprite> {
+    let key = normalize_asset_name(name);
+    user.get(&key).or_else(|| sample.get(&key))
 }
 
 #[cfg(test)]
@@ -194,6 +241,55 @@ mod tests {
         for (k, v) in &embedded.sprites {
             assert_eq!(from_dir.get(k).unwrap().pixels, v.pixels, "{k}");
         }
+    }
+
+    /// F13.7 验收：用户自备 openpak 导入 → 小写索引 + 像素/偏移一致。
+    #[test]
+    fn user_pak_import_roundtrip() {
+        let img = container::Image {
+            w: 2,
+            h: 2,
+            px: -3,
+            py: 5,
+            rgba: vec![7u8; 16],
+        };
+        let pak = container::Pak {
+            entries: vec![container::PakFile {
+                name: "Hum.openwzl".into(),
+                wzl: container::Wzl {
+                    title: "hum".into(),
+                    images: vec![img.clone()],
+                },
+            }],
+        };
+        let bytes = pak.to_bytes().unwrap();
+        let idx = import_user_pak(&bytes).unwrap();
+        let s = idx.get("hum.openwzl/0").unwrap();
+        assert_eq!((s.width, s.height, s.px, s.py), (2, 2, -3, 5));
+        assert_eq!(s.pixels, img.rgba);
+        // 非法容器显式报错
+        assert!(import_user_pak(b"XXXX").is_err());
+    }
+
+    /// 解析顺序：用户包覆盖示例包兜底。
+    #[test]
+    fn resolve_user_overrides_sample() {
+        let sample = SamplePack::sample_v0().unwrap();
+        let mut user = BTreeMap::new();
+        let custom = Sprite {
+            name: "tiles/grass".into(),
+            width: 1,
+            height: 1,
+            px: 0,
+            py: 0,
+            pixels: vec![9, 9, 9, 255],
+        };
+        user.insert("tiles/grass".to_string(), custom);
+        let got = resolve_sprite(&user, &sample, "Tiles/Grass").unwrap();
+        assert_eq!(got.pixels, vec![9, 9, 9, 255]);
+        // 用户未提供的资源回落示例包
+        assert!(resolve_sprite(&user, &sample, "hum/walk-0").is_some());
+        assert!(resolve_sprite(&user, &sample, "no/such").is_none());
     }
 
     /// 法务清单：非 CC0 许可拒绝入库加载。

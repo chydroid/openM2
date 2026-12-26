@@ -196,8 +196,8 @@
 - [x] F12.12 tools need-level（NeedLevel 计算） | tests: tools::convert_dbc::tests::need_level_derivation | P6-T06
 - [x] F12.13 tools weapon-sound（武器声效） | tests: tools::weapon_sound::tests::binary_roundtrip, tools::weapon_sound::tests::split_merge_roundtrip, tools::weapon_sound::tests::merge_dedup_and_conflict, tools::weapon_sound::tests::errors_explicit | P6-T06
 - [x] F12.14 tools ipdb-upgrade（IP 库升级） | tests: tools::ipdb::tests::upgrade_decision_rules, tools::ipdb::tests::version_date_parsing, tools::ipdb::tests::errors_explicit | P6-T06
-- [x] F12.15 tools wzl-view/convert（净室格式，自产样本往返一致） | tests: tools::asset_tools::tests::roundtrip_multi_image, tools::asset_tools::tests::roundtrip_large_image_multi_deflate_blocks, tools::asset_tools::tests::png_structure_and_checksums, tools::asset_tools::tests::validation_errors_explicit | P6-T07
-- [x] F12.16 tools pak-convert/optimize（净室格式） | tests: tools::asset_tools::tests::pak_roundtrip_multi_file, tools::asset_tools::tests::pak_dedup_and_optimize_idempotent, tools::asset_tools::tests::pak_errors_explicit + CLI 冒烟（pak-convert/pak-info/pak-optimize 幂等） | P6-T07
+- [x] F12.15 tools wzl-view/convert（净室格式，自产样本往返一致；C-T04 实现迁 assets 共用） | tests: assets::container::tests::roundtrip_multi_image, assets::container::tests::roundtrip_large_image_multi_deflate_blocks, assets::container::tests::png_structure_and_checksums, assets::container::tests::validation_errors_explicit | P6-T07
+- [x] F12.16 tools pak-convert/optimize（净室格式；C-T04 实现迁 assets 共用） | tests: assets::container::tests::pak_roundtrip_multi_file, assets::container::tests::pak_dedup_and_optimize_idempotent, assets::container::tests::pak_errors_explicit + CLI 冒烟（pak-convert/pak-info/pak-optimize 幂等） | P6-T07
 - [x] F12.17 tools filter-edit（名字/聊天过滤词编辑） | tests: tools::filter_edit::tests::list_dedup_and_comments_ignored, tools::filter_edit::tests::add_idempotent_and_appends, tools::filter_edit::tests::remove_case_insensitive_keeps_comments, tools::filter_edit::tests::add_remove_roundtrip + CLI 冒烟 | P6-T08
 - [x] F12.18 tools doctor（端口/配置/数据完整性一键体检） | tests: tools::doctor::tests::port_conflicts_and_zero, tools::doctor::tests::config_parse_and_required_keys, tools::doctor::tests::wordlist_duplicates_detected, tools::doctor::tests::all_green_summary + CLI 双场景冒烟（健康 exit 0/冲突 exit 1） | P7-T06
 - [x] F12.19 UI 工具面板（合区/转换/过滤编辑） | tests: ui::tool_panel::tests::sections_and_actions_exist, ui::tool_panel::tests::merged_scene_updates_audit, ui::tool_panel::tests::filtered_scene_adds_word | P6-T08
@@ -210,8 +210,8 @@
 - [x] F13.3 选角/建角界面（文本级） | tests: client::ui::tests::char_select_screen_and_state_machine, client::ui::tests::login_screen_elements_and_press | C-T01
 - [x] F13.4 headless 登录流程断言进三 OS CI（ci.yml 已接 client 冒烟+集成测试；实跑待远程） | tests: headless_login::headless_login_flow_to_char_select, headless_login::headless_login_failure_stays_on_login | C-T02
 - [x] F13.5 素材策略 ADR + 开源示例素材包 v0（法务清单自动校验；发布前人工法务复核另列风险登记册） | tests: assets::tests::sample_v0_embedded_loads, assets::tests::sample_v0_dir_load_matches_embedded, assets::tests::rejects_non_cc0_license | C-T03
-- [ ] F13.6 WZL 净室加载器（自产样本往返一致） | tests: assets_wzl_roundtrip_tests | C-T04
-- [ ] F13.7 PAK 净室加载器 + 用户自备包导入 | tests: assets_pak_import_tests | C-T04
+- [x] F13.6 WZL 净室加载器（自产样本往返一致；与 F12 工具共用 openm2-assets） | tests: assets::container::tests::roundtrip_multi_image, assets::container::tests::validation_errors_explicit | C-T04
+- [x] F13.7 PAK 净室加载器 + 用户自备包导入（不入库不分发，ADR 0005 D2） | tests: assets::container::tests::pak_roundtrip_multi_file, assets::tests::user_pak_import_roundtrip, assets::tests::resolve_user_overrides_sample | C-T04
 - [ ] F13.8 地图渲染 + AOI 视野 | tests: client_world_render_tests | C-T05
 - [ ] F13.9 角色精灵/行走动画（与 bot 行为一致） | tests: client_sprite_anim_tests | C-T05
 - [ ] F13.10 输入/键位/相机 + 三平台实机冒烟 | tests: client_input_smoke_3os | C-T06
