@@ -1,13 +1,19 @@
 //! openm2-script：Mir DSL 解析器 + 变量系统（F9.2/F9.3，P4-T02）。
 //! P4-T03 将实现字节码 VM + 命令注册表；Rhai/WASM 宿主在 P4-T07/T08。
 
+pub mod commands;
 pub mod error;
 pub mod parser;
+pub mod timer;
 pub mod vars;
+pub mod vm;
 
+pub use commands::register_batch1;
 pub use error::ScriptError;
 pub use parser::{parse, Cmd, Flow, Script, Section};
+pub use timer::TimerWheel;
 pub use vars::{parse_var, Series, VarStore};
+pub use vm::{Control, ExecCtx, Program, Registry, RunOutcome, ScriptHost};
 
 /// 识别 `[@标签]` 行（Mir DSL 最小骨架，§6.1）。
 pub fn parse_label(line: &str) -> Option<&str> {
