@@ -1,12 +1,29 @@
 [package]
 name = "openm2-client"
-description = "F13 跨平台游戏客户端占位（C 轨 §9.5，P2 结束后启动）"
+description = "F13 跨平台游戏客户端（C 轨 §9.5；C-T01 骨架：Rune 窗口 + Open 握手 + 登录/选角文本级）"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+autobins = false
 # 规划依赖（§3.3）：仅 openm2-core/proto/assets（Open 模式），不依赖服务端内部 crate。
-# rune 依赖与 ui 同 rev，C-T01 接线。本任务仅占位 lib。
+# rune 依赖与 ui 同 rev（workspace pin）。
+
+[dependencies]
+openm2-proto.workspace = true
+rune = { workspace = true }
+thiserror.workspace = true
+tokio.workspace = true
+
+[dev-dependencies]
+openm2-gate.workspace = true
+openm2-login.workspace = true
+openm2-db.workspace = true
+tokio = { workspace = true, features = ["test-util"] }
 
 [lib]
 name = "openm2_client"
 path = "src/lib.rs"
+
+[[bin]]
+name = "openm2-client"
+path = "src/bin/client.rs"

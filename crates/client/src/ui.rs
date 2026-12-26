@@ -1,0 +1,226 @@
+//! C-T01：文本级登录/选角界面（Rune；ASCII 文本，内嵌字体无 CJK 字形）。
+//!
+//! 纯状态机：网络由 session.rs 驱动（bin/测试外部接线），UI 只暴露意图标志
+//! （login_requested/select_requested）与展示状态。sel/run 线 ident 延后
+//! （m2.md §4），选角列表 C-T02 起从 2014 载荷解析，当前由外部注入。
+
+use rune::tok::{self, motion, type_};
+use rune::{col, el, text, Cx, El};
+
+/// 当前画面。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Screen {
+    Login,
+    CharSelect,
+}
+
+/// 客户端 UI 状态（文本级）。
+#[derive(Clone, Debug)]
+pub struct AppState {
+    pub screen: Screen,
+    pub account: String,
+    pub password: String,
+    /// 状态栏文本（错误码/提示；ASCII）。
+    pub message: String,
+    /// 选角列表（名字；C-T02 起从 2014 载荷解析）。
+    pub chars: Vec<String>,
+    pub selected: Option<usize>,
+    /// Login 按钮意图（外部驱动消费后清零）。
+    pub login_requested: bool,
+    /// 选角按钮意图（外部驱动消费后清零）。
+    pub select_requested: bool,
+}
+
+impl Default for AppState {
+    fn default() -> Self {
+        Self {
+            screen: Screen::Login,
+            account: String::new(),
+            password: String::new(),
+            message: "Open mode: connect to OpenM2 gate".into(),
+            chars: Vec::new(),
+            selected: None,
+            login_requested: false,
+            select_requested: false,
+        }
+    }
+}
+
+impl AppState {
+    /// 登录成功：进入选角画面（外部驱动调用）。
+    pub fn on_login_ok(&mut self, chars: Vec<String>) {
+        self.screen = Screen::CharSelect;
+        self.chars = chars;
+        self.selected = None;
+        self.message = "login ok: select a character".into();
+        self.login_requested = false;
+    }
+
+    /// 登录失败：停留登录画面并显示错误（外部驱动调用）。
+    pub fn on_login_err(&mut self, msg: &str) {
+        self.message = msg.to_string();
+        self.login_requested = false;
+    }
+}
+
+fn button(key: &str, label: &str, t: &tok::Theme) -> El {
+    el().key(key)
+        .role("button")
+        .label(label)
+        .focusable(true)
+        .size(140.0, 28.0)
+        .radius(6.0)
+        .fill(tok::accent(0, true))
+        .motion(motion::SNAPPY)
+        .child(text(label).font(type_::BODY).color(t.text))
+}
+
+pub fn view(s: &AppState, _: &mut Cx<AppState>) -> El {
+    let t = tok::theme(true);
+    let title = text("OpenM2 Client (Open mode)")
+        .font(type_::TITLE)
+        .color(t.text);
+    let status = text(&s.message).font(type_::BODY).color(t.text);
+    let body = match s.screen {
+        Screen::Login => {
+            let acct = text(format!(
+                "Account: {}",
+                if s.account.is_empty() {
+                    "<empty>"
+                } else {
+                    &s.account
+                }
+            ))
+            .font(type_::BODY)
+            .color(t.text);
+            let pwd = text(format!(
+                "Password: {}",
+                if s.password.is_empty() {
+                    "<empty>"
+                } else {
+                    "********"
+                }
+            ))
+            .font(type_::BODY)
+            .color(t.text);
+            let login = button("login-btn", "Login", &t)
+                .on_press(|s: &mut AppState| s.login_requested = true);
+            col()
+                .key("login-screen")
+                .gap(10.0)
+                .child(acct)
+                .child(pwd)
+                .child(login)
+        }
+        Screen::CharSelect => {
+            let mut list = col().key("char-list").gap(8.0);
+            for (i, name) in s.chars.iter().enumerate() {
+                let mark = if s.selected == Some(i) { "*" } else { " " };
+                let b = button(&format!("char-{i}"), &format!("{mark} {name}"), &t).on_press(
+                    move |s: &mut AppState| {
+                        s.selected = Some(i);
+                        s.select_requested = true;
+                    },
+                );
+                list = list.child(b);
+            }
+            let create = button("create-btn", "New Character", &t);
+            col()
+                .key("char-select-screen")
+                .gap(10.0)
+                .child(list)
+                .child(create)
+        }
+    };
+    col()
+        .key("client-root")
+        .w_full()
+        .h_full()
+        .center()
+        .gap(16.0)
+        .fill(t.bg)
+        .child(title)
+        .child(status)
+        .child(body)
+}
+
+/// headless 场景：登录画面预填账号（演示/测试共用）。
+pub fn scene_login_filled(s: &mut AppState) {
+    s.account = "demo01".into();
+    s.password = "pw123abc".into();
+}
+
+/// headless 场景：选角画面（两个演示角色）。
+pub fn scene_char_select(s: &mut AppState) {
+    s.on_login_ok(vec!["HeroA".into(), "HeroB".into()]);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rune::{Env, Runtime};
+
+    fn runtime(s: AppState) -> Runtime<AppState> {
+        let env = Env {
+            system_dark: true,
+            scale: 2.0,
+        };
+        let mut rt = Runtime::new(s, view, (420.0, 360.0), env);
+        rt.frame(0.0);
+        rt
+    }
+
+    /// C-T01：登录画面元素齐全；Login 按下置意图标志。
+    #[test]
+    fn login_screen_elements_and_press() {
+        let mut rt = runtime(AppState::default());
+        assert!(rt.find("client-root").is_some());
+        assert!(rt.find("login-screen").is_some());
+        assert!(rt.find("login-btn").is_some());
+        assert!(!rt.state.login_requested);
+        let (x, y) = rt.find("login-btn").unwrap();
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        for _ in 0..10 {
+            rt.frame(1.0 / 60.0);
+        }
+        assert!(rt.state.login_requested);
+    }
+
+    /// C-T01：选角画面列表/按下选中；on_login_ok/on_login_err 状态机。
+    #[test]
+    fn char_select_screen_and_state_machine() {
+        let mut s = AppState::default();
+        s.on_login_ok(vec!["HeroA".into(), "HeroB".into()]);
+        assert_eq!(s.screen, Screen::CharSelect);
+        let mut rt = runtime(s);
+        assert!(rt.find("char-select-screen").is_some());
+        assert!(rt.find("char-list").is_some());
+        assert!(rt.find("char-0").is_some());
+        assert!(rt.find("char-1").is_some());
+        assert!(rt.find("create-btn").is_some());
+        let (x, y) = rt.find("char-1").unwrap();
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        for _ in 0..10 {
+            rt.frame(1.0 / 60.0);
+        }
+        assert_eq!(rt.state.selected, Some(1));
+        assert!(rt.state.select_requested);
+        // 登录失败回退
+        let mut s2 = AppState::default();
+        s2.on_login_err("503 wrong password");
+        assert_eq!(s2.screen, Screen::Login);
+        assert!(s2.message.contains("503"));
+    }
+
+    /// a11y 树暴露按钮与标题（headless 断言基础，C-T02 进 CI）。
+    #[test]
+    fn accessibility_tree_exposes_controls() {
+        let rt = runtime(AppState::default());
+        let json = rt.accessibility_json().to_string();
+        assert!(json.contains("Login"));
+        assert!(json.contains("button"));
+        assert!(json.contains("OpenM2 Client"));
+    }
+}

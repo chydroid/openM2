@@ -1130,6 +1130,15 @@ dependencies = [
 [[package]]
 name = "openm2-client"
 version = "0.0.1"
+dependencies = [
+ "openm2-db",
+ "openm2-gate",
+ "openm2-login",
+ "openm2-proto",
+ "rune",
+ "thiserror",
+ "tokio",
+]
 
 [[package]]
 name = "openm2-core"

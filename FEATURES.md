@@ -205,10 +205,10 @@
 
 ## F13 跨平台游戏客户端（新增，C 轨 → openm2-client）
 
-- [ ] F13.1 Rune 窗口骨架 + 三 OS 构建绿 | tests: client_build_3os_ci | C-T01
-- [ ] F13.2 Open 握手 + 登录（文本级） | tests: client_open_login_tests | C-T01
-- [ ] F13.3 选角/建角界面（文本级） | tests: client_char_select_tests | C-T01
-- [ ] F13.4 headless 登录流程断言进三 OS CI | tests: client_headless_login_ci | C-T02
+- [ ] F13.1 Rune 窗口骨架 + 三 OS 构建绿（骨架+Windows 构建绿已验；三 OS 待远程 CI 实跑，当前仅本地 git） | tests: client_build_3os_ci | C-T01
+- [x] F13.2 Open 握手 + 登录（文本级） | tests: client::session::tests::session_register_and_login, client::session::tests::wrong_password_fails_with_503 | C-T01
+- [x] F13.3 选角/建角界面（文本级） | tests: client::ui::tests::char_select_screen_and_state_machine, client::ui::tests::login_screen_elements_and_press | C-T01
+- [x] F13.4 headless 登录流程断言进三 OS CI（ci.yml 已接 client 冒烟+集成测试；实跑待远程） | tests: headless_login::headless_login_flow_to_char_select, headless_login::headless_login_failure_stays_on_login | C-T02
 - [ ] F13.5 素材策略 ADR + 开源示例素材包 v0（法务审查） | tests: assets_sample_v0_load_tests | C-T03
 - [ ] F13.6 WZL 净室加载器（自产样本往返一致） | tests: assets_wzl_roundtrip_tests | C-T04
 - [ ] F13.7 PAK 净室加载器 + 用户自备包导入 | tests: assets_pak_import_tests | C-T04

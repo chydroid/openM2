@@ -137,6 +137,18 @@ jobs:
           grep -q 'scam \[selected\]' tools_tree.json
           grep -q 'idx_sorted=YES need_level=YES' tools_tree.json
 
+      # C-T01/C-T02：客户端登录/选角 headless 冒烟（PNG + 元素树断言；
+      # 真实 TCP 登录流程断言在 cargo test --workspace 的 headless_login 集成测试）
+      - name: UI headless smoke (C client)
+        run: |
+          cargo run -p openm2-client --bin openm2-client -- --snap client_login.png --scene login
+          cargo run -p openm2-client --bin openm2-client -- --tree client_login_tree.json --scene login
+          cargo run -p openm2-client --bin openm2-client -- --tree client_char_tree.json --scene char-select
+          test -s client_login.png
+          grep -q 'login-btn' client_login_tree.json
+          grep -q 'char-select-screen' client_char_tree.json
+          grep -q 'create-btn' client_char_tree.json
+
       - name: Upload headless artifacts
         if: always()
         uses: actions/upload-artifact@v4
@@ -161,6 +173,9 @@ jobs:
             engine_p4_tree.json
             tools.png
             tools_tree.json
+            client_login.png
+            client_login_tree.json
+            client_char_tree.json
           if-no-files-found: warn
 
       - name: FEATURES matrix check
