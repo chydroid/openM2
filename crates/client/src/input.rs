@@ -1,0 +1,199 @@
+//! C-T06：输入/键位/相机（F13.10，文本级）。
+//!
+//! 键位：方向键/WASD → 8 向移动意图（walk_requested，外部驱动消费后发 run 线）；
+//! 相机跟随本机角色（网格以 hero 为中心，C-T05），移动钳制在地图边界内。
+//! Enter 开/发聊天，Esc 取消，Backspace 退格；聊天打开时屏蔽移动键。
+
+use openm2_core::{Direction, MapPoint};
+use rune::{Key, KeyEvent};
+
+use crate::ui::{AppState, Screen};
+
+/// 键位 → 方向（方向键与 WASD 双套；斜向由外部组合键驱动，文本级先交付 4 正方向）。
+pub fn key_to_direction(key: &Key) -> Option<Direction> {
+    match key {
+        Key::Up => Some(Direction::Up),
+        Key::Right => Some(Direction::Right),
+        Key::Down => Some(Direction::Down),
+        Key::Left => Some(Direction::Left),
+        Key::Text(t) => match t.to_ascii_lowercase().as_str() {
+            "w" => Some(Direction::Up),
+            "d" => Some(Direction::Right),
+            "s" => Some(Direction::Down),
+            "a" => Some(Direction::Left),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// 相机跟随：移动后 hero 钳制在地图边界内（网格中心即相机）。
+pub fn clamp_to_map(p: MapPoint, w: i32, h: i32) -> MapPoint {
+    MapPoint::new(p.x.clamp(0, w - 1), p.y.clamp(0, h - 1))
+}
+
+/// 键盘事件处理（AppSpec.on_key 接线）。返回 true 表示已消费。
+pub fn handle_key(s: &mut AppState, ev: &KeyEvent) -> bool {
+    if s.screen != Screen::World {
+        return false;
+    }
+    if s.chat_open {
+        match &ev.key {
+            Key::Enter => {
+                if !s.chat_buf.is_empty() {
+                    s.chat_send_requested = Some(std::mem::take(&mut s.chat_buf));
+                }
+                s.chat_open = false;
+                true
+            }
+            Key::Escape => {
+                s.chat_buf.clear();
+                s.chat_open = false;
+                true
+            }
+            Key::Backspace => {
+                s.chat_buf.pop();
+                true
+            }
+            Key::Text(t) => {
+                s.chat_buf.push_str(t);
+                true
+            }
+            _ => false,
+        }
+    } else {
+        match &ev.key {
+            Key::Enter => {
+                s.chat_open = true;
+                true
+            }
+            k => {
+                if let Some(dir) = key_to_direction(k) {
+                    let next = clamp_to_map(s.world.hero.step(dir), s.world.map_w, s.world.map_h);
+                    if next != s.world.hero {
+                        s.world.hero = next;
+                        s.walk_requested = Some(dir);
+                    }
+                    true
+                } else {
+                    false
+                }
+            }
+        }
+    }
+}
+
+/// AppSpec.on_key 适配（Tx 未用：意图标志由外部驱动消费）。
+pub fn on_key(s: &mut AppState, ev: &KeyEvent, _: &mut rune::Tx) -> bool {
+    handle_key(s, ev)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rune::Mods;
+
+    fn ev(key: Key) -> KeyEvent {
+        KeyEvent {
+            key,
+            mods: Mods::default(),
+        }
+    }
+
+    fn world_state() -> AppState {
+        let mut s = AppState::default();
+        s.on_enter_world();
+        s
+    }
+
+    /// F13.10 验收：方向键/WASD 双套键位映射 4 正方向。
+    #[test]
+    fn keymap_arrows_and_wasd() {
+        assert_eq!(key_to_direction(&Key::Up), Some(Direction::Up));
+        assert_eq!(key_to_direction(&Key::Right), Some(Direction::Right));
+        assert_eq!(key_to_direction(&Key::Down), Some(Direction::Down));
+        assert_eq!(key_to_direction(&Key::Left), Some(Direction::Left));
+        for (c, d) in [
+            ('w', Direction::Up),
+            ('d', Direction::Right),
+            ('s', Direction::Down),
+            ('a', Direction::Left),
+        ] {
+            assert_eq!(
+                key_to_direction(&Key::Text(c.to_string())),
+                Some(d),
+                "key {c}"
+            );
+            assert_eq!(
+                key_to_direction(&Key::Text(c.to_ascii_uppercase().to_string())),
+                Some(d),
+                "key {c} uppercase"
+            );
+        }
+        assert_eq!(key_to_direction(&Key::Text("x".into())), None);
+        assert_eq!(key_to_direction(&Key::Escape), None);
+    }
+
+    /// F13.10 验收：移动置意图 + 相机跟随 + 边界钳制（不越界、不置意图）。
+    #[test]
+    fn walk_moves_hero_and_clamps_at_bounds() {
+        let mut s = world_state();
+        let start = s.world.hero;
+        assert!(handle_key(&mut s, &ev(Key::Right)));
+        assert_eq!(s.world.hero, start.step(Direction::Right));
+        assert_eq!(s.walk_requested, Some(Direction::Right));
+        s.walk_requested = None;
+        // 走到右边界后钳制：位置不变、无意图
+        s.world.hero = MapPoint::new(s.world.map_w - 1, start.y);
+        assert!(handle_key(&mut s, &ev(Key::Right)));
+        assert_eq!(s.world.hero.x, s.world.map_w - 1);
+        assert_eq!(s.walk_requested, None);
+        // 非世界画面不消费
+        let mut login = AppState::default();
+        assert!(!handle_key(&mut login, &ev(Key::Right)));
+    }
+
+    /// F13.10 验收：聊天输入流（Enter 开 → 文本累积 → Enter 发送 → Esc 取消）。
+    #[test]
+    fn chat_open_type_send_and_cancel() {
+        let mut s = world_state();
+        assert!(handle_key(&mut s, &ev(Key::Enter)));
+        assert!(s.chat_open);
+        // 聊天打开时移动键被屏蔽（'a' 进聊天缓冲而非移动）
+        for c in ["h", "i", "a"] {
+            assert!(handle_key(&mut s, &ev(Key::Text(c.into()))));
+        }
+        assert_eq!(s.chat_buf, "hia");
+        assert_eq!(s.walk_requested, None);
+        assert!(handle_key(&mut s, &ev(Key::Backspace)));
+        assert_eq!(s.chat_buf, "hi");
+        assert!(handle_key(&mut s, &ev(Key::Enter)));
+        assert!(!s.chat_open);
+        assert_eq!(s.chat_send_requested.as_deref(), Some("hi"));
+        assert!(s.chat_buf.is_empty());
+        // 取消：Esc 清空不发送
+        assert!(handle_key(&mut s, &ev(Key::Enter)));
+        assert!(handle_key(&mut s, &ev(Key::Text("x".into()))));
+        assert!(handle_key(&mut s, &ev(Key::Escape)));
+        assert!(!s.chat_open);
+        assert!(s.chat_buf.is_empty());
+        assert_eq!(s.chat_send_requested.as_deref(), Some("hi"));
+        // 空缓冲 Enter 不产生发送意图
+        assert!(handle_key(&mut s, &ev(Key::Enter)));
+        assert!(handle_key(&mut s, &ev(Key::Enter)));
+        assert_eq!(s.chat_send_requested.as_deref(), Some("hi"));
+    }
+
+    /// 相机钳制函数边界。
+    #[test]
+    fn clamp_bounds() {
+        assert_eq!(
+            clamp_to_map(MapPoint::new(-3, 200), 100, 100),
+            MapPoint::new(0, 99)
+        );
+        assert_eq!(
+            clamp_to_map(MapPoint::new(50, 50), 100, 100),
+            MapPoint::new(50, 50)
+        );
+    }
+}

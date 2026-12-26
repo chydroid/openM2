@@ -4,6 +4,7 @@
 //! 双客户端路线（路线规划 §3.5）：本客户端走 Open 模式；旧 Windows 客户端
 //! 经兼容模式并存。sel/run 线 ident 表延后（m2.md §4），C-T02 起接选角网络。
 
+pub mod input;
 pub mod session;
 pub mod ui;
 pub mod world;

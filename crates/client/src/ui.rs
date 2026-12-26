@@ -35,6 +35,14 @@ pub struct AppState {
     pub select_requested: bool,
     /// 世界画面状态（C-T05；选角确认后进入）。
     pub world: WorldState,
+    /// 移动意图（C-T06；外部驱动消费后发 run 线并清零）。
+    pub walk_requested: Option<openm2_core::Direction>,
+    /// 聊天输入打开（C-T06；Enter 开/发，Esc 取消）。
+    pub chat_open: bool,
+    /// 聊天输入缓冲。
+    pub chat_buf: String,
+    /// 聊天发送意图（外部驱动消费后清零）。
+    pub chat_send_requested: Option<String>,
 }
 
 impl Default for AppState {
@@ -49,6 +57,10 @@ impl Default for AppState {
             login_requested: false,
             select_requested: false,
             world: WorldState::default(),
+            walk_requested: None,
+            chat_open: false,
+            chat_buf: String::new(),
+            chat_send_requested: None,
         }
     }
 }
@@ -192,7 +204,19 @@ pub fn view(s: &AppState, _: &mut Cx<AppState>) -> El {
             ))
             .font(type_::BODY)
             .color(t.text);
-            col().key("world-screen").gap(8.0).child(grid).child(info)
+            let chat = text(if s.chat_open {
+                format!("chat> {}_", s.chat_buf)
+            } else {
+                "chat: press Enter".to_string()
+            })
+            .font(type_::BODY)
+            .color(t.text);
+            col()
+                .key("world-screen")
+                .gap(8.0)
+                .child(grid)
+                .child(info)
+                .child(el().key("chat-line").child(chat))
         }
     };
     col()

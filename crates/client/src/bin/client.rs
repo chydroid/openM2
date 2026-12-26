@@ -19,6 +19,9 @@ fn main() {
             ("char-select", scene_char_select),
             ("world", scene_world),
         ],
-        ..AppSpec::new("OpenM2 Client", (420.0, 360.0), AppState::default, view)
+        ..AppSpec {
+            on_key: Some(openm2_client::input::on_key),
+            ..AppSpec::new("OpenM2 Client", (420.0, 360.0), AppState::default, view)
+        }
     });
 }
