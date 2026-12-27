@@ -16,16 +16,22 @@
 //! - `openm2_plugin_sdk::{parse_payload, encode_payload}`（插件事件 payload 编解码）
 //! - `openm2_assets::{Wzl::from_bytes, Pak::from_bytes, pak_optimize}`（openwzl/openpak 容器）
 //! - `openm2_tools::weapon_sound::SoundTable::{from_bytes, from_text}`（OWSD 声效表）
-//! - `openm2_tools::import_ini::decode_gbk`（GBK→UTF-8 边界转码）
+//! - `openm2_tools::import_ini::{decode_gbk, import_bytes, IniKind::from_arg}`（GBK→TOML 导入）
+//! - `openm2_tools::{filter_edit, doctor}`（词表编辑/开区体检纯逻辑）
+//! - `openm2_tools::ipdb::{parse_version_date, IpDb::ip_from_str, decide_upgrade}`（IP 库辅助）
+//! - `openm2_assets::import_user_pak`（用户自备 openpak 展开为 Sprite 索引）
 //!
 //! 不变量：任意输入不得 panic；`parse_ini`/`parse_list` 确定性（同输入同输出）；
 //! `ZoneData::parse` 成功时导出→再解析往返一致；GBK 转码任意字节不 panic；
 //! launchgen 合法配置的 `render_list` 产物可被 `parse_list` 接受；
 //! `parse_payload` 与 `encode_payload` 往返一致；合法 Wzl/Pak/SoundTable
-//! 序列化→解析往返一致，`pak_optimize` 产物可再解析且内容不变。
+//! 序列化→解析往返一致，`pak_optimize` 产物可再解析且内容不变；
+//! `filter_edit::add` 幂等、`remove` 后词表不含该词；`import_bytes` 确定性；
+//! 合法 IP 四段串 `ip_from_str` 往返一致；`decide_upgrade` 自比对不升级；
+//! `import_user_pak` 合法 pak 展开精灵数 = 图像总数且像素尺寸一致。
 //! 确定性：xorshift64 PRNG（固定种子），同 seed 输出逐位可复现。
 
-use openm2_assets::{Image, Pak, PakFile, Wzl, pak_optimize, parse_pak_txt};
+use openm2_assets::{Image, Pak, PakFile, Wzl, import_user_pak, pak_optimize, parse_pak_txt};
 use openm2_center::parse_gate_list;
 use openm2_gate::IpBlocklist;
 use openm2_launchgen::{
@@ -36,10 +42,11 @@ use openm2_listsrv::{gbk_to_utf8, parse_list, parse_setup};
 use openm2_log::LogRecord;
 use openm2_plugin_sdk::{encode_payload, parse_payload};
 use openm2_tools::convert_dbc;
-use openm2_tools::import_ini::{decode_gbk, parse_ini};
-use openm2_tools::ipdb::IpDb;
+use openm2_tools::import_ini::{IniKind, decode_gbk, import_bytes, parse_ini};
+use openm2_tools::ipdb::{IpDb, UpgradeDecision, decide_upgrade, parse_version_date};
 use openm2_tools::merge_zone::ZoneData;
 use openm2_tools::weapon_sound::{SoundEntry, SoundTable};
+use openm2_tools::{doctor, filter_edit};
 use openm2_update::parse_serverinfo;
 
 const DEFAULT_CASES: usize = 5_000;
@@ -242,6 +249,66 @@ const IPLIST_TOKENS: &[&str] = &[
 // 字段内不洒 `\t`（encode_payload 契约：字段以 `\t` 分隔）。
 const PAYLOAD_FIELD_TOKENS: &[&str] = &["", "alice", "100", "levelup", "中文字段"];
 
+const WORD_TOKENS: &[&str] = &[
+    "",
+    "  ",
+    "#note",
+    ";note",
+    "BadWord",
+    "badword",
+    "外挂",
+    "  Speed  ",
+    "speed",
+    "admin",
+];
+
+const CONFIG_TOKENS: &[&str] = &[
+    "[a]",
+    "b = 1",
+    "x = \"s\"",
+    "a.b = 2",
+    "[x]",
+    "y = true",
+    "not toml =",
+    "",
+    "#c",
+];
+
+const KIND_TOKENS: &[&str] = &[
+    "gate",
+    "login",
+    "db",
+    "m2",
+    "update-gate",
+    "updategate",
+    "bogus",
+    "",
+];
+
+const VERSION_TOKENS: &[&str] = &[
+    "2023年05月24日IP数据",
+    "2023年13月01日",
+    "2023年05月32日",
+    "年",
+    "2023年月日",
+    "abc年1月1日",
+    "2023年05月24日",
+    "",
+];
+
+const IP_TOKENS: &[&str] = &[
+    "1.2.3.4",
+    "255.255.255.255",
+    "256.1.1.1",
+    "1.2.3",
+    "1.2.3.4.5",
+    "a.b.c.d",
+    "",
+    "0.0.0.0",
+    "1.2.3.4 ",
+    " 1.2.3.4",
+];
+
 const SOUND_TOKENS: &[&str] = &[
     "1=10",
     "2=20",
@@ -374,6 +441,13 @@ struct Stats {
     sound_rejected: usize,
     sound_roundtrips: usize,
     gbk_decoded: usize,
+    filter_edits: usize,
+    doctor_checks: usize,
+    ini_imports: usize,
+    ip_helpers: usize,
+    user_pak_ok: usize,
+    user_pak_rejected: usize,
+    user_pak_sprites: usize,
 }
 
 fn exercise(rng: &mut Rng, stats: &mut Stats) {
@@ -615,6 +689,108 @@ fn exercise(rng: &mut Rng, stats: &mut Stats) {
         "decode_gbk must be deterministic"
     );
     stats.gbk_decoded += 1;
+
+    // 16) tools filter_edit：add 幂等、remove 后词表不含该词、list 确定性。
+    let word_text = gen_lines(rng, WORD_TOKENS, 6);
+    let word = WORD_TOKENS[rng.pick(WORD_TOKENS.len())];
+    assert_eq!(
+        filter_edit::list(&word_text),
+        filter_edit::list(&word_text),
+        "filter list must be deterministic"
+    );
+    let added = filter_edit::add(&word_text, word);
+    assert_eq!(
+        filter_edit::add(&added, word),
+        added,
+        "filter add must be idempotent"
+    );
+    let removed = filter_edit::remove(&added, word);
+    let w = word.trim().to_ascii_lowercase();
+    assert!(
+        !filter_edit::list(&removed).contains(&w),
+        "filter remove must drop the word"
+    );
+    stats.filter_edits += 1;
+
+    // 17) tools doctor：任意端口/配置/词表输入不 panic；summarize 与逐项一致。
+    let n_ports = rng.pick(6);
+    let ports: Vec<(String, u16)> = (0..n_ports)
+        .map(|i| (format!("p{i}"), (rng.next_u64() & 0xffff) as u16))
+        .collect();
+    let mut checks = doctor::check_ports(&ports);
+    checks.push(doctor::check_config(
+        "fuzz",
+        &gen_lines(rng, CONFIG_TOKENS, 4),
+        &["a.b", "x"],
+    ));
+    checks.push(doctor::check_wordlist("fuzz", &word_text));
+    let (healthy, report) = doctor::summarize(&checks);
+    assert_eq!(healthy, checks.iter().all(|c| c.ok));
+    assert!(report.contains("doctor:"));
+    stats.doctor_checks += 1;
+
+    // 18) tools import_bytes：任意 GBK 字节 × 任意 kind 不 panic + 确定性。
+    let kind = [
+        IniKind::Gate,
+        IniKind::Login,
+        IniKind::Db,
+        IniKind::M2,
+        IniKind::UpdateGate,
+    ][rng.pick(5)];
+    let ini_bytes = gen_bytes(rng, 96);
+    let r1 = import_bytes(&ini_bytes, kind);
+    let r2 = import_bytes(&ini_bytes, kind);
+    assert_eq!(
+        r1.toml_text, r2.toml_text,
+        "import_bytes must be deterministic"
+    );
+    assert_eq!(r1.dropped_keys, r2.dropped_keys);
+    let _ = IniKind::from_arg(KIND_TOKENS[rng.pick(KIND_TOKENS.len())]);
+    stats.ini_imports += 1;
+
+    // 19) tools ipdb 辅助：版本日期/IP 串解析不 panic；合法四段串往返；自比对不升级。
+    let _ = parse_version_date(VERSION_TOKENS[rng.pick(VERSION_TOKENS.len())]);
+    let ip_s = IP_TOKENS[rng.pick(IP_TOKENS.len())];
+    if let Some(v) = IpDb::ip_from_str(ip_s) {
+        let fmt = format!(
+            "{}.{}.{}.{}",
+            v >> 24,
+            (v >> 16) & 255,
+            (v >> 8) & 255,
+            v & 255
+        );
+        assert_eq!(IpDb::ip_from_str(&fmt), Some(v), "ip_from_str roundtrip");
+    }
+    let ipdb_bytes = gen_bytes(rng, 96);
+    if let Ok(db) = IpDb::parse(&ipdb_bytes) {
+        let (decision, _) = decide_upgrade(&db, &db.clone());
+        assert_eq!(
+            decision,
+            UpgradeDecision::NoUpgrade,
+            "self-compare must not upgrade"
+        );
+        let _ = parse_version_date(&db.version);
+    }
+    stats.ip_helpers += 1;
+
+    // 20) assets import_user_pak：任意字节不 panic；合法 pak 展开精灵数=图像总数。
+    let user_bytes = gen_bytes(rng, 128);
+    if import_user_pak(&user_bytes).is_ok() {
+        stats.user_pak_ok += 1;
+    } else {
+        stats.user_pak_rejected += 1;
+    }
+    let sprites = import_user_pak(&pak_wire).expect("valid pak must import");
+    let total: usize = pak.entries.iter().map(|f| f.wzl.images.len()).sum();
+    assert_eq!(sprites.len(), total, "import_user_pak sprite count");
+    for s in sprites.values() {
+        assert_eq!(
+            s.pixels.len(),
+            (s.width * s.height * 4) as usize,
+            "sprite pixel buffer size"
+        );
+    }
+    stats.user_pak_sprites += sprites.len();
 }
 
 fn run(cases: usize, seed: u64) -> Stats {
@@ -645,7 +821,7 @@ pub fn run_main(args: &[String]) -> Result<(), String> {
 
     println!("fuzz-svc: cases={cases} seed={seed}");
     println!(
-        "fuzz-svc: inputs={} list_ok={} list_rejected={} serverinfo_ok={} serverinfo_rejected={} ini_parsed={} zone_ok={} zone_rejected={} zone_roundtrips={} dbc_ok={} dbc_rejected={} gate_ok={} gate_rejected={} pak_parsed={} log_ok={} log_rejected={} lg_valid={} lg_invalid={} lg_rendered={} ip_lists_parsed={} payload_roundtrips={} wzl_ok={} wzl_rejected={} pak_ok={} pak_rejected={} container_roundtrips={} sound_ok={} sound_rejected={} sound_roundtrips={} gbk_decoded={}",
+        "fuzz-svc: inputs={} list_ok={} list_rejected={} serverinfo_ok={} serverinfo_rejected={} ini_parsed={} zone_ok={} zone_rejected={} zone_roundtrips={} dbc_ok={} dbc_rejected={} gate_ok={} gate_rejected={} pak_parsed={} log_ok={} log_rejected={} lg_valid={} lg_invalid={} lg_rendered={} ip_lists_parsed={} payload_roundtrips={} wzl_ok={} wzl_rejected={} pak_ok={} pak_rejected={} container_roundtrips={} sound_ok={} sound_rejected={} sound_roundtrips={} gbk_decoded={} filter_edits={} doctor_checks={} ini_imports={} ip_helpers={} user_pak_ok={} user_pak_rejected={} user_pak_sprites={}",
         stats.inputs,
         stats.list_ok,
         stats.list_rejected,
@@ -675,7 +851,14 @@ pub fn run_main(args: &[String]) -> Result<(), String> {
         stats.sound_ok,
         stats.sound_rejected,
         stats.sound_roundtrips,
-        stats.gbk_decoded
+        stats.gbk_decoded,
+        stats.filter_edits,
+        stats.doctor_checks,
+        stats.ini_imports,
+        stats.ip_helpers,
+        stats.user_pak_ok,
+        stats.user_pak_rejected,
+        stats.user_pak_sprites
     );
     println!("fuzz-svc: OK（无 panic、确定性与往返一致不变量成立）");
     Ok(())
@@ -767,5 +950,30 @@ mod tests {
         assert_eq!(SoundTable::from_text(&t.to_text()).unwrap(), t);
         // decode_gbk 任意字节。
         let _ = decode_gbk(&[0xff, 0xfe, 0x80]);
+        // tools filter_edit/doctor/import/ipdb 辅助。
+        assert_eq!(filter_edit::add("a\n", "A"), "a\n"); // 大小写不敏感幂等
+        assert_eq!(
+            filter_edit::list(&filter_edit::remove("a\nb\n", "A")),
+            vec!["b".to_string()]
+        );
+        assert!(
+            doctor::check_ports(&[("x".into(), 0)])
+                .iter()
+                .all(|c| !c.ok)
+        );
+        assert!(!doctor::check_config("t", "not toml =", &[]).ok);
+        let rep = import_bytes(b"[LoginGate]\nTitle=x\n", IniKind::Gate);
+        assert!(!rep.toml_text.is_empty());
+        assert_eq!(IniKind::from_arg("updategate"), Some(IniKind::UpdateGate));
+        assert!(IniKind::from_arg("nope").is_none());
+        assert_eq!(
+            parse_version_date("2023年05月24日IP数据"),
+            Some((2023, 5, 24))
+        );
+        assert!(parse_version_date("2023年13月01日").is_none());
+        assert_eq!(IpDb::ip_from_str("1.2.3.4"), Some(0x0102_0304));
+        assert!(IpDb::ip_from_str("256.1.1.1").is_none());
+        // assets import_user_pak。
+        assert!(import_user_pak(b"XXXX").is_err());
     }
 }
