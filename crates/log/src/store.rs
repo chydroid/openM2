@@ -158,6 +158,15 @@ impl LogStore {
             .await?;
         Ok(row.get::<i64, _>("n"))
     }
+
+    /// 删除 ts < cutoff 的记录（BK-04 保留策略），返回删除条数。
+    pub async fn purge_before(&self, cutoff_ts: i64) -> Result<u64, LogError> {
+        let r = sqlx::query("DELETE FROM log_record WHERE ts < ?")
+            .bind(cutoff_ts)
+            .execute(&self.pool)
+            .await?;
+        Ok(r.rows_affected())
+    }
 }
 
 fn row_to_record(row: &sqlx::sqlite::SqliteRow) -> LogRecord {
@@ -308,6 +317,28 @@ mod tests {
             s2.query(&LogQuery::default()).await.unwrap(),
             s.query(&q).await.unwrap()
         );
+    }
+
+    #[tokio::test]
+    async fn purge_before_retention() {
+        let s = seeded().await; // ts 100..500
+        // 删除 ts < 300：剩 300/400/500
+        assert_eq!(s.purge_before(300).await.unwrap(), 2);
+        assert_eq!(s.count().await.unwrap(), 3);
+        assert_eq!(
+            s.query(&LogQuery::default())
+                .await
+                .unwrap()
+                .iter()
+                .map(|r| r.ts)
+                .collect::<Vec<_>>(),
+            vec![300, 400, 500]
+        );
+        // 幂等：再删无命中
+        assert_eq!(s.purge_before(300).await.unwrap(), 0);
+        // 全部清空
+        assert_eq!(s.purge_before(1000).await.unwrap(), 3);
+        assert_eq!(s.count().await.unwrap(), 0);
     }
 
     #[tokio::test]

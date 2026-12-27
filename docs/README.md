@@ -20,6 +20,7 @@ OpenM2 全部文档的索引入口。按「新手开区 → 运维 → 协议 �
 | [deploy.md](ops/deploy.md) | 示例开区包、systemd 单元、一键部署 |
 | [security-audit.md](ops/security-audit.md) | 依赖审计、鉴权、注入面（P7-T04） |
 | [security-baseline.md](ops/security-baseline.md) | 安全基线、密钥管理、周期审计（BK-03） |
+| [observability.md](ops/observability.md) | 指标、告警规则、日志保留、Grafana 面板（BK-04） |
 | [proto-fuzz.md](ops/proto-fuzz.md) | proto 确定性模糊测试（P7-T01） |
 | [features-report.md](ops/features-report.md) | FEATURES 矩阵清零报告 |
 | [gate0-report.md](ops/gate0-report.md) | Gate-0 三平台冒烟与风险记录 |

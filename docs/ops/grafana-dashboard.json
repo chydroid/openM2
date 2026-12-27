@@ -1,0 +1,46 @@
+{
+  "title": "OpenM2 服务总览",
+  "uid": "openm2-overview",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "30s",
+  "panels": [
+    {
+      "id": 1,
+      "type": "stat",
+      "title": "服务健康数",
+      "gridPos": {"h": 6, "w": 8, "x": 0, "y": 0},
+      "targets": [
+        {"expr": "sum(openm2_service_up)", "legendFormat": "healthy"}
+      ],
+      "fieldConfig": {"defaults": {"unit": "none"}, "overrides": []}
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "服务总数",
+      "gridPos": {"h": 6, "w": 8, "x": 8, "y": 0},
+      "targets": [
+        {"expr": "count(openm2_service_up)", "legendFormat": "total"}
+      ]
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "各服务重启次数（5 分钟增量）",
+      "gridPos": {"h": 8, "w": 12, "x": 0, "y": 6},
+      "targets": [
+        {"expr": "increase(openm2_service_restarts[5m])", "legendFormat": "{{service}}"}
+      ]
+    },
+    {
+      "id": 4,
+      "type": "timeseries",
+      "title": "服务 up 状态",
+      "gridPos": {"h": 8, "w": 12, "x": 12, "y": 6},
+      "targets": [
+        {"expr": "openm2_service_up", "legendFormat": "{{service}}"}
+      ]
+    }
+  ]
+}

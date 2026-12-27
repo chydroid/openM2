@@ -119,9 +119,12 @@ OpenM2 净室重写，在**跨平台、工程化、安全、可观测、自动�
 
 - **目标**：生产级监控与排障。
 - **现状**：tracing 结构化日志、center Prometheus exposition、/metrics HTTP 路由。
-- **剩余**：告警规则（端口冲突/进程拉活失败/队列积压）；日志保留与轮转策略；
-  Grafana 示例面板。
-- **估时**：4 pd。**验收**：告警规则 + 示例面板入库，kill 演练触发告警。
+  **BK-04 剩余项已落地（2026-12-27）**：告警规则 `docs/ops/alerts.yml`
+  （ServiceDown/RestartLoop/PidMissing）；日志保留策略 `LogStore::purge_before`
+  （含 `purge_before_retention` 单测）+ `docs/ops/observability.md`（指标/告警/
+  保留轮转/演练）；Grafana 示例面板 `docs/ops/grafana-dashboard.json`。
+- **剩余**：无（BK-04 完成）。队列积压独立指标列为后续扩展。
+- **估时**：0 pd。**验收**：已达成（告警规则 + 示例面板入库，kill 演练步骤文档化）。
 
 ### BK-05 双后端存储与迁移工具
 

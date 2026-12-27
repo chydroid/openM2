@@ -1,0 +1,32 @@
+# OpenM2 Prometheus 告警规则（BK-04）
+# 指标来源：admin-api GET /metrics（center::metrics exposition）。
+#   openm2_service_up{service}        1=健康 0=down
+#   openm2_service_restarts{service}  累计重启次数
+#   openm2_service_pid{service}       当前 PID（0=未运行）
+groups:
+  - name: openm2
+    rules:
+      - alert: OpenM2ServiceDown
+        expr: openm2_service_up == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "OpenM2 服务 {{ $labels.service }} 宕机"
+          description: "openm2_service_up=0 持续 1 分钟（center 拉活未能恢复，检查端口冲突/二进制缺失）。"
+      - alert: OpenM2ServiceRestartLoop
+        expr: increase(openm2_service_restarts[5m]) > 5
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "OpenM2 服务 {{ $labels.service }} 频繁重启"
+          description: "5 分钟内重启 >5 次：可能存在端口占用、配置错误或崩溃循环。"
+      - alert: OpenM2ServicePidMissing
+        expr: openm2_service_up == 1 and openm2_service_pid == 0
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "OpenM2 服务 {{ $labels.service }} 健康但无 PID"
+          description: "健康探测通过但 openm2_service_pid=0，可能为外部进程占用端口或巡检状态陈旧。"
