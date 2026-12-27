@@ -1,6 +1,6 @@
 //! openm2-db：账号/角色数据服务（P1-T04，F7；ADR-0003）。
 //!
-//! SQLite WAL 默认（MySQL 后端 P3-T01）；内嵌迁移可重放；argon2id 密码哈希。
+//! SQLite WAL 单后端（ADR-0003）；内嵌迁移可重放；argon2id 密码哈希。
 //! P1 交付 account 存储；P2-T05 交付 character 存储；bin 服务化 P1-T08 接 center。
 
 pub mod account;

@@ -114,7 +114,7 @@
 - [x] F7.1 account 表 + SQLite（WAL）+ 迁移可重放 | tests: db::account::tests::create_get_verify_delete, db::account::tests::migration_replayable_on_file_db, db::account::tests::duplicate_name_rejected | P1-T04
 - [x] F7.2 argon2 密码哈希 | tests: db::password::tests::hash_verify_roundtrip, db::password::tests::salts_differ_per_hash, db::password::tests::bad_phc_is_error | P1-T04
 - [x] F7.3 character 表骨架与填充 | tests: db::character::tests::create_list_select_flow, db::character::tests::name_conflict_and_limit, db::character::tests::save_progress_roundtrip | P1-T04, P2-T05
-- [x] F7.4 MySQL 后端 + 方言迁移（环境门控 OPENM2_MYSQL_URL，无库时 SKIP 不阻塞 CI） | tests: db::mysql_backend::mysql_full_suite | P3-T01
+- [x] F7.4 SQLite 单后端固化（WAL + 内嵌迁移可重放；移除 MySQL 后端/方言迁移） | tests: db::account::tests::migration_replayable_on_file_db, db::convert::tests::tools_convert_db_checksum | P3-T01
 - [x] F7.5 M2 :6000 / LoginSrv :16300 双链路服务 | tests: db::service::tests::login_link_account_flow_and_isolation, db::service::tests::m2_link_char_flow, db::service::tests::dual_link_tcp_shared_pool, db::service::tests::bad_line_keeps_conn_and_flood_cut, db::service::tests::replay_db_login_register, db::service::tests::replay_db_m2_char（replay/db/0001+0002；净室 JSON-lines，db.md；serve CLI 兼容 center 位置端口，--login-port 0 多区共享账号链路） | P1-T04
 - [x] F7.6 存盘队列（批量写合并，周期落库可配） | tests: m2::save::tests::coalesce_and_flush, m2::save::tests::periodic_flush_and_shutdown_flush | P2-T08
 - [x] F7.7 关键事件即时写（交易/元宝/删角） | tests: m2::save::tests::critical_event_immediate_write | P2-T08
@@ -189,7 +189,7 @@
 - [x] F12.5 tools import-ini：Logsrv.ini（40+ 开关） | tests: tools::import_ini::tests::logsrv_40plus_switches_imported, tools::import_ini::tests::login_mapping_drops_control_password + 真实样本 CLI 冒烟（64 键导入/2 敏感键剔除） | P1-T10
 - [x] F12.6 tools import-ini：!Setup.txt（M2 端口差异自检） | tests: tools::import_ini::tests::m2_setup_mapping, tools::import_ini::tests::m2_selfcheck_sample_green, tools::import_ini::tests::m2_selfcheck_violations + 真实样本 CLI 冒烟（3962 键/10 项自检 HEALTHY） | P1-T10
 - [x] F12.7 tools convert-dbc（DBC2000→SQLite：StdItems/StdMonsters/Magic） | tests: tools::convert_dbc::tests::roundtrip_block_boundary_and_extremes, tools::convert_dbc::tests::sql_generation_and_escaping, tools::convert_dbc::tests::decode_int_boundaries, tools::convert_dbc::tests::errors_explicit | P6-T06
-- [x] F12.8 tools convert-db（SQLite↔MySQL 互转，校验和一致） | tests: tools_convert_db_checksum | P3-T07
+- [x] F12.8 tools convert-db（SQLite 库间复制，校验和一致） | tests: tools_convert_db_checksum | P3-T07
 - [x] F12.9 tools merge-zone（合区：名字冲突加后缀/行会合并规则可配） | tests: tools::merge_zone::tests::rename_cascade_and_suffix, tools::merge_zone::tests::suffix_collision_sequence, tools::merge_zone::tests::guild_merge_policy_conserves, tools::merge_zone::tests::reject_policy_zero_side_effect | P6-T05
 - [x] F12.10 tools merge-zone 批量 + 两区合区零丢失演练 | tests: tools::merge_zone::tests::zero_loss_drill_random_pairs, tools::merge_zone::tests::batch_four_zones, tools::merge_zone::tests::text_roundtrip | P6-T05
 - [x] F12.11 tools idx-sort（Idx 排序） | tests: tools::convert_dbc::tests::idx_sort_stable_and_noop_without_idx | P6-T06

@@ -1,13 +1,12 @@
-//! P3-T07 convert-db v1（F12.8）：SQLite↔MySQL 互转，校验和一致。
+//! P3-T07 convert-db v1（F12.8）：SQLite 库间复制与规范化校验和一致。
 //!
 //! 设计：
 //! - 规范化导出：显式列序（与迁移 DDL 一致）、按 id 升序；每字段长度前缀编码
-//!   后喂 sha256，跨后端字节级可比（整数统一十进制文本，文本 UTF-8 原样）。
+//!   后喂 sha256，库间字节级可比（整数统一十进制文本，文本 UTF-8 原样）。
 //! - 复制：显式 id 逐行 INSERT（先 account 后 character 满足 FK）；
 //!   目标库必须为空（两表 count=0），避免主键/唯一冲突与半合并状态。
-//! - 占位符统一 `?`（sqlx Any 对 MySQL/SQLite 均支持）；表名反引号两方言通用。
-//! - MySQL 实库验证环境门控（OPENM2_MYSQL_URL，同 tests/mysql_backend.rs）；
-//!   单测用 SQLite→SQLite 文件库往返证明校验和语义。
+//! - 占位符统一 `?`；表名反引号。
+//! - 本项目仅支持 SQLite（ADR-0003）；单测用 SQLite→SQLite 文件库往返证明校验和语义。
 
 use sha2::{Digest, Sha256};
 use sqlx::any::AnyRow;
@@ -81,13 +80,9 @@ pub struct ConvertReport {
     pub checksum: String,
 }
 
-/// 按 URL 打开任一端（sqlite 路径/URL 或 mysql://），跑对应方言迁移。
+/// 打开 SQLite 库（路径或 sqlite: URL），跑内嵌迁移。
 pub async fn open_pool(url: &str) -> Result<AnyPool, DbError> {
-    if url.starts_with("mysql://") {
-        Ok(AccountStore::open_mysql(url).await?.pool().clone())
-    } else {
-        Ok(AccountStore::open(url).await?.pool().clone())
-    }
+    Ok(AccountStore::open(url).await?.pool().clone())
 }
 
 async fn read_table(
@@ -169,7 +164,7 @@ async fn copy_table(
     Ok(())
 }
 
-/// 互转：src → dst（目标必须为空）。复制后双端校验和必须一致，否则报错。
+/// SQLite 库间复制：src → dst（目标必须为空）。复制后双端校验和必须一致，否则报错。
 pub async fn convert(src: &AnyPool, dst: &AnyPool) -> Result<ConvertReport, DbError> {
     for table in ["account", "character"] {
         let n: i64 = sqlx::query_scalar(&format!("SELECT COUNT(*) FROM `{table}`"))
@@ -313,38 +308,5 @@ mod tests {
         let report = convert(a.pool(), b.pool()).await.unwrap();
         assert_eq!((report.accounts, report.characters), (0, 0));
         assert_eq!(report.checksum, sa);
-    }
-
-    #[tokio::test]
-    async fn mysql_roundtrip_env_gated() {
-        let Ok(url) = std::env::var("OPENM2_MYSQL_URL") else {
-            eprintln!("SKIP mysql_roundtrip: OPENM2_MYSQL_URL not set");
-            return;
-        };
-        if url.is_empty() {
-            return;
-        }
-        let src = AccountStore::open_memory().await.unwrap();
-        seed(&src).await;
-        let dst = open_pool(&url).await.unwrap();
-        // 实库可能残留上轮数据：仅当为空时执行（与 convert 语义一致）
-        match convert(src.pool(), &dst).await {
-            Ok(report) => {
-                assert_eq!(report.checksum, checksum(src.pool()).await.unwrap());
-                // 清理：显式 id 已知，按名字删
-                sqlx::query("DELETE FROM `character` WHERE name IN ('ConvHero','ConvDead')")
-                    .execute(&dst)
-                    .await
-                    .unwrap();
-                sqlx::query("DELETE FROM account WHERE name = 'convuser'")
-                    .execute(&dst)
-                    .await
-                    .unwrap();
-            }
-            Err(DbError::AlreadyExists(_)) => {
-                eprintln!("SKIP mysql_roundtrip: target not empty");
-            }
-            Err(e) => panic!("mysql convert failed: {e}"),
-        }
     }
 }

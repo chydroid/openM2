@@ -176,7 +176,7 @@ LoginSrv 内嵌 SQLite 账号库（`SqliteAccountDB.pas` 路径串@0x4f5eb8/0x4f
 - `ALTER TABLE "Account" ADD COLUMN Certificated INTEGER DEFAULT 0`@0x4f5890
 - `select Account, Disable, Password, UserName, IDCard, BirthDay, Questions1, Answers1, Questions2, Answers2, Ph…`@0x4fc2bc
 
-> OpenM2 存储策略见 ADR-0003（sqlx，SQLite WAL 默认 + MySQL 可选，argon2 不兼容旧哈希，
+> OpenM2 存储策略见 ADR-0003（sqlx，SQLite WAL 单后端，argon2 不兼容旧哈希，
 > import-accounts 强制首登改密）。本文仅记录旧引擎行为供协议对齐，不复制其数据。
 
 ## 6. 网关会话控制与转发（LoginGate，2026-12-25 补充确证）

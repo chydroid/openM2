@@ -1,7 +1,6 @@
-//! account 存储（P1-T04：CRUD + argon2；ADR-0003 D1/D2/D4；P3-T01 双后端）。
+//! account 存储（P1-T04：CRUD + argon2；ADR-0003 D1/D2/D4；SQLite 单后端）。
 //!
-//! SQLite WAL 默认；MySQL 后端 open_mysql（方言迁移 migrations_mysql/）。
-//! 池统一 sqlx AnyPool；查询用运行时 API（无编译期 DATABASE_URL 依赖）。
+//! SQLite WAL 单后端；池统一 sqlx AnyPool；查询用运行时 API（无编译期 DATABASE_URL 依赖）。
 
 use openm2_core::AccountId;
 use sqlx::any::{AnyPoolOptions, AnyRow};
@@ -13,9 +12,6 @@ use crate::password;
 
 /// 内嵌迁移（SQLite 方言，migrations/）。
 pub static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("./migrations");
-
-/// 内嵌迁移（MySQL 方言，migrations_mysql/；P3-T01）。
-pub static MYSQL_MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("./migrations_mysql");
 
 /// account 表行（详细规划 §5.2）。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -98,19 +94,6 @@ impl AccountStore {
         Ok(Self { pool })
     }
 
-    /// 打开 MySQL 账号库（P3-T01；url 形如 mysql://user:pw@host:3306/db）。
-    /// 库需预先创建（utf8mb4）；表结构由 MYSQL_MIGRATOR 建立。
-    pub async fn open_mysql(url: &str) -> Result<Self, DbError> {
-        sqlx::any::install_default_drivers();
-        let opts = sqlx::any::AnyConnectOptions::from_str(url)?;
-        let pool = AnyPoolOptions::new()
-            .max_connections(4)
-            .connect_with(opts)
-            .await?;
-        MYSQL_MIGRATOR.run(&pool).await?;
-        Ok(Self { pool })
-    }
-
     /// 内存库（测试用；单连接保活）。
     /// 必须禁用连接回收：sqlx 默认 max_lifetime=30min，回收后新建的
     /// `sqlite::memory:` 连接是独立空库（表全丢）——soak 1800s 边界实证。
@@ -153,7 +136,7 @@ impl AccountStore {
         match res {
             Ok(r) => {
                 // sqlx-sqlite 的 Any 适配层不回填 last_insert_id（恒 None）；
-                // SQLite 分支同连接补查；MySQL 分支有值直接用。
+                // 同连接补查 last_insert_rowid()。
                 let id = match r.last_insert_id() {
                     Some(v) => v as u64,
                     None => {

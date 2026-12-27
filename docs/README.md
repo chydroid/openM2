@@ -21,7 +21,7 @@ OpenM2 全部文档的索引入口。按「新手开区 → 运维 → 协议 �
 | [security-audit.md](ops/security-audit.md) | 依赖审计、鉴权、注入面（P7-T04） |
 | [security-baseline.md](ops/security-baseline.md) | 安全基线、密钥管理、周期审计（BK-03） |
 | [observability.md](ops/observability.md) | 指标、告警规则、日志保留、Grafana 面板（BK-04） |
-| [db-migration.md](ops/db-migration.md) | 双后端迁移、升级备份/回滚、大表增量迁移（BK-05） |
+| [db-migration.md](ops/db-migration.md) | SQLite 单后端迁移、升级备份/回滚、脱敏测试夹具（BK-05） |
 | [proto-fuzz.md](ops/proto-fuzz.md) | proto 确定性模糊测试（P7-T01） |
 | [soak.md](ops/soak.md) | 500 bot soak 压测与内存采样（P7-T02） |
 | [bench.md](ops/bench.md) | 性能基准基线：引擎吞吐 + headless 渲染帧耗时（P7-T03） |

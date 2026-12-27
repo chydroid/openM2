@@ -1,6 +1,6 @@
 [package]
 name = "openm2-db"
-description = "角色/账号数据服务 + 迁移 + 双后端（F7，P1-T04）"
+description = "角色/账号数据服务 + SQLite 迁移（F7，P1-T04）"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

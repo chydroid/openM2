@@ -18,7 +18,7 @@ OpenM2 是 LFM2（传奇服务端全家桶）的**净室 Rust 重写**。本轮�
 | P0 | 地基与验证门 | done-with-deferrals | workspace 脚手架、三 OS CI 矩阵、Gate-0 冒烟、回放器 | 远端 CI 实跑、ADR/login.md 评审 |
 | P1 | 垂直切片：登录到库 | done-with-deferrals | proto/net/db/login/gate/center 雏形、bot v1 | P1-T09 实机验收（bot 替代） |
 | P2 | 进入游戏世界 | done-with-deferrals | m2 actor、选角/移动/聊天、bot v2、UI 两页 | M2 ident 表、T02/T10 混合互通、T12 实机 |
-| P3 | 数据与日志完备 | done-with-deferrals | 双后端、moderation、离线挂机、log 服务、center v1 | MySQL 实库、.nlf 兼容、远程查询 |
+| P3 | 数据与日志完备 | done-with-deferrals | SQLite 单后端、moderation、离线挂机、log 服务、center v1 | .nlf 兼容、远程查询 |
 | P4 | 脚本引擎与 NPC | done-with-deferrals | 命令矩阵 100%、DSL/VM、Rhai、WASM 插件 | 脚本生态实机验收 |
 | P5 | 战斗与周边服务 | done-with-deferrals | 战斗/物品/社交/行会、update/listsrv/launchgen | 微端/登录器实机联调 |
 | P6 | 高级功能与工具链 | 基本完成 | 城堡/跨服/英雄/元宝/合区/convert-dbc、FEATURES 冲刺 | F13 客户端 C 轨已 20/20 验收（实机冒烟待用户窗口） |
@@ -156,17 +156,17 @@ OpenM2 净室重写，在**跨平台、工程化、安全、可观测、自动�
 - **剩余**：无（BK-04 完成）。
 - **估时**：0 pd。**验收**：已达成（告警规则 + 示例面板入库，kill 演练步骤文档化）。
 
-### BK-05 双后端存储与迁移工具
+### BK-05 SQLite 单后端存储与迁移工具
 
-- **目标**：SQLite（开发/单机）与 MySQL（生产）一致。
-- **现状**：AnyPool 双后端 + 方言迁移；convert-db 互转校验和一致。
-  **BK-05 剩余项已落地（2026-12-27）**：MySQL 实库 CI（`ci.yml` 新增
-  `mysql-backend` 任务，`mysql:8` 服务容器 + `OPENM2_MYSQL_URL` env-gated）；
-  迁移备份/回滚脚本 `scripts/db-rollback.sh`（SQLite backup/restore、MySQL
-  dump/restore）；`docs/ops/db-migration.md`（迁移机制、回滚流程、大表增量
-  迁移指引、MySQL CI 用法）。
-- **剩余**：无（BK-05 完成）。
-- **估时**：0 pd。**验收**：MySQL CI 任务就绪（首次运行后确认双后端套件全绿）。
+- **目标**：SQLite 单后端（用户决策 2026-12-27），迁移/备份/回滚与脱敏测试夹具齐备。
+- **现状**：`AccountStore::open` 运行 `crates/db/migrations/` 6 个内嵌迁移；
+  `openm2-db convert`/`checksum` 做 SQLite 库间复制与规范化校验和比对。
+  **BK-05 调整落地（2026-12-27）**：按用户决策移除 MySQL 后端、
+  `migrations_mysql/`、`tests/mysql_backend.rs`、CI `mysql-backend` 任务与
+  `scripts/db-rollback.sh` 的 MySQL 分支；`docs/ops/db-migration.md` 改为
+  SQLite-only 并补充 `D:\MirServer` 脱敏 SQLite 夹具与加载脚本说明。
+- **剩余**：无（BK-05 完成，SQLite-only）。
+- **估时**：0 pd。**验收**：SQLite 全套件全绿，无 MySQL 足迹。
 
 ### BK-06 脚本与插件生态
 

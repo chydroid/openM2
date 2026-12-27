@@ -16,7 +16,7 @@ pub enum DbError {
     /// 密码哈希/校验失败。
     #[error("password hash: {0}")]
     Hash(String),
-    /// convert-db 双端校验和不一致（P3-T07）。
+    /// convert-db 两端校验和不一致（P3-T07）。
     #[error("convert checksum mismatch: src={0} dst={1}")]
     ChecksumMismatch(String, String),
     /// SQL/迁移错误。

@@ -1,8 +1,8 @@
-//! openm2-db 入口：迁移/自检 CLI + convert-db 子命令（P3-T07，F12.8）。
+//! openm2-db 入口：迁移/自检 CLI + convert-db 子命令（P3-T07，F12.8；SQLite 单后端）。
 //!
 //! 用法：
 //!   openm2-db --db <sqlite路径|URL>            迁移+自检
-//!   openm2-db convert --from <URL> --to <URL>  互转（目标须为空），双端校验和一致
+//!   openm2-db convert --from <sqlite路径> --to <sqlite路径>  复制（目标须为空），双端校验和一致
 //!   openm2-db checksum --db <URL>              打印规范化校验和
 //!   openm2-db import-accounts --old <旧库路径> --db <目标URL>  旧账号迁移（强制首登改密，ADR D4）
 //!   openm2-db serve --db <URL> [--addr 127.0.0.1] [--m2-port 6000] [--login-port 16300]
