@@ -43,9 +43,9 @@ cargo run -p xtask -- portability-check    # Windows-only API/反斜杠路径/�
 ## 目录
 
 - `crates/`：19 个 crate（依赖方向 core ← proto ← net ← 各服务 ← admin-api ← ui，见详细规划 §3.3）
-- `docs/{protocol,script,data,adr,ops}/`：协议/脚本/数据规格、ADR、运维文档
+- `docs/`：文档站（统一入口 [docs/README.md](docs/README.md)），含 `protocol`/`script`/`data`/`adr`/`ops` 子目录
 - `tests/replay/`：黄金回放集（脱敏）；`benches/`：criterion 基准
-- `xtask/`：自动化（features-check / portability-check / record / replay / bundle / release-pack）
+- `xtask/`：自动化（features-check / portability-check / record / replay / bundle / release-pack / fuzz-proto）
 - `docs/ops/deploy.md`：示例开区包、Linux systemd 与一键部署
 
 ## 跨平台承诺
