@@ -9,6 +9,7 @@
 //!   convert_dbc::parse}`
 //! - `openm2_center::parse_gate_list`（!GateList.ini 段/端口）
 //! - `openm2_assets::parse_pak_txt`（pak.txt 路径|口令）
+//! - `openm2_log::LogRecord::parse_line`（JSON-lines 日志记录）
 //!
 //! 不变量：任意输入不得 panic；`parse_ini`/`parse_list` 确定性（同输入同输出）；
 //! `ZoneData::parse` 成功时导出→再解析往返一致；GBK 转码任意字节不 panic。
@@ -17,6 +18,7 @@
 use openm2_assets::parse_pak_txt;
 use openm2_center::parse_gate_list;
 use openm2_listsrv::{gbk_to_utf8, parse_list, parse_setup};
+use openm2_log::LogRecord;
 use openm2_tools::convert_dbc;
 use openm2_tools::import_ini::parse_ini;
 use openm2_tools::ipdb::IpDb;
@@ -169,6 +171,22 @@ const PAKTXT_TOKENS: &[&str] = &[
     "  spaced  |  pw  ",
 ];
 
+const LOG_TOKENS: &[&str] = &[
+    r#"{"ts":1,"category":"login"}"#,
+    r#"{"ts":1,"category":"chat","level":"warn","account":"a","char":"H","map":"0","conn_id":42,"message":"m","extra":{"k":1}}"#,
+    r#"{"ts":1,"category":"hack"}"#,
+    r#"{"ts":1,"category":"login","level":"fatal"}"#,
+    r#"{"ts":"x","category":"login"}"#,
+    r#"{"category":"login"}"#,
+    r#"{}"#,
+    r#"[]"#,
+    r#"null"#,
+    "not json",
+    "",
+    "   ",
+    r#"{"ts":1,"category":"login","extra":[1,2,3]}"#,
+];
+
 fn gen_lines(rng: &mut Rng, tokens: &[&str], max_parts: usize) -> String {
     let parts = rng.pick(max_parts);
     let mut s = String::new();
@@ -212,6 +230,8 @@ struct Stats {
     gate_ok: usize,
     gate_rejected: usize,
     pak_parsed: usize,
+    log_ok: usize,
+    log_rejected: usize,
 }
 
 fn exercise(rng: &mut Rng, stats: &mut Stats) {
@@ -295,6 +315,17 @@ fn exercise(rng: &mut Rng, stats: &mut Stats) {
     let p2 = parse_pak_txt(&pak_text);
     assert_eq!(p1, p2, "parse_pak_txt must be deterministic");
     stats.pak_parsed += 1;
+
+    // 9) log JSON-lines 记录解析：不 panic + 合法记录往返一致。
+    let log_line = LOG_TOKENS[rng.pick(LOG_TOKENS.len())].to_string();
+    match LogRecord::parse_line(&log_line) {
+        Ok(rec) => {
+            stats.log_ok += 1;
+            let back = LogRecord::parse_line(&rec.to_line()).expect("log record roundtrip");
+            assert_eq!(back, rec, "log record roundtrip mismatch");
+        }
+        Err(_) => stats.log_rejected += 1,
+    }
 }
 
 fn run(cases: usize, seed: u64) -> Stats {
@@ -325,7 +356,7 @@ pub fn run_main(args: &[String]) -> Result<(), String> {
 
     println!("fuzz-svc: cases={cases} seed={seed}");
     println!(
-        "fuzz-svc: inputs={} list_ok={} list_rejected={} serverinfo_ok={} serverinfo_rejected={} ini_parsed={} zone_ok={} zone_rejected={} zone_roundtrips={} dbc_ok={} dbc_rejected={} gate_ok={} gate_rejected={} pak_parsed={}",
+        "fuzz-svc: inputs={} list_ok={} list_rejected={} serverinfo_ok={} serverinfo_rejected={} ini_parsed={} zone_ok={} zone_rejected={} zone_roundtrips={} dbc_ok={} dbc_rejected={} gate_ok={} gate_rejected={} pak_parsed={} log_ok={} log_rejected={}",
         stats.inputs,
         stats.list_ok,
         stats.list_rejected,
@@ -339,7 +370,9 @@ pub fn run_main(args: &[String]) -> Result<(), String> {
         stats.dbc_rejected,
         stats.gate_ok,
         stats.gate_rejected,
-        stats.pak_parsed
+        stats.pak_parsed,
+        stats.log_ok,
+        stats.log_rejected
     );
     println!("fuzz-svc: OK（无 panic、确定性与往返一致不变量成立）");
     Ok(())
@@ -375,5 +408,9 @@ mod tests {
         assert!(parse_gate_list("[GateDBPort0]\n0=7000").is_ok());
         assert!(parse_pak_txt("#c\n;c\n\n").is_empty());
         assert_eq!(parse_pak_txt("a.wzl|pw").len(), 1);
+        // log 记录解析。
+        assert!(LogRecord::parse_line(r#"{"ts":1,"category":"login"}"#).is_ok());
+        assert!(LogRecord::parse_line(r#"{"ts":1,"category":"hack"}"#).is_err());
+        assert!(LogRecord::parse_line("not json").is_err());
     }
 }
