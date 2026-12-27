@@ -26,4 +26,7 @@ pub enum ProtoError {
     /// 握手状态机非法迁移。
     #[error("invalid handshake transition")]
     InvalidHandshakeTransition,
+    /// Lfm2Compat 配置同步载荷长度不符（规格要求 44B，RunGate VA 0x49eef7）。
+    #[error("bad compat config sync length: {0}")]
+    BadCompatSyncLen(usize),
 }

@@ -60,7 +60,7 @@
 
 ## F5 游戏网关/反外挂（RunGate → openm2-gate --mode run）
 
-- [x] F5.1 双向版本握手（Lfm2Compat「不配套」校验） | tests: proto::handshake::tests::version_check_boundary, proto::handshake::tests::state_walks_to_streaming, proto::handshake::tests::state_rejects_skip_and_backtrack | P2-T02
+- [x] F5.1 双向版本握手（Lfm2Compat「不配套」校验 + ClientPassWord 配置口令） | tests: proto::compat_tests, proto::replay_handshake（tests/replay/run/handshake_*.jsonl）, proto::handshake::tests::version_check_boundary, proto::handshake::tests::state_walks_to_streaming, proto::handshake::tests::state_rejects_skip_and_backtrack | P2-T02
 - [x] F5.2 ClientPassWord 口令校验（配置提供，不内置 haom2） | tests: proto::handshake::tests::client_password_from_config_only | P2-T02
 - [x] F5.3 Open 握手模式（版本协商，默认） | tests: proto::handshake::tests::default_mode_is_open, proto::handshake::tests::state_walks_to_streaming | P1-T02
 - [x] F5.4 客户端 :7000 接入与转发 → M2 :5000（run 模式复用 forward；实机回放延后） | tests: gate::forward::tests::forward_echo_roundtrip, gate::forward::tests::kick_over_packet_size | P2-T03

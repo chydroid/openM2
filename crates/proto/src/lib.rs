@@ -5,6 +5,7 @@
 //! / handshake（模式与状态机）/ error。
 //! P2-T02 加 Lfm2Compat 完整兼容层与 sel/run 协议。
 
+pub mod compat;
 pub mod error;
 pub mod frame;
 pub mod handshake;
@@ -16,11 +17,18 @@ pub use frame::{
     ClientFrame, FRAME_END, FRAME_START, FrameScanner, GREETING_BYTES, GREETING_CHARS, Greeting,
     MAX_FRAME_LEN, gateway_unwrap, gateway_wrap,
 };
+pub use compat::{
+    CompatConfig, GateCompatAction, Lfm2CompatGatePeer, Lfm2CompatM2Peer, M2Action,
+    W_A_CONFIG_SYNC, W_A_PASSWORD_CHECK, W_A_VERSION_MISMATCH,
+};
 pub use handshake::{HandshakeMode, HandshakeState, VersionCheck};
 pub use header::{HEADER_CHARS, HEADER_LEN, MessageHeader};
 pub use sixbit::{
     decode_6bit, decode_header_6bit, encode_6bit, encode_header_6bit,
 };
+
+#[cfg(test)]
+mod compat_tests;
 
 /// 将 16 字节消息头封装为完整登录帧 `#<22字符>!`（正文另拼，login.md §3）。
 pub fn wrap_header_frame(header16: &[u8; 16]) -> Vec<u8> {
