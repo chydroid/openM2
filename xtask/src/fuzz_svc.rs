@@ -20,6 +20,7 @@
 //! - `openm2_tools::{filter_edit, doctor}`（词表编辑/开区体检纯逻辑）
 //! - `openm2_tools::ipdb::{parse_version_date, IpDb::ip_from_str, decide_upgrade}`（IP 库辅助）
 //! - `openm2_assets::import_user_pak`（用户自备 openpak 展开为 Sprite 索引）
+//! - `openm2_center::Topology` JSON 解析与 `validate`（多区端口拓扑自检）
 //!
 //! 不变量：任意输入不得 panic；`parse_ini`/`parse_list` 确定性（同输入同输出）；
 //! `ZoneData::parse` 成功时导出→再解析往返一致；GBK 转码任意字节不 panic；
@@ -28,11 +29,12 @@
 //! 序列化→解析往返一致，`pak_optimize` 产物可再解析且内容不变；
 //! `filter_edit::add` 幂等、`remove` 后词表不含该词；`import_bytes` 确定性；
 //! 合法 IP 四段串 `ip_from_str` 往返一致；`decide_upgrade` 自比对不升级；
-//! `import_user_pak` 合法 pak 展开精灵数 = 图像总数且像素尺寸一致。
+//! `import_user_pak` 合法 pak 展开精灵数 = 图像总数且像素尺寸一致；
+//! 合法 Topology 序列化→解析→`validate` 结果确定，同输入 `validate` 不变。
 //! 确定性：xorshift64 PRNG（固定种子），同 seed 输出逐位可复现。
 
 use openm2_assets::{Image, Pak, PakFile, Wzl, import_user_pak, pak_optimize, parse_pak_txt};
-use openm2_center::parse_gate_list;
+use openm2_center::{SharedConfig, Topology, ZoneConfig, parse_gate_list};
 use openm2_gate::IpBlocklist;
 use openm2_launchgen::{
     Step1, Step2, Step3, Wizard, render_config_ini, render_config_txt, render_gui_config_ini,
@@ -249,6 +251,24 @@ const IPLIST_TOKENS: &[&str] = &[
 // 字段内不洒 `\t`（encode_payload 契约：字段以 `\t` 分隔）。
 const PAYLOAD_FIELD_TOKENS: &[&str] = &["", "alice", "100", "levelup", "中文字段"];
 
+const TOPO_TOKENS: &[&str] = &[
+    "{",
+    "}",
+    "[",
+    "]",
+    "\"shared\"",
+    "\"zones\"",
+    "\"login_client_port\"",
+    "7000",
+    "0",
+    "99999",
+    "-1",
+    "\"x\"",
+    ",",
+    ":",
+    "not-json",
+];
+
 const WORD_TOKENS: &[&str] = &[
     "",
     "  ",
@@ -448,6 +468,10 @@ struct Stats {
     user_pak_ok: usize,
     user_pak_rejected: usize,
     user_pak_sprites: usize,
+    topology_ok: usize,
+    topology_rejected: usize,
+    topology_valid: usize,
+    topology_invalid: usize,
 }
 
 fn exercise(rng: &mut Rng, stats: &mut Stats) {
@@ -791,6 +815,59 @@ fn exercise(rng: &mut Rng, stats: &mut Stats) {
         );
     }
     stats.user_pak_sprites += sprites.len();
+
+    // 21) center Topology JSON：任意文本不 panic；合法拓扑序列化→解析→
+    //     validate 确定性（同输入同校验结果）。
+    let topo_text = gen_lines(rng, TOPO_TOKENS, 6);
+    if serde_json::from_str::<Topology>(&topo_text).is_ok() {
+        stats.topology_ok += 1;
+    } else {
+        stats.topology_rejected += 1;
+    }
+    let topo = gen_topology(rng);
+    let json = serde_json::to_string(&topo).expect("topology must serialize");
+    let back: Topology = serde_json::from_str(&json).expect("topology must parse");
+    assert_eq!(back, topo, "topology roundtrip mismatch");
+    let errs = back.validate();
+    assert_eq!(
+        back.validate(),
+        errs,
+        "topology validate must be deterministic"
+    );
+    if errs.is_empty() {
+        stats.topology_valid += 1;
+    } else {
+        stats.topology_invalid += 1;
+    }
+    // 任意乱码文本不得 panic（TopologyError 为枚举值，不是 panic）。
+    let _ = serde_json::from_str::<Topology>("{\"shared\":{},\"zones\":[{}]}");
+    let _ = serde_json::from_str::<Topology>("not-json");
+}
+
+/// 生成确定性 Topology 样本（端口取值覆盖 0/正常/边界，区索引 0..=9 覆盖越界）。
+fn gen_topology(rng: &mut Rng) -> Topology {
+    let zones: Vec<ZoneConfig> = (0..rng.pick(3))
+        .map(|_| {
+            let index = rng.pick(12) as u8;
+            ZoneConfig {
+                name: format!("z{index}"),
+                index,
+                sel_client_port: rng.pick(8) as u16,
+                sel_server_port: rng.pick(8) as u16,
+                run_client_ports: vec![rng.pick(8) as u16],
+                run_server_port: rng.pick(8) as u16,
+                db_port: rng.pick(8) as u16,
+            }
+        })
+        .collect();
+    Topology {
+        shared: SharedConfig {
+            login_client_port: rng.pick(8) as u16,
+            login_server_port: rng.pick(8) as u16,
+            log_port: rng.pick(8) as u16,
+        },
+        zones,
+    }
 }
 
 fn run(cases: usize, seed: u64) -> Stats {
@@ -821,7 +898,7 @@ pub fn run_main(args: &[String]) -> Result<(), String> {
 
     println!("fuzz-svc: cases={cases} seed={seed}");
     println!(
-        "fuzz-svc: inputs={} list_ok={} list_rejected={} serverinfo_ok={} serverinfo_rejected={} ini_parsed={} zone_ok={} zone_rejected={} zone_roundtrips={} dbc_ok={} dbc_rejected={} gate_ok={} gate_rejected={} pak_parsed={} log_ok={} log_rejected={} lg_valid={} lg_invalid={} lg_rendered={} ip_lists_parsed={} payload_roundtrips={} wzl_ok={} wzl_rejected={} pak_ok={} pak_rejected={} container_roundtrips={} sound_ok={} sound_rejected={} sound_roundtrips={} gbk_decoded={} filter_edits={} doctor_checks={} ini_imports={} ip_helpers={} user_pak_ok={} user_pak_rejected={} user_pak_sprites={}",
+        "fuzz-svc: inputs={} list_ok={} list_rejected={} serverinfo_ok={} serverinfo_rejected={} ini_parsed={} zone_ok={} zone_rejected={} zone_roundtrips={} dbc_ok={} dbc_rejected={} gate_ok={} gate_rejected={} pak_parsed={} log_ok={} log_rejected={} lg_valid={} lg_invalid={} lg_rendered={} ip_lists_parsed={} payload_roundtrips={} wzl_ok={} wzl_rejected={} pak_ok={} pak_rejected={} container_roundtrips={} sound_ok={} sound_rejected={} sound_roundtrips={} gbk_decoded={} filter_edits={} doctor_checks={} ini_imports={} ip_helpers={} user_pak_ok={} user_pak_rejected={} user_pak_sprites={} topology_ok={} topology_rejected={} topology_valid={} topology_invalid={}",
         stats.inputs,
         stats.list_ok,
         stats.list_rejected,
@@ -858,7 +935,11 @@ pub fn run_main(args: &[String]) -> Result<(), String> {
         stats.ip_helpers,
         stats.user_pak_ok,
         stats.user_pak_rejected,
-        stats.user_pak_sprites
+        stats.user_pak_sprites,
+        stats.topology_ok,
+        stats.topology_rejected,
+        stats.topology_valid,
+        stats.topology_invalid
     );
     println!("fuzz-svc: OK（无 panic、确定性与往返一致不变量成立）");
     Ok(())

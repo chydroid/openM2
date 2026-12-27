@@ -100,7 +100,8 @@ tile/walkable 语义校验 + 越界拒绝；合法流水 `to_line`→`parse_line
 `openm2_tools::import_ini::{decode_gbk, import_bytes, IniKind::from_arg}`（GBK→TOML 导入）、
 `openm2_tools::{filter_edit, doctor}`（词表编辑/开区体检纯逻辑）、
 `openm2_tools::ipdb::{parse_version_date, IpDb::ip_from_str, decide_upgrade}`（IP 库辅助）、
-`openm2_assets::import_user_pak`（用户自备 openpak 展开为 Sprite 索引）。
+`openm2_assets::import_user_pak`（用户自备 openpak 展开为 Sprite 索引）、
+`openm2_center::Topology` JSON 解析与 `validate`（多区端口拓扑自检）。
 不变量：任意输入不 panic；`parse_list`/`parse_ini`/`parse_gate_list`/`parse_pak_txt` 确定性；
 GBK 转码任意字节不 panic；`ZoneData` 经一轮 export→parse 归一化后往返幂等；
 合法日志记录 `to_line`→`parse_line` 往返一致；launchgen 合法配置的 `render_list` 产物可被 `parse_list` 接受；
@@ -108,22 +109,24 @@ GBK 转码任意字节不 panic；`ZoneData` 经一轮 export→parse 归一化�
 合法 Wzl/Pak/SoundTable 序列化→解析往返一致，`pak_optimize` 产物可再解析且内容不变；
 `filter_edit::add` 幂等、`remove` 后词表不含该词；`import_bytes` 确定性；
 合法 IP 四段串 `ip_from_str` 往返一致；`decide_upgrade` 自比对不升级；
-`import_user_pak` 合法 pak 展开精灵数 = 图像总数且像素缓冲尺寸一致。
+`import_user_pak` 合法 pak 展开精灵数 = 图像总数且像素缓冲尺寸一致；
+合法 Topology 序列化→解析→`validate` 确定，同输入 `validate` 结果不变。
 
 - **缺陷发现与修复**：`convert_dbc::parse` 在 `d.len() < hdr_sz` 时未校验即按
   `0x78 + i*2` 读字段表，样本 `len=43, index=120` 触发越界 panic。已加
   `d.len() < hdr_sz → DbcError::Truncated`（crates/tools/src/convert_dbc.rs）。
 - 单测：`fuzz_svc::tests` 2 项（确定性 + 畸形输入拒绝不 panic）绿。
-- CLI 冒烟（`--cases 20000`）：inputs=20000，list_ok=16765，list_rejected=3235，
-  serverinfo_ok=6893，serverinfo_rejected=13107，ini_parsed=20000，zone_ok=5681，
-  zone_rejected=14319，zone_roundtrips=5681，dbc_ok=0，dbc_rejected=20000，
-  gate_ok=3349，gate_rejected=16651，pak_parsed=20000，log_ok=4606，
-  log_rejected=15394，lg_valid=51，lg_invalid=19949，lg_rendered=51，
+- CLI 冒烟（`--cases 20000`）：inputs=20000，list_ok=16807，list_rejected=3193，
+  serverinfo_ok=6902，serverinfo_rejected=13098，ini_parsed=20000，zone_ok=5751，
+  zone_rejected=14249，zone_roundtrips=5751，dbc_ok=0，dbc_rejected=20000，
+  gate_ok=3395，gate_rejected=16605，pak_parsed=20000，log_ok=4626，
+  log_rejected=15374，lg_valid=53，lg_invalid=19947，lg_rendered=53，
   ip_lists_parsed=20000，payload_roundtrips=20000，wzl_ok=0，wzl_rejected=20000，
-  pak_ok=0，pak_rejected=20000，container_roundtrips=20000，sound_ok=4939，
-  sound_rejected=15061，sound_roundtrips=4939，gbk_decoded=20000，filter_edits=20000，
+  pak_ok=0，pak_rejected=20000，container_roundtrips=20000，sound_ok=4922，
+  sound_rejected=15078，sound_roundtrips=4922，gbk_decoded=20000，filter_edits=20000，
   doctor_checks=20000，ini_imports=20000，ip_helpers=20000，user_pak_ok=0，
-  user_pak_rejected=20000，user_pak_sprites=79810；无 panic。
+  user_pak_rejected=20000，user_pak_sprites=79354，topology_ok=0，
+  topology_rejected=20000，topology_valid=2698，topology_invalid=17302；无 panic。
 - CI：`nightly-fuzz` 任务新增 fuzz-svc 2 万样本。
 
 ## 局限与后续
