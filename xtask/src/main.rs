@@ -1,9 +1,11 @@
 //! xtask：项目自动化任务入口（详细规划 §2.1/§10.1）。
 //! 子命令：features-check（FEATURES 矩阵校验）、portability-check（跨平台纪律扫描）、
-//! record / replay（P0-T05/T07 黄金回放录制与回放）、bundle / release-pack（P7-T06 发布打包）。
+//! record / replay（P0-T05/T07 黄金回放录制与回放）、bundle / release-pack（P7-T06 发布打包）、
+//! fuzz-proto（P7-T01 proto 确定性模糊测试）。
 
 mod bundle;
 mod features;
+mod fuzz_proto;
 mod portability;
 mod preflight;
 mod recordreplay;
@@ -32,6 +34,9 @@ fn usage() {
     eprintln!(
         "  release-pack        服务端示例开区包（P7-T06；[--out <dir>] [--bins <dir>] [--skip-build]）"
     );
+    eprintln!(
+        "  fuzz-proto          proto 确定性模糊测试（P7-T01；[--cases N] [--seed S] [--check-roundtrip]）"
+    );
 }
 
 /// 定位 workspace 根：xtask 的 CARGO_MANIFEST_DIR 的上一级。
@@ -54,6 +59,7 @@ fn main() -> ExitCode {
         Some("replay") => recordreplay::run_replay(&args[1..]),
         Some("bundle") => bundle::run(&root, &args[1..]),
         Some("release-pack") => release_pack::run(&root, &args[1..]),
+        Some("fuzz-proto") => fuzz_proto::run_main(&args[1..]),
         _ => {
             usage();
             return ExitCode::from(2);

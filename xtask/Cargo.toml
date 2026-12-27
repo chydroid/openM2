@@ -9,6 +9,7 @@ license.workspace = true
 [dependencies]
 serde = { workspace = true }
 serde_json = { workspace = true }
+openm2-proto = { workspace = true }
 
 [[bin]]
 name = "xtask"

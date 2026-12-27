@@ -182,6 +182,10 @@ jobs:
           bash -n dist/openm2-server-*/deploy/start.sh
           bash -n dist/openm2-server-*/deploy/stop.sh
 
+      # P7-T01：proto 确定性模糊测试（全解析器无 panic + 往返一致）
+      - name: Proto fuzz (P7-T01)
+        run: cargo run -p xtask -- fuzz-proto --cases 20000 --seed 0x5eed123456789abc --check-roundtrip
+
       - name: Upload headless artifacts
         if: always()
         uses: actions/upload-artifact@v4
