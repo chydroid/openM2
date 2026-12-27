@@ -22,6 +22,7 @@ OpenM2 全部文档的索引入口。按「新手开区 → 运维 → 协议 �
 | [proto-fuzz.md](ops/proto-fuzz.md) | proto 确定性模糊测试（P7-T01） |
 | [features-report.md](ops/features-report.md) | FEATURES 矩阵清零报告 |
 | [gate0-report.md](ops/gate0-report.md) | Gate-0 三平台冒烟与风险记录 |
+| [review.md](ops/review.md) | P7-T08 复盘与超越 LFM2 的增强项 backlog（BK-01~08） |
 | [record-instructions.md](ops/record-instructions.md) | 黄金回放录制指引 |
 
 ## 协议规格
