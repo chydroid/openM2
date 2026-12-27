@@ -7,6 +7,7 @@ OpenM2 是 Rust 实现的传奇服务端全家桶
 - 规划文档：上级目录 `OpenM2_路线规划.md`（战略）与 `OpenM2_详细开发规划.md`（执行，任务 ID 权威）。
 - 净室纪律：只复刻协议/行为/功能，不包含 LFM2 二进制、壳密钥、版权素材与脚本原文。
 - 磁盘预算：本项目目录上限 **80 GiB**（用户决策）；`python3 scripts/clean-target-deps.py --check` 机械校验，超限用 `--prune` 清理 `target/debug/deps` 中每个 crate 的历史哈希产物（仅保留最新一份）。
+- 发布门禁：正式发布前必须通过 GitHub Actions `CI` 全绿检查（`ubuntu/macos/windows` 三平台 + `security-audit`）；统一入口 `bash scripts/release.sh` 或 `cargo run -p xtask -- release-gate`（详见 [docs/ops/deploy.md](docs/ops/deploy.md) §0）。
 - 许可证：AGPL-3.0-only（见 [LICENSE](LICENSE)）。
 
 ## 构建

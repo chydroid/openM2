@@ -16,6 +16,7 @@ mod fuzz_svc;
 mod portability;
 mod preflight;
 mod recordreplay;
+mod release_gate;
 mod release_pack;
 mod replay;
 mod script_coverage;
@@ -44,6 +45,9 @@ fn usage() {
         "  release-pack        服务端示例开区包（P7-T06；[--out <dir>] [--bins <dir>] [--skip-build] [--sign-key <key>]）"
     );
     eprintln!("  release-verify      校验开区包完整性（BK-07；<dir> [--sign-key <key>]）");
+    eprintln!(
+        "  release-gate        发布门禁：指定提交 GitHub Actions CI 全绿校验（[--ref <sha/分支>] [--repo <owner/repo>] [--workflow CI] [--wait] [--interval <s>] [--timeout <s>] [--from-json <file>]）"
+    );
     eprintln!(
         "  fuzz-proto          proto 确定性模糊测试（P7-T01；[--cases N] [--seed S] [--check-roundtrip]）"
     );
@@ -79,6 +83,7 @@ fn main() -> ExitCode {
         Some("bundle") => bundle::run(&root, &args[1..]),
         Some("release-pack") => release_pack::run(&root, &args[1..]),
         Some("release-verify") => release_pack::verify_cmd(&args[1..]),
+        Some("release-gate") => release_gate::run(&root, &args[1..]),
         Some("fuzz-proto") => fuzz_proto::run_main(&args[1..]),
         Some("fuzz-script") => fuzz_script::run_main(&args[1..]),
         Some("fuzz-net") => fuzz_net::run_main(&args[1..]),

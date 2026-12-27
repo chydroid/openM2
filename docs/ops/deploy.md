@@ -1,5 +1,44 @@
 # OpenM2 部署指南（P7-T06）
 
+## 0. 发布前 GitHub Actions 全绿门禁（强制机制）
+
+发布物必须来自 **GitHub Actions 已验证全绿的提交**。标准发布入口为
+`scripts/release.sh`（或 `xtask release-gate`），严禁在 CI 红灯或尚未完成时发布：
+
+- **必检项**：目标提交在 `CI` workflow 下存在已完成的 `push`/`workflow_dispatch`
+  run 且 `conclusion=success`，且 `ubuntu-latest`、`macos-latest`、`windows-latest`、
+  `security-audit` 四个 job 全部 `success`（`nightly-fuzz` 等 schedule 专属 job 允许 `skipped`，
+  但任何 job 出现 `failure`/`cancelled`/`timed_out` 均判失败）。`schedule` 触发的 run 不算发布依据；
+  被 concurrency 取消的旧 run 不掩盖后续未完成的 run。
+- **标准一键发布**（自动执行：CI 门禁 `--wait` 轮询 → 打包 → `release-verify` 校验）：
+
+```bash
+bash scripts/release.sh --ref HEAD --sign-key "$OPENM2_SIGN_KEY"            # 在线检查 GitHub Actions
+bash scripts/release.sh --ref HEAD --local-check --sign-key "$OPENM2_SIGN_KEY"  # 附加本地 fmt/clippy/test 门禁
+```
+
+- **单独校验门禁**：
+
+```bash
+# 在线检查指定提交（刚推送可加 --wait 轮询等待 CI 完成）
+cargo run -p xtask -- release-gate --ref HEAD --wait
+
+# 本地打包但强制要求当前 HEAD 已 CI 全绿（CI workflow 内部打包不传此 flag，避免自锁）
+cargo run -p xtask -- release-pack --require-ci --sign-key "$OPENM2_SIGN_KEY"
+
+# 离线复核（--from-json 读取 {runs, jobs} 快照，SHA 可精确校验）
+cargo run -p xtask -- release-gate --ref <40位SHA> --from-json gate-snapshot.json
+```
+
+`release-gate` 通过系统 `curl` 调用 GitHub REST API，不新增 Rust HTTP 依赖；私有仓库或触发
+API 速率限制时设置 `GITHUB_TOKEN`（或 `GH_TOKEN`）环境变量。`--repo` 默认从 `origin` 远程地址推断。
+
+**GitHub 侧自动发布闭环（推送 tag）**：`.github/workflows/ci.yml` 支持推送 `v*` tag 触发，
+`build-test` 三平台矩阵额外上传开区包/客户端包产物；`release-publish` job 依赖
+`needs: [build-test, security-audit]`（任一平台或安全审计失败/取消均不会执行），运行时再次核对
+`ubuntu-latest`/`macos-latest`/`windows-latest`/`security-audit` 均为 `success` 后才打包并创建
+GitHub Release 上传附件。
+
 ## 1. 示例开区包生成
 
 ```bash

@@ -44,6 +44,7 @@ bash scripts/audit.sh          # 本地审计（需 cargo install cargo-audit --
 
 ## 4. 部署检查清单
 
+- [ ] 发布前 `cargo run -p xtask -- release-gate --ref <发布提交SHA>` 通过（或经 `bash scripts/release.sh` 发布），确认 GitHub Actions `CI` 三平台与 `security-audit` 全绿
 - [ ] `bash scripts/audit.sh` 通过（或忽略项均有评估记录）
 - [ ] 管理 API 绑定回环或已配置强 token（≥32 随机字符）
 - [ ] 内网端口防火墙规则生效（仅公网客户端端口对外）

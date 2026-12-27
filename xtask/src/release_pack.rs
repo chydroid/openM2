@@ -1,6 +1,6 @@
 //! release-pack：服务端示例开区包（P7-T06，F12 发布工程）。
 //!
-//! 用法：cargo run -p xtask -- release-pack [--out <dir>] [--bins <dir>] [--skip-build] [--zones N] [--sign-key <key>]
+//! 用法：cargo run -p xtask -- release-pack [--out <dir>] [--bins <dir>] [--skip-build] [--zones N] [--sign-key <key>] [--require-ci]
 //! 产物：dist/openm2-server-<os>/（纯开源配置与脚本，不含 LFM2 二进制/版权素材）：
 //!   bin/            服务端二进制（cargo build --release --bins 产物）
 //!   config/topology.json  单区示例拓扑（与 center::Topology 契约一致）
@@ -276,9 +276,11 @@ pub fn run(root: &Path, args: &[String]) -> Result<(), String> {
     let mut skip_build = false;
     let mut sign_key: Option<String> = None;
     let mut zones: usize = 1;
+    let mut require_ci = false;
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
+            "--require-ci" => require_ci = true,
             "--out" => {
                 i += 1;
                 out = PathBuf::from(args.get(i).ok_or("--out 缺少参数")?);
@@ -302,6 +304,10 @@ pub fn run(root: &Path, args: &[String]) -> Result<(), String> {
             other => return Err(format!("未知参数: {other}")),
         }
         i += 1;
+    }
+    if require_ci {
+        // 发布前置门禁：指定提交 GitHub Actions CI 全绿后才允许本地正式打包
+        crate::release_gate::run(root, &[])?;
     }
     if !skip_build {
         let status = Command::new(env!("CARGO"))

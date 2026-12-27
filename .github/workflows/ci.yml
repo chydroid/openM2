@@ -4,10 +4,14 @@ name: CI
 on:
   push:
     branches: [main, dev]
+    tags: ["v*"]
   pull_request:
   # BK-03：周期依赖审计（每日 03:00 UTC）
   schedule:
     - cron: "0 3 * * *"
+
+permissions:
+  contents: read
 
 # 同一分支新推送自动取消尚未完成的旧 run，避免多次连续提交堆积抢占三平台 runner
 concurrency:
@@ -242,6 +246,16 @@ jobs:
           cargo run -p xtask -- bench --json dist/bench.json
           cp dist/bench.md "dist/bench-${{ matrix.os }}.md"
 
+      # 发布闭环：仅 v* tag 时上传打包产物供 release-publish 汇总发布（含 manifest 与签名文件）
+      - name: Upload release packages (tag only)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ matrix.os }}
+          path: |
+            dist/openm2-server-*/
+            dist/openm2-client-*/
+
       - name: Upload headless artifacts
         if: always()
         uses: actions/upload-artifact@v4
@@ -332,3 +346,55 @@ jobs:
         run: cargo run -q -p xtask -- fuzz-m2 --cases 20000 --seed 0x5eed6d3200000001
       - name: fuzz-svc 20k cases
         run: cargo run -q -p xtask -- fuzz-svc --cases 20000 --seed 0x5eed737663000001
+
+  # 发布门禁闭环：仅推送 v* tag 时运行，且必须等三平台 build-test 与 security-audit 全绿才发布 GitHub Release。
+  # 任一平台或审计失败/取消，本 job 被跳过，不会产出任何 Release 附件。
+  release:
+    name: release-publish
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [build-test, security-audit]
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify CI run jobs all green (release gate)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # 下载 headless artifacts 列表中各平台 release-pack manifest，或直接用 Actions 产物核对
+          gh api "repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/jobs?per_page=100" > jobs.json
+          python3 - <<'PY'
+          import json, sys
+          d = json.load(open("jobs.json"))
+          bad = [j["name"] for j in d["jobs"]
+                 if j["name"] in ("ubuntu-latest", "macos-latest", "windows-latest", "security-audit")
+                 and not (j["status"] == "completed" and j["conclusion"] == "success")]
+          if bad:
+              print("必需 job 未全绿，拒绝发布:", bad, file=sys.stderr)
+              sys.exit(1)
+          print("release gate: 三平台与 security-audit 全部 success")
+          PY
+      - name: Download release packages
+        uses: actions/download-artifact@v4
+        with:
+          pattern: release-*
+          path: release-pkgs
+      - name: Create GitHub Release with verified artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p release-dist
+          # 将各平台服务端开区包与客户端目录打成 tar.gz（Windows 产物在 Git Bash 下同样可打包）
+          for plat in ubuntu-latest macos-latest windows-latest; do
+            find "release-pkgs/release-${plat}" -maxdepth 1 -mindepth 1 -type d 2>/dev/null | while read -r d; do
+              base="$(basename "$d")"
+              tar -czf "release-dist/${base}-${GITHUB_REF_NAME}.tar.gz" -C "$(dirname "$d")" "$base"
+            done
+          done
+          ls -lh release-dist
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes
+          gh release upload "$GITHUB_REF_NAME" release-dist/*.tar.gz --clobber
