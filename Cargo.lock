@@ -1259,6 +1259,7 @@ name = "openm2-proto"
 version = "0.0.1"
 dependencies = [
  "proptest",
+ "serde_json",
  "thiserror",
 ]
 
