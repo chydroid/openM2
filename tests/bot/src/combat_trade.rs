@@ -7,9 +7,8 @@
 
 use openm2_core::{Direction, EntityId, MapPoint};
 use openm2_m2::{
-    spawn, AttrRange, CombatAttrs, CombatConfig, DropRule, Engine, EngineEvent, EngineMsg,
-    EquipAttrs, EquipDef, MobEvent, MobId, MobTemplate, MonGenRule, MoveKind, ShopEntry,
-    StallEntry,
+    AttrRange, CombatAttrs, CombatConfig, DropRule, Engine, EngineEvent, EngineMsg, EquipAttrs,
+    EquipDef, MobEvent, MobId, MobTemplate, MonGenRule, MoveKind, ShopEntry, StallEntry, spawn,
 };
 
 use crate::world::WorldFixture;

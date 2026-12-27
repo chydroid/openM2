@@ -9,11 +9,11 @@
 //! 两链路共享同一账号/角色库（AccountStore 池）。坏行回错误响应不断连接；
 //! 单行上限 2×MAX_LINE_BYTES，无换行洪水断开该连接（不影响其他连接）。
 
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use openm2_core::{AccountId, CharacterId, MapPoint};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{TcpListener, TcpStream};
 
@@ -581,10 +581,12 @@ mod tests {
             json!({"id":15,"op":"verify","name":"a1"}),
         )
         .await;
-        assert!(r["error"]
-            .as_str()
-            .unwrap()
-            .contains("missing field: password"));
+        assert!(
+            r["error"]
+                .as_str()
+                .unwrap()
+                .contains("missing field: password")
+        );
     }
 
     /// M2 链路角色全流程（建/存/查/删/禁言/排行）。

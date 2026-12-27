@@ -12,7 +12,7 @@ pub mod ids;
 pub mod policy;
 pub mod service;
 
-pub use addiction::{classify as addiction_classify, AddictionState};
+pub use addiction::{AddictionState, classify as addiction_classify};
 pub use certification::{CertError, CertTransport, Certifier, MockTransport};
 pub use config::LoginConfig;
 pub use error::LoginError;

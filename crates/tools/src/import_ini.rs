@@ -415,12 +415,16 @@ mod tests {
         assert_eq!(doc["db"]["iddir"].as_str(), Some("./DB/"));
         assert_eq!(doc["datasavedb"]["datasavedbtype"].as_integer(), Some(0));
         // 敏感键剔除：ControlPassword 精确匹配 + DataSaveDBPassword 后缀匹配
-        assert!(report
-            .dropped_keys
-            .contains(&"Server.ControlPassword".to_string()));
-        assert!(report
-            .dropped_keys
-            .contains(&"DataSaveDB.DataSaveDBPassword".to_string()));
+        assert!(
+            report
+                .dropped_keys
+                .contains(&"Server.ControlPassword".to_string())
+        );
+        assert!(
+            report
+                .dropped_keys
+                .contains(&"DataSaveDB.DataSaveDBPassword".to_string())
+        );
         assert!(!report.toml_text.contains("secret"));
     }
 
@@ -457,23 +461,27 @@ mod tests {
         let login = parse_ini("[Server]\nServerPort=5600\n");
         // IDSPort 与 LoginSrv 不一致
         let cs = m2_port_selfcheck(&setup_ini(5000, 6000, 5601, 10000), Some(&login));
-        assert!(cs
-            .iter()
-            .any(|c| !c.ok && c.name.contains("IDSPort~LoginSrv")));
+        assert!(
+            cs.iter()
+                .any(|c| !c.ok && c.name.contains("IDSPort~LoginSrv"))
+        );
         // 日志口非 10000
         let cs = m2_port_selfcheck(&setup_ini(5000, 6000, 5600, 9999), None);
-        assert!(cs
-            .iter()
-            .any(|c| !c.ok && c.name.contains("LogServerPort~10000")));
+        assert!(
+            cs.iter()
+                .any(|c| !c.ok && c.name.contains("LogServerPort~10000"))
+        );
         // 端口重复（GatePort=DBPort）
         let cs = m2_port_selfcheck(&setup_ini(5000, 5000, 5600, 10000), None);
-        assert!(cs
-            .iter()
-            .any(|c| !c.ok && c.detail.contains("already used")));
+        assert!(
+            cs.iter()
+                .any(|c| !c.ok && c.detail.contains("already used"))
+        );
         // 零端口
         let cs = m2_port_selfcheck(&setup_ini(0, 6000, 5600, 10000), None);
-        assert!(cs
-            .iter()
-            .any(|c| !c.ok && c.detail.contains("missing or zero")));
+        assert!(
+            cs.iter()
+                .any(|c| !c.ok && c.detail.contains("missing or zero"))
+        );
     }
 }

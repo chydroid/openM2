@@ -5,7 +5,7 @@
 //!        [--legacy-listen 127.0.0.1:3000]（P3-T08：远程账号管理兼容层，remote-admin.md）
 //! 默认仅绑定回环地址；对外暴露必须配 --token。
 
-use openm2_admin_api::{router, ApiState};
+use openm2_admin_api::{ApiState, router};
 use openm2_db::AccountStore;
 
 #[tokio::main]
@@ -49,7 +49,9 @@ async fn main() {
         i += 1;
     }
     let Some(db) = db else {
-        eprintln!("usage: openm2-admin-api --db <account.sqlite> [--listen 127.0.0.1:8080] [--token <bearer>]");
+        eprintln!(
+            "usage: openm2-admin-api --db <account.sqlite> [--listen 127.0.0.1:8080] [--token <bearer>]"
+        );
         std::process::exit(2);
     };
     let store = match AccountStore::open(&db).await {

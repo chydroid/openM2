@@ -15,9 +15,9 @@ pub mod service;
 pub mod social;
 pub mod std_tables;
 
-pub use account::{Account, AccountStore, NewAccount, MIGRATOR};
+pub use account::{Account, AccountStore, MIGRATOR, NewAccount};
 pub use character::{
-    Character, CharacterStore, NewCharacter, Progress, RankKind, MAX_CHARS_PER_ACCOUNT,
+    Character, CharacterStore, MAX_CHARS_PER_ACCOUNT, NewCharacter, Progress, RankKind,
 };
 pub use error::DbError;
 pub use item_instance::{ItemRow, ItemStore, NewItem};

@@ -85,10 +85,10 @@ impl Wizard {
         {
             return Err(GenError::Invalid(2, "config-url", "expect http(s) URL"));
         }
-        if let Some(u) = &self.s2.update_addr {
-            if !valid_endpoint(u) {
-                return Err(GenError::Invalid(2, "update", "expect ip:port"));
-            }
+        if let Some(u) = &self.s2.update_addr
+            && !valid_endpoint(u)
+        {
+            return Err(GenError::Invalid(2, "update", "expect ip:port"));
         }
         if self.s3.shortcut.trim().is_empty() {
             return Err(GenError::Invalid(3, "shortcut", "empty"));
@@ -323,9 +323,11 @@ mod tests {
         assert!(ini.contains("WindowMode=1\n"));
         assert!(ini.contains("多开数量=6\n"));
         assert!(ini.contains("更新密码=\n"));
-        assert!(render_serverinfo(&w)
-            .unwrap()
-            .contains("127.0.0.1:7008 默认"));
+        assert!(
+            render_serverinfo(&w)
+                .unwrap()
+                .contains("127.0.0.1:7008 默认")
+        );
         let mut no_update = wizard();
         no_update.s2.update_addr = None;
         assert!(render_serverinfo(&no_update).is_none());

@@ -4,7 +4,7 @@
 
 #![forbid(unsafe_code)]
 
-use openm2_ui::account_admin::{mark_all_banned, view, State};
+use openm2_ui::account_admin::{State, mark_all_banned, view};
 use rune::AppSpec;
 
 fn main() {

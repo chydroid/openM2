@@ -129,10 +129,10 @@ impl MasterCore {
                 let Ok(id) = parts[1].parse::<u32>() else {
                     return "DENY bad-server-id".into();
                 };
-                if let Some(old) = self.slaves.get(&id) {
-                    if old != parts[2] {
-                        return "DENY id-conflict".into();
-                    }
+                if let Some(old) = self.slaves.get(&id)
+                    && old != parts[2]
+                {
+                    return "DENY id-conflict".into();
                 }
                 self.slaves.insert(id, parts[2].to_string());
                 sess.server = Some(id);
@@ -342,9 +342,10 @@ mod tests {
         let mut s = Session::default();
         hello(&mut c, &mut s, "2", "zoneB");
         for i in 0..2 {
-            assert!(c
-                .handle(&mut s, "10.0.0.2", &format!("XFER-OUT u{i} m0 1 1 eA=="))
-                .starts_with("XFER-OK"));
+            assert!(
+                c.handle(&mut s, "10.0.0.2", &format!("XFER-OUT u{i} m0 1 1 eA=="))
+                    .starts_with("XFER-OK")
+            );
         }
         // 单从区上限 2
         assert_eq!(
@@ -354,9 +355,10 @@ mod tests {
         // 另一从区可到总上限 3
         let mut s3 = Session::default();
         hello(&mut c, &mut s3, "3", "zoneC");
-        assert!(c
-            .handle(&mut s3, "10.0.0.2", "XFER-OUT v0 m0 1 1 eA==")
-            .starts_with("XFER-OK"));
+        assert!(
+            c.handle(&mut s3, "10.0.0.2", "XFER-OUT v0 m0 1 1 eA==")
+                .starts_with("XFER-OK")
+        );
         assert_eq!(
             c.handle(&mut s3, "10.0.0.2", "XFER-OUT v1 m0 1 1 eA=="),
             "XFER-ERR total-cap"

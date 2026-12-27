@@ -256,7 +256,7 @@ mod tests {
     /// F13.19 验收：全部分辨率预设 × DPI 缩放 headless 渲染成功（多分辨率）。
     #[test]
     fn multi_resolution_and_dpi_headless_render() {
-        use crate::ui::{view, AppState};
+        use crate::ui::{AppState, view};
         use rune::Runtime;
         for (w, h) in RESOLUTIONS {
             for scale in [0.5f32, 1.0, 2.0, 4.0] {

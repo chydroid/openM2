@@ -11,7 +11,7 @@ use std::path::Path;
 use serde::Deserialize;
 
 pub use container::{
-    pak_optimize, parse_pak_txt, to_png, ContainerError, Image, Pak, PakEntry, PakFile, Wzl,
+    ContainerError, Image, Pak, PakEntry, PakFile, Wzl, pak_optimize, parse_pak_txt, to_png,
 };
 
 /// 资源文件名大小写规范化（§2.5：Linux/macOS 大小写敏感，统一小写索引）。

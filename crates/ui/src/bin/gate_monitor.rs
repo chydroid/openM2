@@ -4,7 +4,7 @@
 
 #![forbid(unsafe_code)]
 
-use openm2_ui::gate_monitor::{mark_run_flood, view, State};
+use openm2_ui::gate_monitor::{State, mark_run_flood, view};
 use rune::AppSpec;
 
 fn main() {

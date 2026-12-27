@@ -267,16 +267,16 @@ impl MobWorld {
                             }
                         }
                     }
-                    if let Some((_, to)) = best {
-                        if to != m.at {
-                            events.push(MobEvent::Moved {
-                                mob: id,
-                                from: m.at,
-                                to,
-                            });
-                            self.mobs.get_mut(&id).unwrap().at = to;
-                            moved = true;
-                        }
+                    if let Some((_, to)) = best
+                        && to != m.at
+                    {
+                        events.push(MobEvent::Moved {
+                            mob: id,
+                            from: m.at,
+                            to,
+                        });
+                        self.mobs.get_mut(&id).unwrap().at = to;
+                        moved = true;
                     }
                 }
             } else {
@@ -438,10 +438,11 @@ mod tests {
             at: MapPoint::new(51, 50),
         }];
         for t in 1..10 {
-            assert!(!w
-                .tick(t, &players, &open)
-                .iter()
-                .any(|e| matches!(e, MobEvent::Attack { .. })));
+            assert!(
+                !w.tick(t, &players, &open)
+                    .iter()
+                    .any(|e| matches!(e, MobEvent::Attack { .. }))
+            );
         }
     }
 
@@ -472,9 +473,10 @@ mod tests {
         assert_eq!(w.alive_count(), 0);
         // respawn_ticks=10，t=12 重生
         let ev = w.tick(12, &[], &open);
-        assert!(ev
-            .iter()
-            .any(|e| matches!(e, MobEvent::Spawned { mob: m, .. } if *m == mob)));
+        assert!(
+            ev.iter()
+                .any(|e| matches!(e, MobEvent::Spawned { mob: m, .. } if *m == mob))
+        );
         assert_eq!(w.alive_count(), 1);
         assert_eq!(w.hp(mob), Some(30));
     }
@@ -495,9 +497,10 @@ mod tests {
             at: MapPoint::new(52, 50),
         }];
         let ev = w.tick(1, &players, &walk);
-        assert!(ev
-            .iter()
-            .any(|e| matches!(e, MobEvent::Moved { to, .. } if *to == MapPoint::new(51, 50))));
+        assert!(
+            ev.iter()
+                .any(|e| matches!(e, MobEvent::Moved { to, .. } if *to == MapPoint::new(51, 50)))
+        );
     }
 
     #[test]

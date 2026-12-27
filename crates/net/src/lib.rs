@@ -12,7 +12,7 @@ pub mod session;
 pub use error::NetError;
 pub use listener::{Accepted, ConnGuard, Listener, ListenerConfig, Reject};
 pub use rate::{IpLimiter, TokenBucket};
-pub use session::{spawn_session, BackpressurePolicy, SessionConfig, SessionHandle};
+pub use session::{BackpressurePolicy, SessionConfig, SessionHandle, spawn_session};
 
 #[cfg(test)]
 mod stress {

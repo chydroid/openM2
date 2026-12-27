@@ -13,11 +13,11 @@ pub mod sixbit;
 
 pub use error::ProtoError;
 pub use frame::{
-    gateway_unwrap, gateway_wrap, ClientFrame, FrameScanner, Greeting, FRAME_END, FRAME_START,
-    GREETING_BYTES, GREETING_CHARS, MAX_FRAME_LEN,
+    ClientFrame, FRAME_END, FRAME_START, FrameScanner, GREETING_BYTES, GREETING_CHARS, Greeting,
+    MAX_FRAME_LEN, gateway_unwrap, gateway_wrap,
 };
 pub use handshake::{HandshakeMode, HandshakeState, VersionCheck};
-pub use header::{MessageHeader, HEADER_CHARS, HEADER_LEN};
+pub use header::{HEADER_CHARS, HEADER_LEN, MessageHeader};
 pub use sixbit::{decode_6bit, encode_6bit};
 
 /// 将 16 字节消息头封装为完整登录帧 `#<22字符>!`（正文另拼，login.md §3）。

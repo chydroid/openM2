@@ -409,8 +409,8 @@ mod tests {
         assert_eq!(w.balance("a").unwrap(), Account { gold: 0, bound: 0 });
         w.recharge(&MockGateway, &order("o3", "c", 100)).unwrap();
         w.spend("c", 100).unwrap(); // 扣绑定 100 → gold 100, bound 0
-                                    // 直接构造：d 充值后把 gold 花掉只剩 bound 不可行（spend 先扣 bound），
-                                    // 用转账把 d 的 gold 移走：d gold=1000 bound=100 → 转 1000 给 b 后剩 bound 100
+        // 直接构造：d 充值后把 gold 花掉只剩 bound 不可行（spend 先扣 bound），
+        // 用转账把 d 的 gold 移走：d gold=1000 bound=100 → 转 1000 给 b 后剩 bound 100
         w.recharge(&MockGateway, &order("o4", "d", 1000)).unwrap();
         w.transfer("d", "b", 1000).unwrap();
         assert_eq!(

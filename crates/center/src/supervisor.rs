@@ -211,16 +211,14 @@ mod tests {
                 if tokio::time::timeout(Duration::from_secs(2), s.read_exact(&mut buf))
                     .await
                     .is_ok()
-                {
-                    if let Ok(pid) = std::str::from_utf8(&buf)
+                    && let Ok(pid) = std::str::from_utf8(&buf)
                         .unwrap_or("")
                         .trim()
                         .parse::<u32>()
-                    {
-                        let _ = s.write_all(b"DIE").await;
-                        if exclude != Some(pid) {
-                            return Some(pid);
-                        }
+                {
+                    let _ = s.write_all(b"DIE").await;
+                    if exclude != Some(pid) {
+                        return Some(pid);
                     }
                 }
             }

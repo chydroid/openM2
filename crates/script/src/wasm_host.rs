@@ -5,7 +5,7 @@
 //! 宿主导入 query/add_gold/give_item/send_msg/log（模块名 `openm2`）。
 //! 副作用与 Rhai 宿主同构：记录 [`Effect`] 日志，由 m2 统一应用。
 
-use openm2_plugin_sdk::{sub_bit, ABI_VERSION};
+use openm2_plugin_sdk::{ABI_VERSION, sub_bit};
 use wasmi::{Caller, Config, Engine, Extern, Linker, Memory, Module, Store, TypedFunc};
 
 use crate::rhai_host::{Effect, HostState};
@@ -272,7 +272,7 @@ fn classify(e: wasmi::Error) -> PluginError {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use openm2_plugin_sdk::{encode_payload, EVENT_KILL, EVENT_LEVELUP, EVENT_LOGIN, SUB_LEVELUP};
+    use openm2_plugin_sdk::{EVENT_KILL, EVENT_LEVELUP, EVENT_LOGIN, SUB_LEVELUP, encode_payload};
 
     /// 示例插件（等价 API 插件 Demo）：升级事件且 level>=30 时发 100 金币 + 日志。
     const DEMO_WAT: &str = r#"

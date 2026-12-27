@@ -26,10 +26,10 @@ pub use aoi::{Aoi, AoiEvent, VIEW_RADIUS};
 pub use castle::{Castle, CastleConfig, CastleError, CastleEvent, WarState};
 pub use chat::{ChatChannel, ChatDelivery, WordFilter};
 pub use combat::{
-    AttrRange, CombatAttrs, CombatConfig, CombatResolver, HitOutcome, MagicDef, MagicKind,
-    ShieldAbsorb, SpellOutcome, MAGIC_TABLE,
+    AttrRange, CombatAttrs, CombatConfig, CombatResolver, HitOutcome, MAGIC_TABLE, MagicDef,
+    MagicKind, ShieldAbsorb, SpellOutcome,
 };
-pub use engine::{spawn, Engine, EngineEvent, EngineHandle, EngineMsg};
+pub use engine::{Engine, EngineEvent, EngineHandle, EngineMsg, spawn};
 pub use gold::{
     Account as GoldAccount, Deal, DealKind, GoldConfig, GoldError, GoldWorld, MockGateway,
     RechargeGateway, RechargeOrder, SmsGateway,
@@ -37,17 +37,17 @@ pub use gold::{
 pub use guild::{Guild, GuildError, GuildMember, GuildWorld, Rank as GuildRank, WareItem};
 pub use hero::{Hero, HeroConfig, HeroError, HeroJob, HeroMode, HeroOwner, HeroWorld};
 pub use item::{
-    make_instance, repair, roll_drops, roll_superior, wear, DropRule, EquipAttrs, EquipDef,
-    EquipSet, GroundItem, GroundWorld, ItemError, SLOT_COUNT,
+    DropRule, EquipAttrs, EquipDef, EquipSet, GroundItem, GroundWorld, ItemError, SLOT_COUNT,
+    make_instance, repair, roll_drops, roll_superior, wear,
 };
 pub use map::{Map, MapError, MapSet, Tile};
 pub use mob::{MobEvent, MobId, MobTemplate, MobWorld, MonGenRule, PlayerPos};
 pub use offline::{OfflineGain, OfflinePolicy};
-pub use rank::{RankBoard, RankEntry, DEFAULT_TOP_N};
+pub use rank::{DEFAULT_TOP_N, RankBoard, RankEntry};
 pub use save::{SaveEntry, SaveQueue};
 pub use sel::{SelError, SelService, Selected};
 pub use social::{
-    Group, PersonalShop, ShopEntry, SocialError, SocialWorld, Stall, StallEntry, MAX_GROUP,
+    Group, MAX_GROUP, PersonalShop, ShopEntry, SocialError, SocialWorld, Stall, StallEntry,
 };
-pub use span::{spawn_master, MasterCore, Session as SpanSession, SpanConfig, Visitor};
+pub use span::{MasterCore, Session as SpanSession, SpanConfig, Visitor, spawn_master};
 pub use speed::{MoveKind, SpeedDetector, Verdict};

@@ -7,9 +7,9 @@
 //! 合区交换格式见 docs/protocol/merge-zone.md（account|/char|/guild| 行文本）。
 
 use openm2_tools::{
+    GuildPolicy, IniKind, IpDb, Pak, PakFile, SoundTable, UpgradeDecision, Wzl, ZoneData,
     add_need_level, batch_merge, dbc_to_sql, decide_upgrade, idx_sort, import_bytes,
-    import_serverinfo, pak_optimize, parse_dbc, parse_pak_txt, to_png, GuildPolicy, IniKind, IpDb,
-    Pak, PakFile, SoundTable, UpgradeDecision, Wzl, ZoneData,
+    import_serverinfo, pak_optimize, parse_dbc, parse_pak_txt, to_png,
 };
 
 fn main() {
@@ -90,7 +90,7 @@ fn import_serverinfo_main(args: &[String]) {
 
 fn doctor_main(args: &[String]) {
     // openm2-tools doctor [--port name=port ...] [--config file.toml ...] [--words file.txt ...]
-    use openm2_tools::doctor::{check_config, check_ports, check_wordlist, summarize, Check};
+    use openm2_tools::doctor::{Check, check_config, check_ports, check_wordlist, summarize};
     let mut ports: Vec<(String, u16)> = Vec::new();
     let mut checks: Vec<Check> = Vec::new();
     let mut i = 2;
@@ -139,7 +139,9 @@ fn doctor_main(args: &[String]) {
         i += 1;
     }
     if ports.is_empty() && checks.is_empty() {
-        eprintln!("usage: openm2-tools doctor [--port name=port ...] [--config f.toml ...] [--words f.txt ...]");
+        eprintln!(
+            "usage: openm2-tools doctor [--port name=port ...] [--config f.toml ...] [--words f.txt ...]"
+        );
         std::process::exit(2);
     }
     let mut all = check_ports(&ports);

@@ -445,7 +445,7 @@ mod tests {
         let (gold, items) = w.warehouse("g").unwrap();
         assert_eq!(gold, 60);
         assert!(items.is_empty()); // 取空移除槽位
-                                   // 不足/非法
+        // 不足/非法
         assert_eq!(w.withdraw_gold("o", 61), Err(GuildError::Insufficient));
         assert_eq!(w.withdraw_item("o", 7, 1), Err(GuildError::Insufficient));
         assert_eq!(w.deposit_gold("m", 0), Err(GuildError::InvalidAmount));

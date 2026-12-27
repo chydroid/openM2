@@ -5,6 +5,6 @@
 //! 净室：原版容器加密禁止解密；openwzl/openpak 为自定开放格式，不含版权素材。
 
 pub use openm2_assets::container::{
-    pak_optimize, parse_pak_txt, to_png, ContainerError as AssetError, Image, Pak, PakEntry,
-    PakFile, Wzl,
+    ContainerError as AssetError, Image, Pak, PakEntry, PakFile, Wzl, pak_optimize, parse_pak_txt,
+    to_png,
 };

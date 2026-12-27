@@ -6,7 +6,7 @@ use std::io::Write;
 use std::net::TcpListener;
 use std::sync::{Arc, Mutex};
 
-use openm2_update::{parse_serverinfo, Allocator, DefaultRegion};
+use openm2_update::{Allocator, DefaultRegion, parse_serverinfo};
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();

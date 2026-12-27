@@ -493,20 +493,20 @@ mod tests {
         ] {
             assert!(doc["paths"].get(p).is_some(), "missing path {p}");
         }
-        let schema_keys: std::collections::BTreeSet<String> = doc["components"]["schemas"]
-            ["AccountView"]["properties"]
-            .as_object()
-            .unwrap()
-            .keys()
-            .cloned()
-            .collect();
-        let required: std::collections::BTreeSet<String> = doc["components"]["schemas"]
-            ["AccountView"]["required"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|v| v.as_str().unwrap().to_string())
-            .collect();
+        let schema_keys: std::collections::BTreeSet<String> =
+            doc["components"]["schemas"]["AccountView"]["properties"]
+                .as_object()
+                .unwrap()
+                .keys()
+                .cloned()
+                .collect();
+        let required: std::collections::BTreeSet<String> =
+            doc["components"]["schemas"]["AccountView"]["required"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|v| v.as_str().unwrap().to_string())
+                .collect();
         assert_eq!(schema_keys, required);
         let (_, body) = send(
             app,
@@ -519,13 +519,13 @@ mod tests {
             body.as_object().unwrap().keys().cloned().collect();
         assert_eq!(resp_keys, schema_keys, "AccountView schema drift");
         // 404 响应也符合 Error schema
-        let err_schema_keys: std::collections::BTreeSet<String> = doc["components"]["schemas"]
-            ["Error"]["properties"]
-            .as_object()
-            .unwrap()
-            .keys()
-            .cloned()
-            .collect();
+        let err_schema_keys: std::collections::BTreeSet<String> =
+            doc["components"]["schemas"]["Error"]["properties"]
+                .as_object()
+                .unwrap()
+                .keys()
+                .cloned()
+                .collect();
         let (_, err_body) = send(
             router(test_state(None).await),
             Request::get("/api/accounts/nobody")

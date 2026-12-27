@@ -8,7 +8,7 @@ use crate::parser::parse;
 use crate::timer::TimerWheel;
 use crate::vars::VarStore;
 use crate::vm::tests_support::TestHost;
-use crate::vm::{run, ExecCtx, Program, Registry};
+use crate::vm::{ExecCtx, Program, Registry, run};
 
 const MOWANGLING: &str = include_str!("../../../tests/scripts/mowangling.txt");
 const TAVERN: &str = include_str!("../../../tests/scripts/tavern.txt");
@@ -167,11 +167,12 @@ fn shop_open_listing() {
     assert_eq!(r.host.items.get("金创药"), Some(&0));
     assert_eq!(r.vars.get_int("G10", "").unwrap(), 1);
     assert_eq!(r.vars.get_int("G11", "").unwrap(), 500);
-    assert!(r
-        .host
-        .msgs
-        .iter()
-        .any(|(_, t)| t.contains("alice") && t.contains("开张")));
+    assert!(
+        r.host
+            .msgs
+            .iter()
+            .any(|(_, t)| t.contains("alice") && t.contains("开张"))
+    );
     // 无货再开店被拒
     let out2 = r.run("open", 1);
     assert_eq!(out2.say, vec!["背包里没有金创药可卖。"]);
@@ -197,11 +198,12 @@ fn shop_buy_and_accounting() {
     // 账目展开 <$INT(G*)>
     let out3 = r.run("status", 3);
     assert!(out3.errors.is_empty());
-    assert!(r
-        .host
-        .msgs
-        .iter()
-        .any(|(_, t)| t.contains("G10=0") && t.contains("G12=500")));
+    assert!(
+        r.host
+            .msgs
+            .iter()
+            .any(|(_, t)| t.contains("G10=0") && t.contains("G12=500"))
+    );
 }
 
 #[test]
@@ -268,11 +270,12 @@ fn quest_accept_and_spawn_flow() {
     }
     let out = r.run("spawn", 120);
     assert!(out.errors.is_empty());
-    assert!(r
-        .host
-        .msgs
-        .iter()
-        .any(|(_, t)| t.contains("阻击任务已结束")));
+    assert!(
+        r.host
+            .msgs
+            .iter()
+            .any(|(_, t)| t.contains("阻击任务已结束"))
+    );
     assert_eq!(r.timers.due(150).len(), 0);
     assert_eq!(
         r.host

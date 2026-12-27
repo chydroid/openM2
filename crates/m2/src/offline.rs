@@ -88,7 +88,7 @@ mod tests {
     #[test]
     fn settle_hours_cap_and_clock_skew() {
         let p = OfflinePolicy::default(); // 100/h, cap 12h
-                                          // 2.5h → 截断 2h
+        // 2.5h → 截断 2h
         assert_eq!(p.settle(0, 9000), OfflineGain { hours: 2, exp: 200 });
         // 48h → 封顶 12h
         assert_eq!(

@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use crate::error::ScriptError;
 use crate::parser::{Cmd, Flow, Script};
 use crate::timer::TimerWheel;
-use crate::vars::{parse_var, Series, VarStore};
+use crate::vars::{Series, VarStore, parse_var};
 
 /// 宿主接口：玩家/世界状态查询与副作用。m2 在 P4 后续接线真实实现。
 pub trait ScriptHost {
@@ -106,9 +106,9 @@ impl Registry {
         &mut self,
         name: &str,
         f: impl Fn(&mut dyn ScriptHost, &mut ExecCtx, &[String]) -> Result<bool, ScriptError>
-            + Send
-            + Sync
-            + 'static,
+        + Send
+        + Sync
+        + 'static,
     ) {
         self.conds
             .insert(name.to_ascii_uppercase(), std::sync::Arc::new(f));
@@ -117,9 +117,9 @@ impl Registry {
         &mut self,
         name: &str,
         f: impl Fn(&mut dyn ScriptHost, &mut ExecCtx, &[String]) -> Result<Control, ScriptError>
-            + Send
-            + Sync
-            + 'static,
+        + Send
+        + Sync
+        + 'static,
     ) {
         self.acts
             .insert(name.to_ascii_uppercase(), std::sync::Arc::new(f));

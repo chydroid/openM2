@@ -4,7 +4,7 @@
 
 #![forbid(unsafe_code)]
 
-use openm2_ui::control_panel::{mark_db_down, view, State};
+use openm2_ui::control_panel::{State, mark_db_down, view};
 use rune::AppSpec;
 
 fn main() {

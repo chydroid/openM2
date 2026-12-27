@@ -5,9 +5,9 @@
 //! （m2.md §4），选角列表 C-T02 起从 2014 载荷解析，当前由外部注入。
 
 use rune::tok::{self, motion, type_};
-use rune::{col, el, row, text, Cx, El};
+use rune::{Cx, El, col, el, row, text};
 
-use crate::world::{tile_colors, WorldState, GRID_RADIUS};
+use crate::world::{GRID_RADIUS, WorldState, tile_colors};
 use openm2_core::MapPoint;
 
 /// 当前画面。

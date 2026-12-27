@@ -486,7 +486,7 @@ mod tests {
         let drops = roll_drops(&rules, "Wolf", &mut rng);
         assert!(drops.contains(&(1, 2))); // N=1 必掉
         assert!(!drops.iter().any(|(i, _)| *i == 3)); // 怪物过滤
-                                                      // 大数定律：N=100000 在 1000 次内几乎不掉
+        // 大数定律：N=100000 在 1000 次内几乎不掉
         let mut hits = 0;
         for _ in 0..1000 {
             if roll_drops(&rules, "Wolf", &mut rng)

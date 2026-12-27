@@ -229,9 +229,10 @@ mod tests {
         let mut s = good_matrix();
         s.push_str("| GIVE | act | 0x581dbc | 重复 | recorded |\n");
         let errs = validate(&s).unwrap_err();
-        assert!(errs
-            .iter()
-            .any(|e| matches!(e, Error::Duplicate(n) if n == "GIVE")));
+        assert!(
+            errs.iter()
+                .any(|e| matches!(e, Error::Duplicate(n) if n == "GIVE"))
+        );
     }
 
     #[test]
@@ -241,18 +242,20 @@ mod tests {
         let mut s = s;
         s.push_str("| BADOFF | act | 12345 | — | recorded |\n");
         let errs = validate(&s).unwrap_err();
-        assert!(errs
-            .iter()
-            .any(|e| matches!(e, Error::BadLine(_, _, w) if w.contains("十六进制"))));
+        assert!(
+            errs.iter()
+                .any(|e| matches!(e, Error::BadLine(_, _, w) if w.contains("十六进制")))
+        );
     }
 
     #[test]
     fn missing_anchor_detected() {
         let s = good_matrix().replace("| MAPMOVE | act | 0x577950 | 语义 | recorded |\n", "");
         let errs = validate(&s).unwrap_err();
-        assert!(errs
-            .iter()
-            .any(|e| matches!(e, Error::MissingAnchor(n) if n == "MAPMOVE")));
+        assert!(
+            errs.iter()
+                .any(|e| matches!(e, Error::MissingAnchor(n) if n == "MAPMOVE"))
+        );
     }
 
     #[test]
@@ -267,9 +270,10 @@ mod tests {
             s.push_str(&format!("| {a} | {class} | 0x577950 | — | recorded |\n"));
         }
         let errs = validate(&s).unwrap_err();
-        assert!(errs
-            .iter()
-            .any(|e| matches!(e, Error::TooFew { class, .. } if class == "cond")));
+        assert!(
+            errs.iter()
+                .any(|e| matches!(e, Error::TooFew { class, .. } if class == "cond"))
+        );
     }
 
     #[test]

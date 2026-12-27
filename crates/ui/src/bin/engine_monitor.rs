@@ -4,7 +4,7 @@
 
 #![forbid(unsafe_code)]
 
-use openm2_ui::engine_monitor::{mark_degraded, view, State};
+use openm2_ui::engine_monitor::{State, mark_degraded, view};
 use rune::AppSpec;
 
 fn main() {

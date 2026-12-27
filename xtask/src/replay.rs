@@ -125,7 +125,7 @@ impl Session {
                     data: hex_decode(&hex)?,
                 }),
                 Line::Meta(_) => {
-                    return Err(format!("unexpected second meta line at line {}", i + 2).into())
+                    return Err(format!("unexpected second meta line at line {}", i + 2).into());
                 }
             }
         }

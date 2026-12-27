@@ -8,7 +8,7 @@
 #![forbid(unsafe_code)]
 
 use openm2_client::settings::Settings;
-use openm2_client::ui::{scene_char_select, scene_login_filled, view, AppState};
+use openm2_client::ui::{AppState, scene_char_select, scene_login_filled, view};
 use openm2_client::world::scene_world;
 use rune::AppSpec;
 

@@ -8,7 +8,7 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 
 use openm2_client::session::register_and_login;
-use openm2_client::ui::{view, AppState, Screen};
+use openm2_client::ui::{AppState, Screen, view};
 use openm2_db::AccountStore;
 use openm2_gate::{GateConfig, LoginGate};
 use openm2_login::{LoginConfig, LoginService};

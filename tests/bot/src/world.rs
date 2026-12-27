@@ -7,8 +7,8 @@
 use openm2_core::{AccountId, CharacterId, Direction, EntityId, MapPoint};
 use openm2_db::{AccountStore, CharacterStore, NewAccount};
 use openm2_m2::{
-    spawn, ChatChannel, Engine, EngineEvent, EngineHandle, EngineMsg, Map, MapSet, MoveKind,
-    SaveEntry, SaveQueue, SelService,
+    ChatChannel, Engine, EngineEvent, EngineHandle, EngineMsg, Map, MapSet, MoveKind, SaveEntry,
+    SaveQueue, SelService, spawn,
 };
 
 /// 世界压测夹具：内存账号库 + 角色库 + 40×40 开放地图。

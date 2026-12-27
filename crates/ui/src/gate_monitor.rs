@@ -6,7 +6,7 @@
 //! 文本一律 ASCII（Rune 内嵌字体无 CJK 字形）。
 
 use rune::tok::{self, type_};
-use rune::{col, el, row, text, Cx, El};
+use rune::{Cx, El, col, el, row, text};
 
 /// 单网关运行指标（对齐 LoginGate/SelGate/RunGate Config.ini [Integer]/[Switch] 语义）。
 #[derive(Clone, Debug, PartialEq, Eq)]

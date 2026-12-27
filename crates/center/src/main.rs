@@ -5,7 +5,7 @@
 //! topology.json（可选，P3-T05）：{shared:{...},zones:[...]}；启动前自检+端口占用探测，
 //! 违规/占用即报错退出（F1.5/F1.6）。无配置文件时打印用法并退出。
 
-use openm2_center::{supervise, tcp_healthy, ServiceSpec, Topology};
+use openm2_center::{ServiceSpec, Topology, supervise, tcp_healthy};
 use std::time::Duration;
 
 #[tokio::main]

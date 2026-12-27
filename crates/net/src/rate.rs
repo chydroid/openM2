@@ -103,7 +103,7 @@ mod tests {
         assert!(tb.try_acquire(t0));
         assert!(tb.try_acquire(t0));
         assert!(!tb.try_acquire(t0)); // 突发耗尽
-                                      // 100ms 后补 1 个
+        // 100ms 后补 1 个
         assert!(tb.try_acquire(t0 + Duration::from_millis(100)));
         assert!(!tb.try_acquire(t0 + Duration::from_millis(100)));
         // 1s 后补满但不超容量

@@ -46,11 +46,11 @@ fn resolve_str(ctx: &ExecCtx, s: &str) -> Result<String, ScriptError> {
         .strip_prefix("<$STR(")
         .and_then(|t| t.strip_suffix(")>"))
         .unwrap_or(s);
-    if let Ok((series, _)) = parse_var(inner) {
-        if series.is_string() {
-            let scope = ctx.scope_for(inner)?;
-            return ctx.vars.get_str(inner, &scope);
-        }
+    if let Ok((series, _)) = parse_var(inner)
+        && series.is_string()
+    {
+        let scope = ctx.scope_for(inner)?;
+        return ctx.vars.get_str(inner, &scope);
     }
     Ok(ctx.expand(s))
 }
@@ -936,7 +936,7 @@ mod tests {
     use crate::timer::TimerWheel;
     use crate::vars::VarStore;
     use crate::vm::tests_support::TestHost;
-    use crate::vm::{run, ExecCtx, Program};
+    use crate::vm::{ExecCtx, Program, run};
     use std::collections::BTreeMap;
 
     fn setup() -> (Registry, TestHost, VarStore, TimerWheel) {
@@ -980,8 +980,13 @@ mod tests {
     #[test]
     fn var_arithmetic_commands() {
         let (reg, mut host, mut vars, mut timers) = setup();
-        let out = exec(&reg, &mut host, &mut vars, &mut timers,
-            "[@main]\n#ACT\nSET G0 10\nINC G0 5\nDEC G0 3\nMOV G1 G0\nSUM G2 G0 G1\nMUL G3 G0 2\nDIV G4 G3 4\n");
+        let out = exec(
+            &reg,
+            &mut host,
+            &mut vars,
+            &mut timers,
+            "[@main]\n#ACT\nSET G0 10\nINC G0 5\nDEC G0 3\nMOV G1 G0\nSUM G2 G0 G1\nMUL G3 G0 2\nDIV G4 G3 4\n",
+        );
         assert!(out.errors.is_empty(), "{:?}", out.errors);
         assert_eq!(vars.get_int("G0", "").unwrap(), 12);
         assert_eq!(vars.get_int("G1", "").unwrap(), 12);
@@ -993,8 +998,13 @@ mod tests {
     #[test]
     fn equal_large_small_with_vars() {
         let (reg, mut host, mut vars, mut timers) = setup();
-        let out = exec(&reg, &mut host, &mut vars, &mut timers,
-            "[@main]\n#ACT\nSET G0 7\n#IF\nLARGE G0 5\n#ACT\nSENDMSG 1 大\n#IF\nSMALL G0 5\n#ACT\nSENDMSG 2 小\n#IF\nEQUAL G0 7\n#ACT\nSENDMSG 3 等\n");
+        let out = exec(
+            &reg,
+            &mut host,
+            &mut vars,
+            &mut timers,
+            "[@main]\n#ACT\nSET G0 7\n#IF\nLARGE G0 5\n#ACT\nSENDMSG 1 大\n#IF\nSMALL G0 5\n#ACT\nSENDMSG 2 小\n#IF\nEQUAL G0 7\n#ACT\nSENDMSG 3 等\n",
+        );
         assert!(out.errors.is_empty());
         assert_eq!(host.msgs, vec![(1, "大".into()), (3, "等".into())]);
     }
@@ -1028,8 +1038,13 @@ mod tests {
     #[test]
     fn namelist_commands() {
         let (reg, mut host, mut vars, mut timers) = setup();
-        let out = exec(&reg, &mut host, &mut vars, &mut timers,
-            "[@main]\n#ACT\nADDNAMELIST vip.txt\n#IF\nCHECKNAMELIST vip.txt\n#ACT\nSENDMSG 1 是VIP\n#ACT\nDELNAMELIST vip.txt\n#IF\nCHECKNAMELIST vip.txt\n#ACT\nSENDMSG 2 还是VIP\n");
+        let out = exec(
+            &reg,
+            &mut host,
+            &mut vars,
+            &mut timers,
+            "[@main]\n#ACT\nADDNAMELIST vip.txt\n#IF\nCHECKNAMELIST vip.txt\n#ACT\nSENDMSG 1 是VIP\n#ACT\nDELNAMELIST vip.txt\n#IF\nCHECKNAMELIST vip.txt\n#ACT\nSENDMSG 2 还是VIP\n",
+        );
         assert!(out.errors.is_empty());
         assert_eq!(host.msgs, vec![(1, "是VIP".into())]);
     }

@@ -4,7 +4,7 @@
 
 #![forbid(unsafe_code)]
 
-use openm2_ui::tool_panel::{add_filter_demo, apply_merge_demo, view, State};
+use openm2_ui::tool_panel::{State, add_filter_demo, apply_merge_demo, view};
 use rune::AppSpec;
 
 fn main() {

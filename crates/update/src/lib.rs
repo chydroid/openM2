@@ -209,13 +209,12 @@ impl ResourceSrv {
 
     pub fn get(&mut self, rel: &str, now_ms: u64) -> Result<Vec<u8>, UpdateError> {
         let full = self.resolve(rel)?;
-        if let CacheMode::Memory { ttl_ms } = self.mode {
-            if let Some((data, at)) = self.cache.get(rel) {
-                if now_ms.saturating_sub(*at) < ttl_ms {
-                    self.hits += 1;
-                    return Ok(data.clone());
-                }
-            }
+        if let CacheMode::Memory { ttl_ms } = self.mode
+            && let Some((data, at)) = self.cache.get(rel)
+            && now_ms.saturating_sub(*at) < ttl_ms
+        {
+            self.hits += 1;
+            return Ok(data.clone());
         }
         self.misses += 1;
         let data = std::fs::read(&full).map_err(|e| {

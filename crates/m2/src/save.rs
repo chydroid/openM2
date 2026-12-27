@@ -220,8 +220,8 @@ mod tests {
         tokio::time::sleep(Duration::from_millis(60)).await;
         let c = chars.get_by_name("SaveHero").await.unwrap();
         assert_eq!(c.pos, MapPoint::new(3, 0)); // 定时刷盘已生效
-                                                // 退出前再标脏 → Shutdown 触发最终落库
-                                                // （run_periodic 独占队列，此处通过新队列模拟退出路径）
+        // 退出前再标脏 → Shutdown 触发最终落库
+        // （run_periodic 独占队列，此处通过新队列模拟退出路径）
         tx.send(()).await.unwrap();
         let total = task.await.unwrap().unwrap();
         assert!(total >= 1);
@@ -277,7 +277,7 @@ mod tests {
             q.mark(cid, entry(4, 500));
             assert_eq!(q.flush_all().await.unwrap(), 1);
             q.mark(cid, entry(9, 600)); // 未 flush → 崩溃后应丢失
-                                        // 模拟 kill -9：直接 drop（WAL 已提交数据不受影响）
+            // 模拟 kill -9：直接 drop（WAL 已提交数据不受影响）
         }
         let acc2 = AccountStore::open(&path_str).await.unwrap();
         let chars2 = CharacterStore::from_pool(acc2.pool().clone());

@@ -5,7 +5,7 @@
 //! - 网关→LoginSrv：`A<连接号>/#1<6-bit 帧>!`（格式串 `A%d/#1%s!`@0x485ee0）。
 
 use crate::error::ProtoError;
-use crate::header::{MessageHeader, HEADER_CHARS};
+use crate::header::{HEADER_CHARS, MessageHeader};
 use crate::sixbit::{decode_6bit, encode_6bit};
 
 pub const FRAME_START: u8 = b'#';

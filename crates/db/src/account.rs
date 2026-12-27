@@ -364,10 +364,12 @@ mod tests {
         assert_eq!(acc.id, id);
         assert_eq!(acc.reg_ip, "127.0.0.1");
         assert!(acc.pass_hash.starts_with("$argon2id$"));
-        assert!(store
-            .verify_password("tester01", "pass-1234")
-            .await
-            .unwrap());
+        assert!(
+            store
+                .verify_password("tester01", "pass-1234")
+                .await
+                .unwrap()
+        );
         assert!(!store.verify_password("tester01", "bad").await.unwrap());
         store.delete("tester01").await.unwrap();
         assert!(matches!(
@@ -396,18 +398,22 @@ mod tests {
         assert!(!store.verify_password("pwuser", "pass-1234").await.unwrap());
         assert!(store.verify_password("pwuser", "new-pass-9").await.unwrap());
         // 二级密码：未设置恒 true；设置后校验
-        assert!(store
-            .verify_l2_password("pwuser", "anything")
-            .await
-            .unwrap());
+        assert!(
+            store
+                .verify_l2_password("pwuser", "anything")
+                .await
+                .unwrap()
+        );
         store.set_l2_password("pwuser", "l2-4321").await.unwrap();
         assert!(store.verify_l2_password("pwuser", "l2-4321").await.unwrap());
         assert!(!store.verify_l2_password("pwuser", "wrong").await.unwrap());
         store.set_l2_password("pwuser", "").await.unwrap();
-        assert!(store
-            .verify_l2_password("pwuser", "anything")
-            .await
-            .unwrap());
+        assert!(
+            store
+                .verify_l2_password("pwuser", "anything")
+                .await
+                .unwrap()
+        );
     }
 
     #[tokio::test]
@@ -446,10 +452,12 @@ mod tests {
         }
         {
             let store = AccountStore::open(&url).await.unwrap();
-            assert!(store
-                .verify_password("persist01", "pass-1234")
-                .await
-                .unwrap());
+            assert!(
+                store
+                    .verify_password("persist01", "pass-1234")
+                    .await
+                    .unwrap()
+            );
             assert_eq!(store.count().await.unwrap(), 1);
             // WAL 模式确证
             let row = sqlx::query("PRAGMA journal_mode")

@@ -7,7 +7,7 @@
 //! 文本一律 ASCII（Rune 内嵌字体无 CJK 字形）。
 
 use rune::tok::{self, type_};
-use rune::{col, row, text, Cx, El};
+use rune::{Cx, El, col, row, text};
 
 /// 查询条件（演示态；键名对齐 LogQuery）。
 #[derive(Clone, Debug, PartialEq, Eq)]

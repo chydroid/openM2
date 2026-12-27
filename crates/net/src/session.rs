@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex};
 use openm2_proto::FrameScanner;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
-use tokio::sync::{mpsc, Notify};
+use tokio::sync::{Notify, mpsc};
 
 use crate::error::NetError;
 

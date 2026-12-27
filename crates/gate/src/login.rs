@@ -10,7 +10,7 @@ use std::sync::Arc;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use openm2_login::{LoginService, Registration};
-use openm2_net::{spawn_session, Listener, ListenerConfig, SessionConfig, TokenBucket};
+use openm2_net::{Listener, ListenerConfig, SessionConfig, TokenBucket, spawn_session};
 use openm2_proto::{ClientFrame, Greeting, MessageHeader, VersionCheck};
 
 use crate::config::GateConfig;
@@ -95,10 +95,10 @@ impl LoginGate {
             let Ok(frame) = ClientFrame::from_wire(&wire) else {
                 continue; // 非法帧丢弃，连接保持
             };
-            if let Some(resp) = self.dispatch(&frame, &ip).await {
-                if handle.send(resp.to_wire()).is_err() {
-                    break;
-                }
+            if let Some(resp) = self.dispatch(&frame, &ip).await
+                && handle.send(resp.to_wire()).is_err()
+            {
+                break;
             }
         }
         handle.close();
@@ -201,7 +201,7 @@ mod tests {
     use openm2_proto::{FrameScanner, GREETING_CHARS};
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::TcpStream;
-    use tokio::time::{timeout, Duration};
+    use tokio::time::{Duration, timeout};
 
     async fn start_gate(cfg: GateConfig) -> std::net::SocketAddr {
         let store = AccountStore::open_memory().await.unwrap();

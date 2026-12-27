@@ -293,10 +293,11 @@ mod tests {
         let (out, audit) = merge_zones(&zone("a"), &zone("b"), "z2", GuildPolicy::Rename).unwrap();
         // 账号/角色/行会重名全部加后缀
         assert!(out.accounts.iter().any(|a| a.name == "shared_z2"));
-        assert!(out
-            .chars
-            .iter()
-            .any(|c| c.name == "dup_z2" && c.account == "shared_z2"));
+        assert!(
+            out.chars
+                .iter()
+                .any(|c| c.name == "dup_z2" && c.account == "shared_z2")
+        );
         let g = out.guilds.iter().find(|g| g.name == "war_z2").unwrap();
         assert_eq!(g.leader, "dup_z2");
         assert!(g.members.contains(&"dup_z2".to_string()));

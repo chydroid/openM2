@@ -412,21 +412,23 @@ mod tests {
     async fn save_progress_roundtrip() {
         let (_acc, chars, acc_id) = fixture().await;
         let c1 = chars.create(new_char(acc_id, "Hero")).await.unwrap();
-        assert!(chars
-            .save_progress(
-                c1,
-                Progress {
-                    map: "1",
-                    pos: MapPoint::new(10, 20),
-                    level: 7,
-                    hp: 30,
-                    mp: 25,
-                    exp: 999,
-                    now: 300,
-                }
-            )
-            .await
-            .unwrap());
+        assert!(
+            chars
+                .save_progress(
+                    c1,
+                    Progress {
+                        map: "1",
+                        pos: MapPoint::new(10, 20),
+                        level: 7,
+                        hp: 30,
+                        mp: 25,
+                        exp: 999,
+                        now: 300,
+                    }
+                )
+                .await
+                .unwrap()
+        );
         let got = chars.get_by_name("Hero").await.unwrap();
         assert_eq!(
             (
@@ -442,20 +444,22 @@ mod tests {
         assert_eq!(got.last_online, 300);
         // 已删角色不可存盘
         chars.soft_delete(c1, acc_id, 400).await.unwrap();
-        assert!(!chars
-            .save_progress(
-                c1,
-                Progress {
-                    map: "1",
-                    pos: MapPoint::new(0, 0),
-                    level: 1,
-                    hp: 1,
-                    mp: 1,
-                    exp: 0,
-                    now: 500,
-                }
-            )
-            .await
-            .unwrap());
+        assert!(
+            !chars
+                .save_progress(
+                    c1,
+                    Progress {
+                        map: "1",
+                        pos: MapPoint::new(0, 0),
+                        level: 1,
+                        hp: 1,
+                        mp: 1,
+                        exp: 0,
+                        now: 500,
+                    }
+                )
+                .await
+                .unwrap()
+        );
     }
 }

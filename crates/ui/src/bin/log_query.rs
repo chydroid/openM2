@@ -4,7 +4,7 @@
 
 #![forbid(unsafe_code)]
 
-use openm2_ui::log_query::{mark_empty, view, State};
+use openm2_ui::log_query::{State, mark_empty, view};
 use rune::AppSpec;
 
 fn main() {

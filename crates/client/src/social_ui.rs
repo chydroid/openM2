@@ -339,9 +339,11 @@ mod tests {
             ..Default::default()
         };
         let lines = p.panel_lines();
-        assert!(lines
-            .iter()
-            .any(|l| l == "stall owner=9 title=cheap swords"));
+        assert!(
+            lines
+                .iter()
+                .any(|l| l == "stall owner=9 title=cheap swords")
+        );
         assert!(lines.iter().any(|l| l == "slot0 inst=42 x1 price=100"));
         assert!(p.select(5));
         let sl = p.panel_lines();
@@ -352,10 +354,11 @@ mod tests {
         let sh2 = sw.shop_of("alice").unwrap();
         assert!(sh2.forbidden);
         p.shop.as_mut().unwrap().forbidden = sh2.forbidden;
-        assert!(p
-            .panel_lines()
-            .iter()
-            .any(|l| l == "shop title=alice shop [FORBIDDEN]"));
+        assert!(
+            p.panel_lines()
+                .iter()
+                .any(|l| l == "shop title=alice shop [FORBIDDEN]")
+        );
     }
 
     /// F13.18 验收：页签数字键映射与空数据占位。

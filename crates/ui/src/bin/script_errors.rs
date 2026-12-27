@@ -4,7 +4,7 @@
 
 #![forbid(unsafe_code)]
 
-use openm2_ui::script_errors::{mark_errors, view, State};
+use openm2_ui::script_errors::{State, mark_errors, view};
 use rune::AppSpec;
 
 fn main() {

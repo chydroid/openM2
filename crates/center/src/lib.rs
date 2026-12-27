@@ -8,6 +8,6 @@ pub mod metrics;
 pub mod supervisor;
 pub mod topology;
 
-pub use metrics::{prometheus_exposition, HealthReport};
-pub use supervisor::{backoff_delay, supervise, tcp_healthy, ServiceSpec, ServiceStatus};
-pub use topology::{parse_gate_list, SharedConfig, Topology, TopologyError, ZoneConfig};
+pub use metrics::{HealthReport, prometheus_exposition};
+pub use supervisor::{ServiceSpec, ServiceStatus, backoff_delay, supervise, tcp_healthy};
+pub use topology::{SharedConfig, Topology, TopologyError, ZoneConfig, parse_gate_list};

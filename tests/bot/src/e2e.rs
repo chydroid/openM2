@@ -12,10 +12,10 @@ use std::time::Duration;
 use openm2_core::{Direction, EntityId, MapPoint};
 use openm2_gate::{GateConfig, LoginGate};
 use openm2_login::{LoginConfig, LoginService};
-use openm2_m2::{spawn, ChatChannel, EngineEvent, EngineMsg, MoveKind, SaveEntry, SaveQueue};
+use openm2_m2::{ChatChannel, EngineEvent, EngineMsg, MoveKind, SaveEntry, SaveQueue, spawn};
 
 use crate::world::WorldFixture;
-use crate::{register_and_login, BotClient};
+use crate::{BotClient, register_and_login};
 
 /// F6.32 验收：登录→选角→进图→移动→聊天→退出存盘，全链路事件守恒 + 落库一致。
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

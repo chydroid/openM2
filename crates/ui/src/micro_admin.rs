@@ -6,7 +6,7 @@
 //! 文本一律 ASCII（Rune 内嵌字体无 CJK 字形）。
 
 use rune::tok::{self, type_};
-use rune::{col, el, row, text, Cx, El};
+use rune::{Cx, El, col, el, row, text};
 
 /// 资源条目行（对齐 update-srv 资源清单子集）。
 #[derive(Clone, Debug, PartialEq, Eq)]

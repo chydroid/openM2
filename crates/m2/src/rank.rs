@@ -51,10 +51,11 @@ impl RankBoard {
 
     /// 查榜：缓存命中（同维度且未过期）直接返回，否则查库并回填。
     pub async fn query(&mut self, kind: RankKind) -> Result<Vec<RankEntry>, DbError> {
-        if let Some((k, at, entries)) = &self.cache {
-            if *k == kind && at.elapsed() < self.ttl {
-                return Ok(entries.clone());
-            }
+        if let Some((k, at, entries)) = &self.cache
+            && *k == kind
+            && at.elapsed() < self.ttl
+        {
+            return Ok(entries.clone());
         }
         let rows: Vec<Character> = self.chars.top(kind, self.top_n).await?;
         let entries = rows

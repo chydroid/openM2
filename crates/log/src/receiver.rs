@@ -3,8 +3,8 @@
 //! JSON-lines：每行一条 UTF-8 JSON；非法/超长行丢弃计数，不断连接。
 //! 单连接读缓冲上限 2×MAX_LINE_BYTES（防无换行洪水）；超限断开该连接。
 
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader};
 use tokio::net::{TcpListener, TcpStream};

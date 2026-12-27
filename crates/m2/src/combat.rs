@@ -367,11 +367,11 @@ mod tests {
         };
         let mut saw_lucky = false;
         for _ in 0..200 {
-            if let HitOutcome::Hit { dmg, lucky } = r.physical(&atk, &def) {
-                if lucky {
-                    assert_eq!(dmg, atk.dc.hi);
-                    saw_lucky = true;
-                }
+            if let HitOutcome::Hit { dmg, lucky } = r.physical(&atk, &def)
+                && lucky
+            {
+                assert_eq!(dmg, atk.dc.hi);
+                saw_lucky = true;
             }
         }
         assert!(saw_lucky, "luck=9 应出现幸运上限命中");

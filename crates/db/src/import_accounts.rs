@@ -187,10 +187,12 @@ mod tests {
         assert!(acc.pass_hash.starts_with("$argon2id$"));
         assert_eq!(acc.reg_time, 1700000000);
         assert_eq!(acc.reg_ip, "127.0.0.1"); // 2130706433 = 0x7F000001
-        assert!(store
-            .verify_password("olduser1", "legacy-pw-1")
-            .await
-            .unwrap());
+        assert!(
+            store
+                .verify_password("olduser1", "legacy-pw-1")
+                .await
+                .unwrap()
+        );
         // 首登改密后标记清零
         store
             .change_password("olduser1", "brand-new-pw-9")
@@ -198,10 +200,12 @@ mod tests {
             .unwrap();
         let acc = store.get_by_name("olduser1").await.unwrap();
         assert!(!acc.must_change_pw);
-        assert!(store
-            .verify_password("olduser1", "brand-new-pw-9")
-            .await
-            .unwrap());
+        assert!(
+            store
+                .verify_password("olduser1", "brand-new-pw-9")
+                .await
+                .unwrap()
+        );
         // 禁用账号未迁移
         assert!(store.get_by_name("disabled1").await.is_err());
         let _ = std::fs::remove_file(&old);

@@ -107,27 +107,27 @@ pub fn has_backslash_path(line: &str) -> bool {
             let first = c.next();
             let second = c.next();
             // (a) 盘符模式：双反斜杠后跟盘符字母加冒号 portability:allow
-            if let (Some(d), Some(':')) = (first, second) {
-                if d.is_ascii_alphabetic() {
-                    return true;
-                }
+            if let (Some(d), Some(':')) = (first, second)
+                && d.is_ascii_alphabetic()
+            {
+                return true;
             }
             // (b) 目录名模式：双反斜杠后跟名字（≥ 2 字符）再跟路径分隔或结束引号； portability:allow
             //     单字符名多为正则转义，不报）
-            if let Some(d) = first {
-                if d.is_ascii_alphabetic() || d == '_' {
-                    let name_len = rest
-                        .chars()
-                        .take_while(|ch| {
-                            ch.is_ascii_alphanumeric() || *ch == '_' || *ch == '-' || *ch == '.'
-                        })
-                        .count();
-                    let after = rest.chars().nth(name_len);
-                    match after {
-                        Some('\\') | Some('/') => return true,
-                        Some('"') if name_len >= 2 => return true,
-                        _ => {}
-                    }
+            if let Some(d) = first
+                && (d.is_ascii_alphabetic() || d == '_')
+            {
+                let name_len = rest
+                    .chars()
+                    .take_while(|ch| {
+                        ch.is_ascii_alphanumeric() || *ch == '_' || *ch == '-' || *ch == '.'
+                    })
+                    .count();
+                let after = rest.chars().nth(name_len);
+                match after {
+                    Some('\\') | Some('/') => return true,
+                    Some('"') if name_len >= 2 => return true,
+                    _ => {}
                 }
             }
             i += 2; // 跳过这一对，避免 \\\\ 重叠误判
@@ -249,8 +249,10 @@ mod tests {
 
     #[test]
     fn detects_windows_import_outside_platform() {
-        assert!(check_line("use windows::Win32::System::Threading;", false)
-            .contains(&"windows-only-import"));
+        assert!(
+            check_line("use windows::Win32::System::Threading;", false)
+                .contains(&"windows-only-import")
+        );
         assert!(check_line("use winapi::um::winsock2;", false).contains(&"windows-only-import"));
         // platform 内豁免
         assert!(check_line("use windows::Win32::System::Threading;", true).is_empty());
@@ -275,7 +277,7 @@ mod tests {
         assert!(has_backslash_path(r#"let p = "C:\\Mir200\\Envir";"#)); // portability:allow
         assert!(has_backslash_path(r#"let p = "data\\Envir\\MonGen.txt";"#)); // portability:allow
         assert!(has_backslash_path(r#"let p = "base\\sub";"#)); // portability:allow
-                                                                // 普通转义与正则不误报
+        // 普通转义与正则不误报
         assert!(!has_backslash_path(r#"println!("line\n");"#));
         assert!(!has_backslash_path(r#"let re = "\\d+\\s";"#));
         assert!(!has_backslash_path(r#"let re = "\\d{2}";"#));
@@ -337,11 +339,13 @@ mod tests {
         .expect("write violation sample");
         let v = scan(&dir).expect("scan must succeed");
         fs::remove_dir_all(&dir).ok();
-        assert!(v
-            .iter()
-            .any(|x| matches!(x, Violation::WindowsOnly(_, _, _))));
-        assert!(v
-            .iter()
-            .any(|x| matches!(x, Violation::BackslashPath(_, _, _))));
+        assert!(
+            v.iter()
+                .any(|x| matches!(x, Violation::WindowsOnly(_, _, _)))
+        );
+        assert!(
+            v.iter()
+                .any(|x| matches!(x, Violation::BackslashPath(_, _, _)))
+        );
     }
 }

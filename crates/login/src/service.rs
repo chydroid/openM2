@@ -63,10 +63,10 @@ impl LoginService {
     /// 限频检查并记录本次操作时间。
     fn touch_rate(&self, account: &str, now_ms: u64) -> Result<(), LoginError> {
         let mut map = self.last_op.lock().unwrap();
-        if let Some(&last) = map.get(account) {
-            if now_ms.saturating_sub(last) < self.cfg.op_interval_ms {
-                return Err(LoginError::RateLimited);
-            }
+        if let Some(&last) = map.get(account)
+            && now_ms.saturating_sub(last) < self.cfg.op_interval_ms
+        {
+            return Err(LoginError::RateLimited);
         }
         map.insert(account.to_string(), now_ms);
         Ok(())
@@ -284,10 +284,11 @@ mod tests {
             Err(LoginError::RateLimited)
         ));
         // 3000ms 边界放行
-        assert!(svc
-            .login("player01", "pw123abc", "ip", 13_000)
-            .await
-            .is_ok());
+        assert!(
+            svc.login("player01", "pw123abc", "ip", 13_000)
+                .await
+                .is_ok()
+        );
     }
 
     #[tokio::test]
@@ -323,10 +324,11 @@ mod tests {
             Err(LoginError::Banned(100))
         ));
         // 封禁到期放行
-        assert!(svc
-            .login("player01", "pw123abc", "ip", 101_000)
-            .await
-            .is_ok());
+        assert!(
+            svc.login("player01", "pw123abc", "ip", 101_000)
+                .await
+                .is_ok()
+        );
     }
 
     #[tokio::test]
@@ -341,10 +343,11 @@ mod tests {
         svc.change_password("player01", "pw123abc", "newpw123", 10_000)
             .await
             .unwrap();
-        assert!(svc
-            .login("player01", "newpw123", "ip", 15_000)
-            .await
-            .is_ok());
+        assert!(
+            svc.login("player01", "newpw123", "ip", 15_000)
+                .await
+                .is_ok()
+        );
     }
 
     #[tokio::test]
@@ -360,10 +363,11 @@ mod tests {
         svc.getback_password("player01", "AONE", "atwo", "reset123", 10_000)
             .await
             .unwrap();
-        assert!(svc
-            .login("player01", "reset123", "ip", 15_000)
-            .await
-            .is_ok());
+        assert!(
+            svc.login("player01", "reset123", "ip", 15_000)
+                .await
+                .is_ok()
+        );
         // 开关关闭 → 509
         let cfg = LoginConfig {
             getback_password: false,
@@ -402,10 +406,11 @@ mod tests {
         svc.set_l2_password("player01", "pw123abc", "l2pass99", 10_000)
             .await
             .unwrap();
-        assert!(svc
-            .verify_l2_password("player01", "l2pass99")
-            .await
-            .unwrap());
+        assert!(
+            svc.verify_l2_password("player01", "l2pass99")
+                .await
+                .unwrap()
+        );
         assert!(!svc.verify_l2_password("player01", "wrong").await.unwrap());
         // 登录回执标记 l2_required
         let ok = svc
@@ -451,10 +456,11 @@ mod tests {
             Err(LoginError::Denied(_))
         ));
         // 正常放行
-        assert!(svc
-            .login("goodacc", "pw123abc", "9.9.9.9", 25_000)
-            .await
-            .is_ok());
+        assert!(
+            svc.login("goodacc", "pw123abc", "9.9.9.9", 25_000)
+                .await
+                .is_ok()
+        );
         // 开关全关 → 名单失效
         let off = Moderation::new(
             ModerationSwitches {
@@ -468,10 +474,11 @@ mod tests {
         );
         let svc2 = service(LoginConfig::default()).await.with_moderation(off);
         svc2.register(reg("badacc"), "1.2.3.4", 0).await.unwrap();
-        assert!(svc2
-            .login("badacc", "pw123abc", "1.2.3.4", 5000)
-            .await
-            .is_ok());
+        assert!(
+            svc2.login("badacc", "pw123abc", "1.2.3.4", 5000)
+                .await
+                .is_ok()
+        );
     }
 
     #[tokio::test]

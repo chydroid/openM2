@@ -3,7 +3,7 @@
 
 use std::path::PathBuf;
 
-use openm2_launchgen::{generate, Step1, Step2, Step3, Wizard};
+use openm2_launchgen::{Step1, Step2, Step3, Wizard, generate};
 
 fn usage() -> ! {
     eprintln!(

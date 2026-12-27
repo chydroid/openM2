@@ -16,7 +16,7 @@ pub mod social_ui;
 pub mod ui;
 pub mod world;
 
-pub use session::{register_and_login, ClientError, ClientSession};
+pub use session::{ClientError, ClientSession, register_and_login};
 pub use ui::{AppState, Screen};
 
 /// 客户端走 Open 握手模式（双客户端路线，路线规划 §3.5）。

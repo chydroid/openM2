@@ -706,8 +706,8 @@ mod tests {
     #[test]
     fn stall_invalid_entries() {
         let mut w = SocialWorld::new();
-        assert!(w
-            .stall_open(
+        assert!(
+            w.stall_open(
                 e(1),
                 "0",
                 MapPoint::new(1, 1),
@@ -718,9 +718,10 @@ mod tests {
                     price: 0
                 }]
             )
-            .is_err());
-        assert!(w
-            .stall_open(
+            .is_err()
+        );
+        assert!(
+            w.stall_open(
                 e(1),
                 "0",
                 MapPoint::new(1, 1),
@@ -731,7 +732,8 @@ mod tests {
                     price: 5
                 }]
             )
-            .is_err());
+            .is_err()
+        );
     }
 
     /// 场景：个人商店创建→部分购买→售罄下架→禁店。

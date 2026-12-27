@@ -17,11 +17,11 @@ mod scenarios;
 
 pub use commands::{register_batch1, register_full};
 pub use error::ScriptError;
-pub use parser::{parse, Cmd, Flow, Script, Section};
-pub use remote::{parse_switch_ini, RemoteClient, RemoteConfig, RemoteScriptServer};
+pub use parser::{Cmd, Flow, Script, Section, parse};
+pub use remote::{RemoteClient, RemoteConfig, RemoteScriptServer, parse_switch_ini};
 pub use rhai_host::{Effect, HostState, RhaiError, RhaiHost, RhaiLimits, RhaiOutcome};
 pub use timer::TimerWheel;
-pub use vars::{parse_var, Series, VarStore};
+pub use vars::{Series, VarStore, parse_var};
 pub use vm::{Control, ExecCtx, Program, Registry, RunOutcome, ScriptHost};
 pub use wasm_host::{PluginError, PluginLimits, WasmPlugin};
 
@@ -29,11 +29,7 @@ pub use wasm_host::{PluginError, PluginLimits, WasmPlugin};
 pub fn parse_label(line: &str) -> Option<&str> {
     let t = line.trim();
     let inner = t.strip_prefix("[@")?.strip_suffix(']')?;
-    if inner.is_empty() {
-        None
-    } else {
-        Some(inner)
-    }
+    if inner.is_empty() { None } else { Some(inner) }
 }
 
 #[cfg(test)]

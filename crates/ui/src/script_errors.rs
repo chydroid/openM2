@@ -7,7 +7,7 @@
 //! 文本一律 ASCII（Rune 内嵌字体无 CJK 字形）。
 
 use rune::tok::{self, type_};
-use rune::{col, el, row, text, Cx, El};
+use rune::{Cx, El, col, el, row, text};
 
 /// 错误来源（对齐 script crate 的错误族）。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -11,7 +11,7 @@
 //!   openm2-db <port>   center 拓扑位置端口风格：等价 serve --m2-port <port> --login-port 0
 
 use openm2_db::service::{DbLink, DbService, LinkServer};
-use openm2_db::{convert, AccountStore};
+use openm2_db::{AccountStore, convert};
 
 fn arg_value(args: &[String], key: &str) -> Option<String> {
     args.iter()

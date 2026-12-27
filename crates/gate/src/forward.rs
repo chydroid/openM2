@@ -10,14 +10,14 @@ use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use openm2_net::{
-    spawn_session, Listener, ListenerConfig, SessionConfig, SessionHandle, TokenBucket,
+    Listener, ListenerConfig, SessionConfig, SessionHandle, TokenBucket, spawn_session,
 };
 use openm2_proto::gateway_wrap;
 use tokio::net::TcpStream;
 
 use crate::backend::BackendPool;
 use crate::config::GateConfig;
-use crate::guard::{over_packet_size, IpBlocklist};
+use crate::guard::{IpBlocklist, over_packet_size};
 
 /// 网关链路扫描：封包 `A<conn>/#1<内层帧>!`，内层帧恒以 `!` 结尾，
 /// 故整包以 `!!` 收尾；连接号/头/正文均不含 `!`，`!!` 是可靠终止符。
@@ -109,10 +109,10 @@ impl ForwardGate {
 
     async fn handle_conn(&self, stream: TcpStream, pool: Arc<BackendPool>) {
         // 黑名单：命中即拒（BlockIPMethod=disconnect 语义）
-        if let Ok(peer) = stream.peer_addr() {
-            if self.blocklist.is_blocked(peer.ip()) {
-                return;
-            }
+        if let Ok(peer) = stream.peer_addr()
+            && self.blocklist.is_blocked(peer.ip())
+        {
+            return;
         }
         let conn_id = self.next_conn.fetch_add(1, Ordering::SeqCst);
         let (handle, mut inbound) = spawn_session(stream, SessionConfig::default());
@@ -188,7 +188,7 @@ impl ForwardGate {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use openm2_proto::{gateway_unwrap, ClientFrame, FrameScanner, MessageHeader};
+    use openm2_proto::{ClientFrame, FrameScanner, MessageHeader, gateway_unwrap};
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::TcpListener;
 

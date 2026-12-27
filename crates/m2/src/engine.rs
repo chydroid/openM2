@@ -12,10 +12,10 @@ use tokio::sync::mpsc;
 use crate::aoi::{Aoi, AoiEvent};
 use crate::chat::{ChatChannel, ChatDelivery, WordFilter};
 use crate::combat::{
-    magic_by_id, CombatAttrs, CombatConfig, CombatResolver, HitOutcome, MagicKind,
+    CombatAttrs, CombatConfig, CombatResolver, HitOutcome, MagicKind, magic_by_id,
 };
 use crate::item::{
-    make_instance, roll_drops, wear, DropRule, EquipDef, EquipSet, GroundWorld, ItemError,
+    DropRule, EquipDef, EquipSet, GroundWorld, ItemError, make_instance, roll_drops, wear,
 };
 use crate::map::{Map, MapSet};
 use crate::mob::{MobEvent, MobId, MobWorld, PlayerPos};
@@ -498,10 +498,10 @@ impl Engine {
                 };
                 let outcome = self.resolver.physical(&attrs, &mob_def);
                 // 武器耐久损耗（槽 1；1/20 概率）
-                if let Some(wid) = self.equips.get(&id).and_then(|s| s.get(1)) {
-                    if let Some(inst) = self.instances.get_mut(&wid) {
-                        wear(inst, &mut self.loot_rng, 20);
-                    }
+                if let Some(wid) = self.equips.get(&id).and_then(|s| s.get(1))
+                    && let Some(inst) = self.instances.get_mut(&wid)
+                {
+                    wear(inst, &mut self.loot_rng, 20);
                 }
                 match outcome {
                     HitOutcome::Miss => vec![EngineEvent::Struck {
@@ -742,21 +742,21 @@ impl Engine {
                 // 盾吸收：怪物攻击先扣盾（P5-T02，ServerSendMagicshieldStruck 语义）。
                 let mut extra = Vec::new();
                 for ev in &events {
-                    if let EngineEvent::Mob(MobEvent::Attack { target, damage, .. }) = ev {
-                        if let Some(st) = self.combat.get_mut(target) {
-                            if st.shield > 0 && *damage > 0 {
-                                let a = self.resolver.shield_absorb(st.shield, *damage as u32);
-                                st.shield = a.shield_left;
-                                st.hp -= a.hp_dmg as i64;
-                                extra.push(EngineEvent::ShieldStruck {
-                                    target: *target,
-                                    absorbed: a.absorbed,
-                                    hp_dmg: a.hp_dmg,
-                                    shield_left: a.shield_left,
-                                });
-                            } else {
-                                st.hp -= (*damage).max(0);
-                            }
+                    if let EngineEvent::Mob(MobEvent::Attack { target, damage, .. }) = ev
+                        && let Some(st) = self.combat.get_mut(target)
+                    {
+                        if st.shield > 0 && *damage > 0 {
+                            let a = self.resolver.shield_absorb(st.shield, *damage as u32);
+                            st.shield = a.shield_left;
+                            st.hp -= a.hp_dmg as i64;
+                            extra.push(EngineEvent::ShieldStruck {
+                                target: *target,
+                                absorbed: a.absorbed,
+                                hp_dmg: a.hp_dmg,
+                                shield_left: a.shield_left,
+                            });
+                        } else {
+                            st.hp -= (*damage).max(0);
                         }
                     }
                 }
@@ -937,13 +937,13 @@ impl Engine {
             }];
         }
         // 占位判定：目标格已有其他实体则拒绝（P2 简化：同格不可叠站）
-        if let Some(aoi) = self.aois.get(&loc.map) {
-            if aoi.visible(id).iter().any(|&o| aoi.position(o) == Some(to)) {
-                return vec![EngineEvent::MoveRejected {
-                    id,
-                    reason: "occupied",
-                }];
-            }
+        if let Some(aoi) = self.aois.get(&loc.map)
+            && aoi.visible(id).iter().any(|&o| aoi.position(o) == Some(to))
+        {
+            return vec![EngineEvent::MoveRejected {
+                id,
+                reason: "occupied",
+            }];
         }
         let mut events = vec![EngineEvent::Moved {
             id,
@@ -1071,9 +1071,11 @@ mod tests {
         e.handle(EngineMsg::Tick { seq: 2 });
         e.handle(EngineMsg::Tick { seq: 3 });
         let ev = e.handle(EngineMsg::Tick { seq: 4 });
-        assert!(ev
-            .iter()
-            .any(|x| matches!(x, EngineEvent::Mob(MobEvent::Spawned { mob: m, .. }) if *m == mob)));
+        assert!(
+            ev.iter().any(
+                |x| matches!(x, EngineEvent::Mob(MobEvent::Spawned { mob: m, .. }) if *m == mob)
+            )
+        );
         assert_eq!(e.mobs().alive_count(), 1);
         // 不在世界的玩家不能攻击
         let ev = e.handle(EngineMsg::MobHit {
@@ -1668,9 +1670,10 @@ mod tests {
                 EngineEvent::GroundSpawned { ground, .. } => Some(*ground),
                 _ => None,
             }) {
-                assert!(ev
-                    .iter()
-                    .any(|x| matches!(x, EngineEvent::Mob(MobEvent::Died { .. }))));
+                assert!(
+                    ev.iter()
+                        .any(|x| matches!(x, EngineEvent::Mob(MobEvent::Died { .. })))
+                );
                 g1 = Some(g);
                 break;
             }
@@ -1857,7 +1860,7 @@ mod tests {
     #[test]
     fn equip_takeoff_flow() {
         use crate::combat::{AttrRange, CombatAttrs};
-        use crate::item::{make_instance, EquipAttrs, EquipDef};
+        use crate::item::{EquipAttrs, EquipDef, make_instance};
         use openm2_core::item::StdItem;
         let mut e = engine();
         let id = e.alloc_entity();

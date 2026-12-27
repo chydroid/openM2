@@ -4,7 +4,7 @@
 
 #![forbid(unsafe_code)]
 
-use openm2_ui::launchgen_wizard::{mark_generated, mark_invalid, view, State};
+use openm2_ui::launchgen_wizard::{State, mark_generated, mark_invalid, view};
 use rune::AppSpec;
 
 fn main() {

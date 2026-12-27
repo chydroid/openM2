@@ -8,7 +8,7 @@ use std::net::TcpListener;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use openm2_listsrv::{parse_setup, ListDir, Setup};
+use openm2_listsrv::{ListDir, Setup, parse_setup};
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
@@ -33,9 +33,11 @@ fn main() {
     // 热加载线程（AutoReadFile 语义，20s 周期）
     {
         let ld = Arc::clone(&ld);
-        std::thread::spawn(move || loop {
-            std::thread::sleep(Duration::from_secs(20));
-            let _ = ld.lock().unwrap().refresh();
+        std::thread::spawn(move || {
+            loop {
+                std::thread::sleep(Duration::from_secs(20));
+                let _ = ld.lock().unwrap().refresh();
+            }
         });
     }
     for conn in listener.incoming() {

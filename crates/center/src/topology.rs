@@ -314,16 +314,18 @@ mod tests {
         let mut z1 = zone("z1", 1, 7200);
         z1.sel_client_port = 7100;
         let errs = topo(vec![zone("z0", 0, 7100), z1]).validate();
-        assert!(errs
-            .iter()
-            .any(|e| matches!(e, TopologyError::PortConflict { port: 7100, .. })));
+        assert!(
+            errs.iter()
+                .any(|e| matches!(e, TopologyError::PortConflict { port: 7100, .. }))
+        );
         // 区端口撞共享 log 口
         let mut z2 = zone("z2", 2, 7300);
         z2.db_port = 10000;
         let errs = topo(vec![z2]).validate();
-        assert!(errs
-            .iter()
-            .any(|e| matches!(e, TopologyError::PortConflict { port: 10000, .. })));
+        assert!(
+            errs.iter()
+                .any(|e| matches!(e, TopologyError::PortConflict { port: 10000, .. }))
+        );
     }
 
     #[test]
@@ -340,9 +342,11 @@ mod tests {
         assert!(errs.iter().any(|e| matches!(e, TopologyError::ZeroPort(_))));
         let mut z = zone("a", 0, 7100);
         z.run_client_ports.clear();
-        assert!(topo(vec![z])
-            .validate()
-            .contains(&TopologyError::NoRunGates("a".into())));
+        assert!(
+            topo(vec![z])
+                .validate()
+                .contains(&TopologyError::NoRunGates("a".into()))
+        );
     }
 
     /// F1.4：GateList.ini 语义映射（格式样本自 D:\MirServer，仅格式）。

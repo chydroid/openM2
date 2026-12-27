@@ -168,13 +168,13 @@ fn valid_task_id(t: &str) -> bool {
     if let Some(rest) = t.strip_prefix("INF-T") {
         return !rest.is_empty() && rest.chars().all(|c| c.is_ascii_digit());
     }
-    if let Some(rest) = t.strip_prefix('P') {
-        if let Some((phase, task)) = rest.split_once("-T") {
-            return !phase.is_empty()
-                && !task.is_empty()
-                && phase.chars().all(|c| c.is_ascii_digit())
-                && task.chars().all(|c| c.is_ascii_digit());
-        }
+    if let Some(rest) = t.strip_prefix('P')
+        && let Some((phase, task)) = rest.split_once("-T")
+    {
+        return !phase.is_empty()
+            && !task.is_empty()
+            && phase.chars().all(|c| c.is_ascii_digit())
+            && task.chars().all(|c| c.is_ascii_digit());
     }
     false
 }
@@ -242,18 +242,20 @@ mod tests {
         let bad = "## F5 游戏网关/反外挂\n\
 - [x] F5.3 聊天过滤 | tests: — | P2-T07\n";
         let errs = validate(bad).expect_err("accepted item without tests must fail");
-        assert!(errs
-            .iter()
-            .any(|e| matches!(e, Error::AcceptedWithoutTests(_, id) if id == "F5.3")));
+        assert!(
+            errs.iter()
+                .any(|e| matches!(e, Error::AcceptedWithoutTests(_, id) if id == "F5.3"))
+        );
     }
 
     #[test]
     fn detects_accepted_with_empty_tests() {
         let bad = "## F1 总控\n- [x] F1.1 拉活 | tests:  | P3-T05\n";
         let errs = validate(bad).expect_err("empty tests must fail");
-        assert!(errs
-            .iter()
-            .any(|e| matches!(e, Error::AcceptedWithoutTests(_, _))));
+        assert!(
+            errs.iter()
+                .any(|e| matches!(e, Error::AcceptedWithoutTests(_, _)))
+        );
     }
 
     #[test]
@@ -275,9 +277,10 @@ mod tests {
 - [ ] F1.1 重复 | tests: — | P3-T05\n";
         let errs = validate(bad).expect_err("must fail");
         assert!(errs.iter().any(|e| matches!(e, Error::BadLine(_, _, _))));
-        assert!(errs
-            .iter()
-            .any(|e| matches!(e, Error::DuplicateId(id) if id == "F1.1")));
+        assert!(
+            errs.iter()
+                .any(|e| matches!(e, Error::DuplicateId(id) if id == "F1.1"))
+        );
     }
 
     #[test]

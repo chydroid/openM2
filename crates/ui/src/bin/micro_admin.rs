@@ -4,7 +4,7 @@
 
 #![forbid(unsafe_code)]
 
-use openm2_ui::micro_admin::{mark_direct, mark_repaired, view, State};
+use openm2_ui::micro_admin::{State, mark_direct, mark_repaired, view};
 use rune::AppSpec;
 
 fn main() {

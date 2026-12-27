@@ -149,7 +149,7 @@ mod tests {
     use openm2_script::timer::TimerWheel;
     use openm2_script::vars::VarStore;
     use openm2_script::vm::tests_support::TestHost;
-    use openm2_script::vm::{run, ExecCtx, Program, Registry};
+    use openm2_script::vm::{ExecCtx, Program, Registry, run};
     use std::collections::BTreeMap;
 
     const TAVERN: &str = include_str!("../../../tests/scripts/tavern.txt");

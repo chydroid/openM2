@@ -298,7 +298,7 @@ GatePort=7100
         assert_eq!(run.max_packet_size, 700); // KickOverPacketSize=1 生效
         assert_eq!(run.null_session_ms, 180000);
         assert_eq!(run.cc_burst, 0); // DefenceCCPacket=0 → 不限速
-                                     // 节/键大小写不敏感
+        // 节/键大小写不敏感
         let upper = GateIniConfig::from_ini_str(&SEL_SAMPLE.to_uppercase());
         assert_eq!(upper.max_connect_of_ip, 20);
         assert_eq!(upper.groups.len(), 1);
@@ -372,7 +372,7 @@ GatePort1=7001
         assert_eq!(run.cc_burst, 20); // DefenceCCPacket=1 → MaxClientPacketCount 生效
         assert_eq!(run.max_packet_size, 0); // KickOverPacketSize=0 → 不限尺寸
         assert_eq!(run.null_session_ms, 0); // CheckNullSession=0 → 不检测
-                                            // 逐开关独立性：只开 CC，其余保持出厂
+        // 逐开关独立性：只开 CC，其余保持出厂
         let cc_only = SEL_SAMPLE.replace("DefenceCCPacket=0", "DefenceCCPacket=1");
         let run = GateIniConfig::from_ini_str(&cc_only).to_gate_config();
         assert_eq!(run.cc_burst, 20);

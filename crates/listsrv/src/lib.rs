@@ -238,10 +238,10 @@ impl ListDir {
                 .metadata()
                 .and_then(|m| m.modified())
                 .map_err(|e| ListError::Io(e.to_string()))?;
-            if let Some((_, old_mt, _)) = self.loaded.iter().find(|(n, _, _)| *n == fname) {
-                if *old_mt == mtime {
-                    continue;
-                }
+            if let Some((_, old_mt, _)) = self.loaded.iter().find(|(n, _, _)| *n == fname)
+                && *old_mt == mtime
+            {
+                continue;
             }
             match load_list_file(&path) {
                 Ok((_, bytes)) => {

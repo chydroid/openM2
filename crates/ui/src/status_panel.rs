@@ -7,7 +7,7 @@
 //! 文本一律 ASCII：Rune 内嵌字体（Inter）无 CJK 字形，避免 headless 渲染缺字。
 
 use rune::tok::{self, motion, type_};
-use rune::{col, el, row, text, Cx, El};
+use rune::{Cx, El, col, el, row, text};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Health {

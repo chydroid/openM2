@@ -8,7 +8,7 @@
 
 use std::time::Instant;
 
-use openm2_client::ui::{view, AppState};
+use openm2_client::ui::{AppState, view};
 use openm2_client::world::Actor;
 use openm2_core::{EntityId, MapPoint};
 use rune::{Env, Runtime};

@@ -493,7 +493,7 @@ mod tests {
         c.withdraw("alpha", 200, &mut g).unwrap();
         assert_eq!(c.gold, 100);
         assert_eq!(g.guild_of("A").unwrap().gold, 1_100); // 900 + 200
-                                                          // 持久化往返（AtWar 形态）
+        // 持久化往返（AtWar 形态）
         let mut c2 = Castle::new("sabuk", cfg());
         c2.apply("beta", 0, &mut {
             let mut g2 = guilds();

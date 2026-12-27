@@ -79,21 +79,23 @@ async fn mysql_full_suite() {
         chars.create(nc.clone()).await,
         Err(DbError::AlreadyExists(_))
     ));
-    assert!(chars
-        .save_progress(
-            cid,
-            Progress {
-                map: "1",
-                pos: MapPoint::new(10, 20),
-                level: 7,
-                hp: 30,
-                mp: 25,
-                exp: 999,
-                now: 300,
-            },
-        )
-        .await
-        .unwrap());
+    assert!(
+        chars
+            .save_progress(
+                cid,
+                Progress {
+                    map: "1",
+                    pos: MapPoint::new(10, 20),
+                    level: 7,
+                    hp: 30,
+                    mp: 25,
+                    exp: 999,
+                    now: 300,
+                },
+            )
+            .await
+            .unwrap()
+    );
     let got = chars.get_by_id(cid).await.unwrap();
     assert_eq!((got.level, got.exp, got.last_online), (7, 999, 300));
     // 禁言

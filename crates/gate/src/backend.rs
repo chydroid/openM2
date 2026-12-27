@@ -160,7 +160,7 @@ impl BackendPool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use openm2_proto::{gateway_wrap, ClientFrame, MessageHeader};
+    use openm2_proto::{ClientFrame, MessageHeader, gateway_wrap};
     use tokio::net::TcpListener;
     use tokio::task::JoinHandle;
 
@@ -188,10 +188,10 @@ mod tests {
                             Ok(n) => n,
                         };
                         for wire in feed_gateway(&mut gbuf, &buf[..n]) {
-                            if let Some((c, inner)) = gateway_unwrap(&wire) {
-                                if wr.write_all(&gateway_wrap(c, &inner)).await.is_err() {
-                                    return;
-                                }
+                            if let Some((c, inner)) = gateway_unwrap(&wire)
+                                && wr.write_all(&gateway_wrap(c, &inner)).await.is_err()
+                            {
+                                return;
                             }
                         }
                     }

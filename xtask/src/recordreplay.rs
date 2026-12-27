@@ -10,7 +10,7 @@
 use std::path::PathBuf;
 use std::time::Duration;
 
-use crate::replay::{record, replay, Dir, Mask, RecordOptions, ReplayOptions, Session};
+use crate::replay::{Dir, Mask, RecordOptions, ReplayOptions, Session, record, replay};
 
 fn flag(args: &[String], name: &str) -> Option<String> {
     args.iter()

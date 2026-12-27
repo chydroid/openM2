@@ -2,10 +2,10 @@
 //!
 //! pass_hash 存 PHC 字符串（自带 salt 与参数）；salt 列保留兼容语义。
 
-use argon2::password_hash::{
-    rand_core::OsRng, PasswordHash, PasswordHasher, PasswordVerifier, SaltString,
-};
 use argon2::Argon2;
+use argon2::password_hash::{
+    PasswordHash, PasswordHasher, PasswordVerifier, SaltString, rand_core::OsRng,
+};
 
 use crate::error::DbError;
 

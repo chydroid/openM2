@@ -8,8 +8,8 @@
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{IpAddr, SocketAddr, TcpListener, TcpStream};
 use std::path::{Component, Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 /// 单行上限（8 KiB）。
@@ -30,12 +30,11 @@ pub fn parse_switch_ini(text: &str) -> bool {
             in_setup = t.eq_ignore_ascii_case("[setup]");
             continue;
         }
-        if in_setup {
-            if let Some((k, v)) = t.split_once('=') {
-                if k.trim() == "远程脚本" {
-                    return v.trim() == "1";
-                }
-            }
+        if in_setup
+            && let Some((k, v)) = t.split_once('=')
+            && k.trim() == "远程脚本"
+        {
+            return v.trim() == "1";
         }
     }
     false
@@ -444,11 +443,12 @@ mod tests {
     fn not_found_and_bad_request() {
         let (s, root) = server("errors", "", vec![]);
         let mut c = RemoteClient::connect(s.addr(), "").unwrap();
-        assert!(c
-            .fetch("no-such.txt")
-            .unwrap_err()
-            .to_string()
-            .contains("not-found"));
+        assert!(
+            c.fetch("no-such.txt")
+                .unwrap_err()
+                .to_string()
+                .contains("not-found")
+        );
         assert!(c.list("no-such-dir").is_err());
         drop(c);
         drop(s);

@@ -656,14 +656,16 @@ mod tests {
             s.friend_list("alice", FriendKind::Blacklist).await.unwrap(),
             vec!["bob"]
         );
-        assert!(s
-            .friend_del("alice", "bob", FriendKind::Friend)
-            .await
-            .unwrap());
-        assert!(!s
-            .friend_del("alice", "bob", FriendKind::Friend)
-            .await
-            .unwrap());
+        assert!(
+            s.friend_del("alice", "bob", FriendKind::Friend)
+                .await
+                .unwrap()
+        );
+        assert!(
+            !s.friend_del("alice", "bob", FriendKind::Friend)
+                .await
+                .unwrap()
+        );
         // 师徒：拜师/出师/解除
         s.pose_master("MasterA", "NoviceX", 200).await.unwrap();
         s.pose_master("mastera", "NoviceY", 201).await.unwrap();

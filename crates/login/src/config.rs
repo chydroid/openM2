@@ -186,10 +186,10 @@ impl LoginConfig {
                 section = name.trim().to_ascii_lowercase();
                 continue;
             }
-            if section == "server" {
-                if let Some((k, v)) = line.split_once('=') {
-                    server.insert(k.trim().to_ascii_lowercase(), v.trim().to_string());
-                }
+            if section == "server"
+                && let Some((k, v)) = line.split_once('=')
+            {
+                server.insert(k.trim().to_ascii_lowercase(), v.trim().to_string());
             }
         }
         let flag = |key: &str, default: bool| -> bool {

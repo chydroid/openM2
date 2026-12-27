@@ -111,10 +111,10 @@ impl FxState {
     pub fn tick(&mut self, now_ms: u64) {
         self.floats
             .retain(|f| now_ms.saturating_sub(f.born_ms) < FLOAT_TTL_MS);
-        if let Some(start) = self.attack_start_ms {
-            if now_ms.saturating_sub(start) >= ATTACK_ANIM_MS {
-                self.attack_start_ms = None;
-            }
+        if let Some(start) = self.attack_start_ms
+            && now_ms.saturating_sub(start) >= ATTACK_ANIM_MS
+        {
+            self.attack_start_ms = None;
         }
     }
 
