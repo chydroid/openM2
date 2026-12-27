@@ -21,7 +21,7 @@ OpenM2 是 LFM2（传奇服务端全家桶）的**净室 Rust 重写**。本轮�
 | P3 | 数据与日志完备 | done-with-deferrals | 双后端、moderation、离线挂机、log 服务、center v1 | MySQL 实库、.nlf 兼容、远程查询 |
 | P4 | 脚本引擎与 NPC | done-with-deferrals | 命令矩阵 100%、DSL/VM、Rhai、WASM 插件 | 脚本生态实机验收 |
 | P5 | 战斗与周边服务 | done-with-deferrals | 战斗/物品/社交/行会、update/listsrv/launchgen | 微端/登录器实机联调 |
-| P6 | 高级功能与工具链 | 基本完成 | 城堡/跨服/英雄/元宝/合区/convert-dbc、FEATURES 冲刺 | F13 客户端 C 轨（独立 DoD） |
+| P6 | 高级功能与工具链 | 基本完成 | 城堡/跨服/英雄/元宝/合区/convert-dbc、FEATURES 冲刺 | F13 客户端 C 轨已 20/20 验收（实机冒烟待用户窗口） |
 | P7 | 加固与 1.0 发布 | 进行中 | proto fuzz、安全审计、文档站、发布工程 | soak、性能对标、真实开区、本复盘 |
 
 ### 1.2 服务端 FEATURES 矩阵
@@ -31,7 +31,7 @@ OpenM2 是 LFM2（传奇服务端全家桶）的**净室 Rust 重写**。本轮�
   - F5.13 混合部署互通（需原版 LFM2 M2 实机）
   - F10.6 GameLogin.exe 实机加载（需原版客户端 + Config.txt 键名复核）
   - F11.7 客户端实机资源更新（需真实客户端）
-- F13（客户端 C 轨 20 项）由 C 轨独立 DoD 清零，不计入服务端冲刺。
+- F13（客户端 C 轨 20 项）已全部回填验收（20/20）；C-T01–C-T14 状态已回填规划表（实机类 done-with-deferrals）。
 
 ### 1.3 本轮（P7）已交付
 
@@ -114,7 +114,8 @@ OpenM2 净室重写，在**跨平台、工程化、安全、可观测、自动�
 ### BK-02 跨平台三 OS 服务端与客户端
 
 - **目标**：服务端 Win-GNU/macOS/Linux 三平台，客户端三平台可玩。
-- **现状**：服务端三平台编译+CI 矩阵就绪；客户端 C 轨（F13）20 项独立推进中。
+- **现状**：服务端三平台编译+CI 矩阵就绪；客户端 C 轨（F13）20 项已全部验收（20/20），
+  C-T01–C-T14 状态已回填规划表（实机类 done-with-deferrals，待用户窗口）。
   **三 OS 服务端运行时冒烟已落地（2026-12-27）**：`openm2-center --check` 预检模式
   （配置解析+拓扑自检+端口探测，通过退出 0 不拉活）；CI 三 OS 矩阵在 release-pack
   后对打包产物 center 二进制加载真实开区配置执行预检（Server runtime smoke），
