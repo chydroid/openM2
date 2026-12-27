@@ -240,6 +240,8 @@ mod tests {
         // 文件库：flush 后模拟进程崩溃（直接 drop 连接池，不做优雅关闭），
         // 重开库验证「最后刷盘」数据完整；未 flush 的脏数据丢失但库一致。
         let dir = std::env::temp_dir().join(format!("openm2-save-test-{}", std::process::id()));
+        // 上次运行若 panic 未删目录，PID 复用会读到旧库 → 先清残留保证可重复。
+        let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("crash.db");
         let path_str = path.to_str().unwrap().to_string();
