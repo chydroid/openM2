@@ -77,9 +77,18 @@ payload 编解码见 `openm2_plugin_sdk::encode_payload` / `parse_payload`
   保留旧实例。
 - **可观测**：加载/重载/失败/拒绝写入结构化日志与 `/metrics`（当前
   `openm2_service_*` 指标不覆盖插件，重载指标列为后续扩展）。
-- **当前状态**：重载/卸载运行时尚未实现，本节为落地契约；接入点位于
-  `WasmPlugin::new` 与 `dispatch`，实现时补热重载测试（加载新版本生效、
-  坏插件回退、ABI 不匹配拒绝）。
+- **运行时实现（BK-06，2026-12-27）**：`openm2_script::PluginRegistry`
+  （`crates/script/src/plugin_registry.rs`）按本节契约落地：
+  - `load(name, wasm)`：首次加载，同名已存在拒绝（防误覆盖）；
+  - `reload(name, wasm)`：原子替换——新实例完整加载并校验（含 ABI 门禁）
+    通过后才替换，失败保留旧实例；未注册名字等价首次加载；
+  - `unload(name)`：移除并返回旧实例，未应用 Effect 由 m2 统一应用；
+  - `dispatch(name, kind, payload)`：按名字分发，未注册/未订阅返回 Ok(None)。
+  注册表由宿主单线程事件循环持有（与 wasmi Store 不得并发调用一致），
+  「排空」语义由顺序调用保证：在途 dispatch 结束后才执行 reload/unload。
+  测试：`plugin_registry::tests` 6 项（加载/分发/卸载、重复加载拒绝、
+  新版本生效、坏插件回退、ABI 不匹配拒绝保留旧实例、未注册重载）。
+  目录监听与管理 API `reload` 下发为后续接入项（接入点即本注册表）。
 
 ## 4. 插件市场索引格式（`market.json`）
 

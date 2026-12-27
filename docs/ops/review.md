@@ -153,8 +153,12 @@ OpenM2 净室重写，在**跨平台、工程化、安全、可观测、自动�
   宿主采用 `is_compatible` 校验）；`docs/script/plugins.md`（ABI v1 契约、
   版本化流程、热加载/卸载规范、market.json 市场索引、官方脚本场景）；
   官方脚本场景已在 `tests/scripts/` + `scenarios.rs` 锁定。
-- **剩余**：热重载/卸载运行时实现（已定契约，接入点 `WasmPlugin::new`/`dispatch`）。
-- **估时**：2 pd。**验收**：ABI 版本化与热加载/市场规范入库，ABI 兼容窗口测试绿。
+  **热重载/卸载运行时已落地（2026-12-27）**：`openm2_script::PluginRegistry`
+  （load/reload/unload/dispatch，原子替换 + 失败回退 + ABI 门禁，
+  `plugin_registry::tests` 6 项绿）。
+- **剩余**：插件目录监听与管理 API `reload` 下发接入（接入点即 PluginRegistry）。
+- **估时**：1 pd。**验收**：ABI 版本化与热加载/市场规范入库，ABI 兼容窗口与
+  热重载测试绿（已达成）。
 
 ### BK-07 确定性发布工程
 
