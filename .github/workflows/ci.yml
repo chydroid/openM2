@@ -9,6 +9,11 @@ on:
   schedule:
     - cron: "0 3 * * *"
 
+# 同一分支新推送自动取消尚未完成的旧 run，避免多次连续提交堆积抢占三平台 runner
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 env:
   CARGO_TERM_COLOR: always
   # rune git 依赖经本地代理时 cargo 内置 libgit2/schannel 会报 SSL 35，统一走 git CLI（Gate-0 实测结论）
