@@ -11,10 +11,11 @@ pub mod legacy;
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
-use axum::routing::get;
+use axum::routing::{get, post};
 use axum::{Json, Router};
 use openm2_db::{AccountStore, DbError};
 use serde::Serialize;
+use std::path::PathBuf;
 use std::sync::Arc;
 
 /// API 共享状态。
@@ -27,6 +28,8 @@ pub struct ApiState {
     pub logs: Option<openm2_log::LogStore>,
     /// 服务状态快照（P3-T06；/metrics 数据源，center 巡检刷新）。
     pub services: Vec<openm2_center::ServiceStatus>,
+    /// 插件目录（BK-06；None 时 /api/plugins* 返 503）。
+    pub plugins_dir: Option<PathBuf>,
 }
 
 /// 账号脱敏视图（契约 schema：AccountView；键集由契约测试锁定）。
@@ -84,6 +87,8 @@ pub fn router(state: ApiState) -> Router {
         .route("/api/accounts/{name}", get(get_account))
         .route("/metrics", get(metrics))
         .route("/api/logs", get(get_logs))
+        .route("/api/plugins", get(list_plugins))
+        .route("/api/plugins/reload", post(request_reload))
         .with_state(shared)
 }
 
@@ -181,6 +186,22 @@ pub fn openapi_doc() -> serde_json::Value {
                     "401": {"description": "missing/invalid bearer token"},
                     "404": {"description": "account not found", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
                 }
+            }},
+            "/api/plugins": {"get": {
+                "operationId": "listPlugins",
+                "responses": {
+                    "200": {"description": "plugin list (PluginView[])"},
+                    "401": {"description": "missing/invalid bearer token"},
+                    "503": {"description": "plugins dir not configured", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
+                }
+            }},
+            "/api/plugins/reload": {"post": {
+                "operationId": "requestPluginReload",
+                "responses": {
+                    "200": {"description": "reload marker written"},
+                    "401": {"description": "missing/invalid bearer token"},
+                    "503": {"description": "plugins dir not configured", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
+                }
             }}
         },
         "components": {
@@ -248,6 +269,104 @@ async fn get_account(
     }
 }
 
+/// 插件列表项（BK-06；契约 schema：PluginView）。
+#[derive(Debug, Serialize)]
+pub struct PluginView {
+    pub name: String,
+    pub bytes: u64,
+    pub loadable: bool,
+    pub error: Option<String>,
+}
+
+/// GET /api/plugins：列出插件目录内 `.wasm` 并校验可加载性（ABI/导出）。
+async fn list_plugins(State(state): State<Arc<ApiState>>, headers: HeaderMap) -> Response {
+    if !authorized(&state, &headers) {
+        return err(StatusCode::UNAUTHORIZED, "invalid bearer token");
+    }
+    let Some(dir) = &state.plugins_dir else {
+        return err(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "plugins dir not configured",
+        );
+    };
+    let entries = match std::fs::read_dir(dir) {
+        Ok(e) => e,
+        Err(e) => {
+            return err(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                format!("read plugins dir failed: {e}"),
+            );
+        }
+    };
+    let mut files: Vec<PathBuf> = entries
+        .filter_map(Result::ok)
+        .map(|e| e.path())
+        .filter(|p| {
+            p.extension()
+                .is_some_and(|x| x.eq_ignore_ascii_case("wasm"))
+        })
+        .collect();
+    files.sort();
+    let mut plugins = Vec::new();
+    for path in files {
+        let name = path
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or_default()
+            .to_string();
+        let bytes = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
+        let (loadable, error) = match std::fs::read(&path) {
+            Ok(wasm) => {
+                match openm2_script::WasmPlugin::new(&wasm, openm2_script::PluginLimits::default())
+                {
+                    Ok(_) => (true, None),
+                    Err(e) => (false, Some(e.to_string())),
+                }
+            }
+            Err(e) => (false, Some(format!("读取失败: {e}"))),
+        };
+        plugins.push(PluginView {
+            name,
+            bytes,
+            loadable,
+            error,
+        });
+    }
+    Json(serde_json::json!({ "plugins": plugins })).into_response()
+}
+
+/// POST /api/plugins/reload：写 `reload.requested` 标记文件，供 m2 轮询后
+/// 调用 `PluginRegistry::sync_dir` 完成热重载（BK-06 契约 §3）。
+async fn request_reload(State(state): State<Arc<ApiState>>, headers: HeaderMap) -> Response {
+    if !authorized(&state, &headers) {
+        return err(StatusCode::UNAUTHORIZED, "invalid bearer token");
+    }
+    let Some(dir) = &state.plugins_dir else {
+        return err(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "plugins dir not configured",
+        );
+    };
+    let marker = dir.join("reload.requested");
+    let body = serde_json::json!({
+        "requested_at": std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis() as u64)
+            .unwrap_or(0),
+    });
+    if let Err(e) = std::fs::write(&marker, body.to_string()) {
+        return err(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("write reload marker failed: {e}"),
+        );
+    }
+    Json(serde_json::json!({
+        "requested": true,
+        "marker": marker.display().to_string(),
+    }))
+    .into_response()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -277,6 +396,7 @@ mod tests {
             token: token.map(|s| s.to_string()),
             logs: None,
             services: Vec::new(),
+            plugins_dir: None,
         }
     }
 
@@ -496,6 +616,8 @@ mod tests {
             "/api/accounts/{name}",
             "/metrics",
             "/api/logs",
+            "/api/plugins",
+            "/api/plugins/reload",
         ] {
             assert!(doc["paths"].get(p).is_some(), "missing path {p}");
         }
@@ -542,5 +664,79 @@ mod tests {
         let err_keys: std::collections::BTreeSet<String> =
             err_body.as_object().unwrap().keys().cloned().collect();
         assert_eq!(err_keys, err_schema_keys);
+    }
+
+    #[tokio::test]
+    async fn plugins_endpoint_503_without_dir() {
+        let app = router(test_state(None).await);
+        let (status, body) = send(
+            app.clone(),
+            Request::get("/api/plugins").body(Body::empty()).unwrap(),
+        )
+        .await;
+        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+        assert!(body["error"].as_str().unwrap().contains("plugins dir"));
+        let (status, _) = send(
+            app,
+            Request::post("/api/plugins/reload")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await;
+        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    }
+
+    #[tokio::test]
+    async fn plugins_list_and_reload_marker() {
+        let dir = std::env::temp_dir().join(format!(
+            "openm2_admin_plugins_{}_{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let wat = r#"(module
+          (memory (export "memory") 1)
+          (func (export "openm2_abi_version") (result i32) i32.const 1)
+          (func (export "openm2_subscriptions") (result i32) i32.const 0)
+          (func (export "openm2_alloc") (param i32) (result i32) i32.const 0)
+          (func (export "openm2_on_event") (param i32 i32 i32) (result i32) i32.const 1))"#;
+        let wasm = wat::parse_str(wat).unwrap();
+        std::fs::write(dir.join("good.wasm"), &wasm).unwrap();
+        std::fs::write(dir.join("bad.wasm"), b"not wasm").unwrap();
+        std::fs::write(dir.join("ignore.txt"), b"x").unwrap();
+        let mut state = test_state(None).await;
+        state.plugins_dir = Some(dir.clone());
+        let app = router(state);
+        let (status, body) = send(
+            app.clone(),
+            Request::get("/api/plugins").body(Body::empty()).unwrap(),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        let plugins = body["plugins"].as_array().unwrap();
+        assert_eq!(plugins.len(), 2, "only .wasm files listed");
+        assert_eq!(plugins[0]["name"], "bad");
+        assert_eq!(plugins[0]["loadable"], false);
+        assert!(plugins[0]["error"].is_string());
+        assert_eq!(plugins[1]["name"], "good");
+        assert_eq!(plugins[1]["loadable"], true);
+        assert_eq!(plugins[1]["bytes"], wasm.len() as u64);
+        let (status, body) = send(
+            app,
+            Request::post("/api/plugins/reload")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body["requested"], true);
+        let marker = dir.join("reload.requested");
+        assert!(marker.exists());
+        let text = std::fs::read_to_string(&marker).unwrap();
+        assert!(text.contains("requested_at"));
+        std::fs::remove_dir_all(&dir).ok();
     }
 }

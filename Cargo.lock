@@ -1094,11 +1094,13 @@ dependencies = [
  "openm2-core",
  "openm2-db",
  "openm2-log",
+ "openm2-script",
  "serde",
  "serde_json",
  "subtle",
  "tokio",
  "tower",
+ "wat",
 ]
 
 [[package]]

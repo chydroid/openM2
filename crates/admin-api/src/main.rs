@@ -16,6 +16,7 @@ async fn main() {
     let mut token: Option<String> = None;
     let mut log_db: Option<String> = None;
     let mut legacy_listen: Option<String> = None;
+    let mut plugins_dir: Option<String> = None;
     let mut i = 1;
     while i < args.len() {
         match args[i].as_str() {
@@ -40,6 +41,10 @@ async fn main() {
             "--legacy-listen" => {
                 i += 1;
                 legacy_listen = args.get(i).cloned();
+            }
+            "--plugins-dir" => {
+                i += 1;
+                plugins_dir = args.get(i).cloned();
             }
             other => {
                 eprintln!("unknown arg: {other}");
@@ -80,6 +85,7 @@ async fn main() {
         token: token.clone(),
         logs,
         services: Vec::new(), // center 巡检接入后刷新（P3 后续）
+        plugins_dir: plugins_dir.map(std::path::PathBuf::from),
     });
     // P3-T08：兼容层独立监听（同库同 token；非回环同样要求 token）。
     if let Some(addr) = legacy_listen {

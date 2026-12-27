@@ -158,8 +158,11 @@ OpenM2 净室重写，在**跨平台、工程化、安全、可观测、自动�
   ABI 门禁 + 目录同步，`plugin_registry::tests` 8 项绿）；**m2 事件循环接入
   已落地（2026-12-27）**：`openm2_m2::plugin_bridge`（`Mob(Died)` → `EVENT_KILL`，
   `Engine::handle` 分发 + `take_effects`，`plugin_bridge::tests` 4 项 +
-  `kill_event_dispatches_to_plugin` 绿）。
-- **剩余**：管理 API `reload` 下发（接入点即 PluginRegistry）。
+  `kill_event_dispatches_to_plugin` 绿）。**管理 API `reload` 下发已落地
+  （2026-12-27）**：admin-api `/api/plugins`（列目录 + `WasmPlugin::new` 校验）
+  与 `/api/plugins/reload`（写 `reload.requested` 标记，m2 轮询 `sync_dir`），
+  未配 `--plugins-dir` 返 503，2 项新测试绿。
+- **剩余**：无（BK-06 完成）。
 - **估时**：1 pd。**验收**：ABI 版本化与热加载/市场规范入库，ABI 兼容窗口与
   热重载测试绿（已达成）。
 

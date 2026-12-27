@@ -100,7 +100,12 @@ payload 编解码见 `openm2_plugin_sdk::encode_payload` / `parse_payload`
   `pending_effects`，IO 层用 `Engine::take_effects()` 取走统一应用；
   `Engine::with_plugins` / `plugins_mut` 注入注册表。测试：
   `plugin_bridge::tests` 4 项 + `engine::tests::kill_event_dispatches_to_plugin`。
-  管理 API `reload` 下发为后续接入项（接入点即本注册表）。
+  **管理 API `reload` 下发已落地（2026-12-27）**：admin-api 新增
+  `GET /api/plugins`（列 `plugins_dir/*.wasm` 并逐一按 `WasmPlugin::new`
+  校验 ABI/导出，返回 `PluginView{name,bytes,loadable,error}`）与
+  `POST /api/plugins/reload`（写 `reload.requested` 标记文件，供 m2 轮询后
+  调用 `PluginRegistry::sync_dir`；`--plugins-dir` 未配置时两族端点均 503）。
+  测试：`plugins_endpoint_503_without_dir`、`plugins_list_and_reload_marker`。
 
 ## 4. 插件市场索引格式（`market.json`）
 
