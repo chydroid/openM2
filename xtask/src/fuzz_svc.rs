@@ -10,13 +10,20 @@
 //! - `openm2_center::parse_gate_list`（!GateList.ini 段/端口）
 //! - `openm2_assets::parse_pak_txt`（pak.txt 路径|口令）
 //! - `openm2_log::LogRecord::parse_line`（JSON-lines 日志记录）
+//! - `openm2_launchgen::{Wizard::validate, render_config_ini, render_gui_config_ini,
+//!   render_config_txt, render_serverinfo, render_list, to_gbk}`（登录器配置生成）
 //!
 //! 不变量：任意输入不得 panic；`parse_ini`/`parse_list` 确定性（同输入同输出）；
-//! `ZoneData::parse` 成功时导出→再解析往返一致；GBK 转码任意字节不 panic。
+//! `ZoneData::parse` 成功时导出→再解析往返一致；GBK 转码任意字节不 panic；
+//! launchgen 合法配置的 `render_list` 产物可被 `parse_list` 接受。
 //! 确定性：xorshift64 PRNG（固定种子），同 seed 输出逐位可复现。
 
 use openm2_assets::parse_pak_txt;
 use openm2_center::parse_gate_list;
+use openm2_launchgen::{
+    Step1, Step2, Step3, Wizard, render_config_ini, render_config_txt, render_gui_config_ini,
+    render_list, render_serverinfo, to_gbk,
+};
 use openm2_listsrv::{gbk_to_utf8, parse_list, parse_setup};
 use openm2_log::LogRecord;
 use openm2_tools::convert_dbc;
@@ -187,6 +194,60 @@ const LOG_TOKENS: &[&str] = &[
     r#"{"ts":1,"category":"login","extra":[1,2,3]}"#,
 ];
 
+const LG_NAME_TOKENS: &[&str] = &["OpenM2", "", "  ", "a|b", "中文名", "a=b"];
+const LG_HOST_TOKENS: &[&str] = &["127.0.0.1", "", "bad host", "a=b", "1.2.3.4", "a|b"];
+const LG_PORT_TOKENS: &[u16] = &[0, 1, 7000, 65535];
+const LG_ENDPOINT_TOKENS: &[&str] = &[
+    "127.0.0.1:1923",
+    "bad",
+    ":0",
+    "1.2.3.4:0",
+    "1.2.3.4:99999",
+    "1.2.3.4:7008",
+    "",
+];
+const LG_URL_TOKENS: &[&str] = &[
+    "http://127.0.0.1/Config.txt",
+    "https://example.invalid/c",
+    "ftp://x",
+    "",
+];
+const LG_TEXT_TOKENS: &[&str] = &["OpenM2", "", "  ", "a|b", "http://example.invalid"];
+const LG_PAK_TOKENS: &[&str] = &["NewopUI.Pak", "", "  ", "a b", "a|b", "a=b"];
+
+fn gen_wizard(rng: &mut Rng) -> Wizard {
+    let update_addr = if rng.pick(2) == 0 {
+        None
+    } else {
+        Some(LG_ENDPOINT_TOKENS[rng.pick(LG_ENDPOINT_TOKENS.len())].to_string())
+    };
+    let pak_n = rng.pick(3);
+    let mut ui_paks = Vec::with_capacity(pak_n);
+    for _ in 0..pak_n {
+        ui_paks.push(LG_PAK_TOKENS[rng.pick(LG_PAK_TOKENS.len())].to_string());
+    }
+    Wizard {
+        s1: Step1 {
+            name: LG_NAME_TOKENS[rng.pick(LG_NAME_TOKENS.len())].to_string(),
+            ip: LG_HOST_TOKENS[rng.pick(LG_HOST_TOKENS.len())].to_string(),
+            port: LG_PORT_TOKENS[rng.pick(LG_PORT_TOKENS.len())],
+        },
+        s2: Step2 {
+            list_addr: LG_ENDPOINT_TOKENS[rng.pick(LG_ENDPOINT_TOKENS.len())].to_string(),
+            config_url: LG_URL_TOKENS[rng.pick(LG_URL_TOKENS.len())].to_string(),
+            update_addr,
+        },
+        s3: Step3 {
+            shortcut: LG_TEXT_TOKENS[rng.pick(LG_TEXT_TOKENS.len())].to_string(),
+            homepage: LG_TEXT_TOKENS[rng.pick(LG_TEXT_TOKENS.len())].to_string(),
+            notice: LG_TEXT_TOKENS[rng.pick(LG_TEXT_TOKENS.len())].to_string(),
+            windowed: rng.pick(2) == 0,
+            multi_open: rng.pick(18) as u8,
+            ui_paks,
+        },
+    }
+}
+
 fn gen_lines(rng: &mut Rng, tokens: &[&str], max_parts: usize) -> String {
     let parts = rng.pick(max_parts);
     let mut s = String::new();
@@ -232,6 +293,9 @@ struct Stats {
     pak_parsed: usize,
     log_ok: usize,
     log_rejected: usize,
+    lg_valid: usize,
+    lg_invalid: usize,
+    lg_rendered: usize,
 }
 
 fn exercise(rng: &mut Rng, stats: &mut Stats) {
@@ -326,6 +390,28 @@ fn exercise(rng: &mut Rng, stats: &mut Stats) {
         }
         Err(_) => stats.log_rejected += 1,
     }
+
+    // 10) launchgen 登录器配置生成：validate 不 panic；合法配置的 render 产物可被
+    //     listsrv/parse_ini 接受，且 GBK 转码不 panic。
+    let w = gen_wizard(rng);
+    match w.validate() {
+        Ok(()) => {
+            stats.lg_valid += 1;
+            let ini = render_config_ini(&w);
+            let _ = parse_ini(&ini);
+            let _ = render_gui_config_ini(&w);
+            let _ = render_config_txt(&w);
+            let _ = render_serverinfo(&w);
+            let list = render_list(&w);
+            assert!(
+                parse_list(&list).is_ok(),
+                "launchgen list.txt must be accepted by parse_list"
+            );
+            let _ = to_gbk(&list);
+            stats.lg_rendered += 1;
+        }
+        Err(_) => stats.lg_invalid += 1,
+    }
 }
 
 fn run(cases: usize, seed: u64) -> Stats {
@@ -356,7 +442,7 @@ pub fn run_main(args: &[String]) -> Result<(), String> {
 
     println!("fuzz-svc: cases={cases} seed={seed}");
     println!(
-        "fuzz-svc: inputs={} list_ok={} list_rejected={} serverinfo_ok={} serverinfo_rejected={} ini_parsed={} zone_ok={} zone_rejected={} zone_roundtrips={} dbc_ok={} dbc_rejected={} gate_ok={} gate_rejected={} pak_parsed={} log_ok={} log_rejected={}",
+        "fuzz-svc: inputs={} list_ok={} list_rejected={} serverinfo_ok={} serverinfo_rejected={} ini_parsed={} zone_ok={} zone_rejected={} zone_roundtrips={} dbc_ok={} dbc_rejected={} gate_ok={} gate_rejected={} pak_parsed={} log_ok={} log_rejected={} lg_valid={} lg_invalid={} lg_rendered={}",
         stats.inputs,
         stats.list_ok,
         stats.list_rejected,
@@ -372,7 +458,10 @@ pub fn run_main(args: &[String]) -> Result<(), String> {
         stats.gate_rejected,
         stats.pak_parsed,
         stats.log_ok,
-        stats.log_rejected
+        stats.log_rejected,
+        stats.lg_valid,
+        stats.lg_invalid,
+        stats.lg_rendered
     );
     println!("fuzz-svc: OK（无 panic、确定性与往返一致不变量成立）");
     Ok(())
@@ -412,5 +501,34 @@ mod tests {
         assert!(LogRecord::parse_line(r#"{"ts":1,"category":"login"}"#).is_ok());
         assert!(LogRecord::parse_line(r#"{"ts":1,"category":"hack"}"#).is_err());
         assert!(LogRecord::parse_line("not json").is_err());
+        // launchgen 配置生成入口。
+        let w = Wizard {
+            s1: Step1 {
+                name: "OpenM2".into(),
+                ip: "127.0.0.1".into(),
+                port: 7000,
+            },
+            s2: Step2 {
+                list_addr: "127.0.0.1:1923".into(),
+                config_url: "http://127.0.0.1/Config.txt".into(),
+                update_addr: Some("127.0.0.1:7008".into()),
+            },
+            s3: Step3 {
+                shortcut: "OpenM2".into(),
+                homepage: "http://example.invalid".into(),
+                notice: "http://example.invalid/n".into(),
+                windowed: true,
+                multi_open: 6,
+                ui_paks: vec!["NewopUI.Pak".into()],
+            },
+        };
+        assert!(w.validate().is_ok());
+        assert!(parse_list(&render_list(&w)).is_ok());
+        let mut bad = w.clone();
+        bad.s1.port = 0;
+        assert!(bad.validate().is_err());
+        let mut bad2 = w.clone();
+        bad2.s3.multi_open = 17;
+        assert!(bad2.validate().is_err());
     }
 }

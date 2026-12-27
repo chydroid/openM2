@@ -3515,6 +3515,7 @@ dependencies = [
  "openm2-client",
  "openm2-core",
  "openm2-db",
+ "openm2-launchgen",
  "openm2-listsrv",
  "openm2-log",
  "openm2-m2",
