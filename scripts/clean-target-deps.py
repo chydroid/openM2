@@ -95,6 +95,10 @@ def main() -> int:
     ap.add_argument("--prune", action="store_true", help="清理 deps 陈旧产物并检查预算")
     ap.add_argument("--budget-gib", type=float, default=DEFAULT_BUDGET_GIB)
     args = ap.parse_args()
+    # Windows CI 默认控制台编码为 cp1252，中文输出需强制 UTF-8 并容错
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="replace")
     if not (args.check or args.prune):
         args.check = True
 
