@@ -7,11 +7,15 @@
 //! - `openm2_update::parse_serverinfo`
 //! - `openm2_tools::{import_ini::parse_ini, merge_zone::ZoneData::parse, ipdb::IpDb::parse,
 //!   convert_dbc::parse}`
+//! - `openm2_center::parse_gate_list`（!GateList.ini 段/端口）
+//! - `openm2_assets::parse_pak_txt`（pak.txt 路径|口令）
 //!
 //! 不变量：任意输入不得 panic；`parse_ini`/`parse_list` 确定性（同输入同输出）；
 //! `ZoneData::parse` 成功时导出→再解析往返一致；GBK 转码任意字节不 panic。
 //! 确定性：xorshift64 PRNG（固定种子），同 seed 输出逐位可复现。
 
+use openm2_assets::parse_pak_txt;
+use openm2_center::parse_gate_list;
 use openm2_listsrv::{gbk_to_utf8, parse_list, parse_setup};
 use openm2_tools::convert_dbc;
 use openm2_tools::import_ini::parse_ini;
@@ -125,6 +129,46 @@ const ZONE_TOKENS: &[&str] = &[
     "   ",
 ];
 
+const GATELIST_TOKENS: &[&str] = &[
+    "[GateDBPort0]",
+    "[GateDBPort1]",
+    "[GateDBPort8]",
+    "[GateDBPort9]",
+    "[GateDBPort255]",
+    "[GateDBPort]",
+    "[GateDBPortx]",
+    "[Other]",
+    "[unclosed",
+    "7000",
+    "0",
+    "0=7000",
+    "1=7001",
+    "x=7000",
+    "0=99999",
+    "65535",
+    "65536",
+    "-1",
+    "abc",
+    ";comment",
+    "#comment",
+    "",
+    "   ",
+];
+
+const PAKTXT_TOKENS: &[&str] = &[
+    "data/a.wzl",
+    "data/a.wzl|secret",
+    "data/a.wzl|",
+    "|secret",
+    "|",
+    "#comment",
+    ";comment",
+    "",
+    "   ",
+    "a|b|c",
+    "  spaced  |  pw  ",
+];
+
 fn gen_lines(rng: &mut Rng, tokens: &[&str], max_parts: usize) -> String {
     let parts = rng.pick(max_parts);
     let mut s = String::new();
@@ -165,6 +209,9 @@ struct Stats {
     zone_roundtrips: usize,
     dbc_ok: usize,
     dbc_rejected: usize,
+    gate_ok: usize,
+    gate_rejected: usize,
+    pak_parsed: usize,
 }
 
 fn exercise(rng: &mut Rng, stats: &mut Stats) {
@@ -230,6 +277,24 @@ fn exercise(rng: &mut Rng, stats: &mut Stats) {
     let ipdb = gen_bytes(rng, 80);
     let _ = IpDb::parse(&ipdb);
     let _ = dbc.is_empty() && ipdb.is_empty();
+
+    // 7) center !GateList.ini 解析：确定性 + 不 panic。
+    let gate_text = gen_lines(rng, GATELIST_TOKENS, 8);
+    let g1 = parse_gate_list(&gate_text);
+    let g2 = parse_gate_list(&gate_text);
+    assert_eq!(g1, g2, "parse_gate_list must be deterministic");
+    if g1.is_ok() {
+        stats.gate_ok += 1;
+    } else {
+        stats.gate_rejected += 1;
+    }
+
+    // 8) assets pak.txt 解析：确定性 + 不 panic。
+    let pak_text = gen_lines(rng, PAKTXT_TOKENS, 8);
+    let p1 = parse_pak_txt(&pak_text);
+    let p2 = parse_pak_txt(&pak_text);
+    assert_eq!(p1, p2, "parse_pak_txt must be deterministic");
+    stats.pak_parsed += 1;
 }
 
 fn run(cases: usize, seed: u64) -> Stats {
@@ -260,7 +325,7 @@ pub fn run_main(args: &[String]) -> Result<(), String> {
 
     println!("fuzz-svc: cases={cases} seed={seed}");
     println!(
-        "fuzz-svc: inputs={} list_ok={} list_rejected={} serverinfo_ok={} serverinfo_rejected={} ini_parsed={} zone_ok={} zone_rejected={} zone_roundtrips={} dbc_ok={} dbc_rejected={}",
+        "fuzz-svc: inputs={} list_ok={} list_rejected={} serverinfo_ok={} serverinfo_rejected={} ini_parsed={} zone_ok={} zone_rejected={} zone_roundtrips={} dbc_ok={} dbc_rejected={} gate_ok={} gate_rejected={} pak_parsed={}",
         stats.inputs,
         stats.list_ok,
         stats.list_rejected,
@@ -271,7 +336,10 @@ pub fn run_main(args: &[String]) -> Result<(), String> {
         stats.zone_rejected,
         stats.zone_roundtrips,
         stats.dbc_ok,
-        stats.dbc_rejected
+        stats.dbc_rejected,
+        stats.gate_ok,
+        stats.gate_rejected,
+        stats.pak_parsed
     );
     println!("fuzz-svc: OK（无 panic、确定性与往返一致不变量成立）");
     Ok(())
@@ -301,5 +369,11 @@ mod tests {
         let _ = parse_setup(&[]);
         let _ = parse_ini("");
         let _ = gbk_to_utf8(&[0xff, 0xfe, 0x80]);
+        // center/assets 解析入口。
+        assert!(parse_gate_list("[GateDBPort9]\n0=7000").is_err());
+        assert!(parse_gate_list("[Other]\n0=7000").is_err());
+        assert!(parse_gate_list("[GateDBPort0]\n0=7000").is_ok());
+        assert!(parse_pak_txt("#c\n;c\n\n").is_empty());
+        assert_eq!(parse_pak_txt("a.wzl|pw").len(), 1);
     }
 }

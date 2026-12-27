@@ -19,6 +19,8 @@ openm2-db = { workspace = true }
 openm2-listsrv = { workspace = true }
 openm2-update = { workspace = true }
 openm2-tools = { workspace = true }
+openm2-center = { workspace = true }
+openm2-assets = { workspace = true }
 # BK-07 发布工程签名校验：manifest 文件哈希 + HMAC-SHA256 签名。
 sha2 = { workspace = true }
 hmac = "0.12"

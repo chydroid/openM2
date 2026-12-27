@@ -84,17 +84,20 @@ tile/walkable 语义校验 + 越界拒绝；合法流水 `to_line`→`parse_line
 `xtask fuzz-svc [--cases N] [--seed S]`：覆盖周边服务纯解析入口
 `openm2_listsrv::{parse_list,parse_setup,gbk_to_utf8}`、
 `openm2_update::parse_serverinfo`、
-`openm2_tools::{import_ini::parse_ini, merge_zone::ZoneData::parse, ipdb::IpDb::parse, convert_dbc::parse}`。
-不变量：任意输入不 panic；`parse_list`/`parse_ini` 确定性；GBK 转码任意字节不 panic；
-`ZoneData` 经一轮 export→parse 归一化后往返幂等。
+`openm2_tools::{import_ini::parse_ini, merge_zone::ZoneData::parse, ipdb::IpDb::parse, convert_dbc::parse}`、
+`openm2_center::parse_gate_list`（!GateList.ini 段/端口）、
+`openm2_assets::parse_pak_txt`（pak.txt 路径|口令）。
+不变量：任意输入不 panic；`parse_list`/`parse_ini`/`parse_gate_list`/`parse_pak_txt` 确定性；
+GBK 转码任意字节不 panic；`ZoneData` 经一轮 export→parse 归一化后往返幂等。
 
 - **缺陷发现与修复**：`convert_dbc::parse` 在 `d.len() < hdr_sz` 时未校验即按
   `0x78 + i*2` 读字段表，样本 `len=43, index=120` 触发越界 panic。已加
-  `d.len() < hdr_sz as usize → DbcError::Truncated`（crates/tools/src/convert_dbc.rs）。
+  `d.len() < hdr_sz → DbcError::Truncated`（crates/tools/src/convert_dbc.rs）。
 - 单测：`fuzz_svc::tests` 2 项（确定性 + 畸形输入拒绝不 panic）绿。
-- CLI 冒烟（`--cases 20000`）：inputs=20000，list_ok=16797，list_rejected=3203，
-  serverinfo_ok=6889，serverinfo_rejected=13111，ini_parsed=20000，zone_ok=5754，
-  zone_rejected=14246，zone_roundtrips=5754，dbc_ok=0，dbc_rejected=20000；无 panic。
+- CLI 冒烟（`--cases 20000`）：inputs=20000，list_ok=16841，list_rejected=3159，
+  serverinfo_ok=6878，serverinfo_rejected=13122，ini_parsed=20000，zone_ok=5686，
+  zone_rejected=14314，zone_roundtrips=5686，dbc_ok=0，dbc_rejected=20000，
+  gate_ok=3324，gate_rejected=16676，pak_parsed=20000；无 panic。
 - CI：`nightly-fuzz` 任务新增 fuzz-svc 2 万样本。
 
 ## 局限与后续

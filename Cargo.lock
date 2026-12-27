@@ -3510,6 +3510,8 @@ name = "xtask"
 version = "0.0.1"
 dependencies = [
  "hmac",
+ "openm2-assets",
+ "openm2-center",
  "openm2-client",
  "openm2-core",
  "openm2-db",
