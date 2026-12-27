@@ -202,6 +202,13 @@ jobs:
       - name: Proto fuzz (P7-T01)
         run: cargo run -p xtask -- fuzz-proto --cases 20000 --seed 0x5eed123456789abc --check-roundtrip
 
+      # P7-T03：性能基准基线（引擎吞吐 + headless 渲染帧耗时；只记录不设跨机器阈值）
+      - name: Performance bench (P7-T03)
+        run: |
+          mkdir -p dist
+          cargo run -p xtask -- bench --json dist/bench.json
+          cp dist/bench.md "dist/bench-${{ matrix.os }}.md"
+
       - name: Upload headless artifacts
         if: always()
         uses: actions/upload-artifact@v4

@@ -47,6 +47,8 @@ openm2-log = { path = "crates/log" }
 openm2-script = { path = "crates/script" }
 openm2-plugin-sdk = { path = "crates/plugin-sdk" }
 openm2-assets = { path = "crates/assets" }
+# P7-T03 性能基准：xtask bench 复用 client headless 渲染场景。
+openm2-client = { path = "crates/client" }
 openm2-platform = { path = "crates/platform" }
 openm2-launchgen = { path = "crates/launchgen" }
 openm2-admin-api = { path = "crates/admin-api" }

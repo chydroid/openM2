@@ -24,6 +24,7 @@ OpenM2 全部文档的索引入口。按「新手开区 → 运维 → 协议 �
 | [db-migration.md](ops/db-migration.md) | 双后端迁移、升级备份/回滚、大表增量迁移（BK-05） |
 | [proto-fuzz.md](ops/proto-fuzz.md) | proto 确定性模糊测试（P7-T01） |
 | [soak.md](ops/soak.md) | 500 bot soak 压测与内存采样（P7-T02） |
+| [bench.md](ops/bench.md) | 性能基准基线：引擎吞吐 + headless 渲染帧耗时（P7-T03） |
 | [features-report.md](ops/features-report.md) | FEATURES 矩阵清零报告 |
 | [gate0-report.md](ops/gate0-report.md) | Gate-0 三平台冒烟与风险记录 |
 | [review.md](ops/review.md) | P7-T08 复盘与超越 LFM2 的增强项 backlog（BK-01~08） |

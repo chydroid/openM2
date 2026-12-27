@@ -18,6 +18,11 @@ openm2-db = { workspace = true }
 # BK-07 发布工程签名校验：manifest 文件哈希 + HMAC-SHA256 签名。
 sha2 = { workspace = true }
 hmac = "0.12"
+# P7-T03 性能基准：m2 引擎吞吐 + client headless 渲染帧耗时。
+openm2-core = { workspace = true }
+openm2-m2 = { workspace = true }
+openm2-client = { workspace = true }
+rune = { workspace = true, features = ["tooling"] }
 
 [[bin]]
 name = "xtask"

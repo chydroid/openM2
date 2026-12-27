@@ -47,6 +47,10 @@ OpenM2 是 LFM2（传奇服务端全家桶）的**净室 Rust 重写**。本轮�
   macOS `ps`、Windows `GetProcessMemoryInfo`）；结束断言内存平稳（≤ max(2x, +128MiB)），
   10s 冒烟（100 bot / 41800 轮 / 事件守恒 / 落库一致 / RSS 14324→15100 KiB）通过；
   报告 `soak.md`；72h 长跑待长时窗口。
+- **P7-T03 性能基准**：新增 `xtask bench --json <path>`（m2 100/500 实体消息泵 +
+  client 1080p headless 渲染帧耗时；不设跨机器硬阈值，记录实测值并生成 JSON + `bench.md`）；
+  本地 debug 基线 21769/106295 msg/s、render 0.027 ms/帧；CI 三 OS 接入并归档
+  `bench-<os>.json`；报告 `docs/ops/bench.md`；LFM2 同机对标与实机 GPU 帧率待用户窗口。
 - **P7-T08 复盘与 backlog**：本文档。
 
 ---
