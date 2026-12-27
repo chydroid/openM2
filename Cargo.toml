@@ -52,6 +52,10 @@ openm2-client = { path = "crates/client" }
 openm2-platform = { path = "crates/platform" }
 openm2-launchgen = { path = "crates/launchgen" }
 openm2-admin-api = { path = "crates/admin-api" }
+# BK-01：fuzz-svc 覆盖周边服务解析入口（listsrv/update/tools）。
+openm2-listsrv = { path = "crates/listsrv" }
+openm2-update = { path = "crates/update" }
+openm2-tools = { path = "crates/tools" }
 # 后续阶段按需启用：tokio / bytes / thiserror / anyhow / tracing / sqlx / encoding_rs / axum / tonic / rhai / wasmtime
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

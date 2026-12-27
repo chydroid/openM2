@@ -15,6 +15,10 @@ openm2-script = { workspace = true }
 # BK-01：fuzz-net / fuzz-db 覆盖限流与词表解析入口。
 openm2-net = { workspace = true }
 openm2-db = { workspace = true }
+# BK-01：fuzz-svc 覆盖周边服务解析入口。
+openm2-listsrv = { workspace = true }
+openm2-update = { workspace = true }
+openm2-tools = { workspace = true }
 # BK-07 发布工程签名校验：manifest 文件哈希 + HMAC-SHA256 签名。
 sha2 = { workspace = true }
 hmac = "0.12"

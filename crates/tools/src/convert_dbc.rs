@@ -116,6 +116,10 @@ pub fn parse(d: &[u8]) -> Result<Table, DbcError> {
     if rec_sz == 0 || nf == 0 || hdr_sz < 0x78 + nf * 2 || hdr_sz % BLOCK != 0 {
         return Err(DbcError::BadHeader);
     }
+    // 头部声明长度必须被实际字节覆盖，避免后续字段表越界（BK-01 fuzz-svc 发现）。
+    if d.len() < hdr_sz {
+        return Err(DbcError::Truncated);
+    }
     let mut fields = Vec::with_capacity(nf);
     let mut sum = 0usize;
     for i in 0..nf {

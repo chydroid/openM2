@@ -12,6 +12,7 @@ mod fuzz_m2;
 mod fuzz_net;
 mod fuzz_proto;
 mod fuzz_script;
+mod fuzz_svc;
 mod portability;
 mod preflight;
 mod recordreplay;
@@ -50,6 +51,7 @@ fn usage() {
     eprintln!(
         "  fuzz-m2             地图/元宝流水解析确定性模糊测试（BK-01；[--cases N] [--seed S]）"
     );
+    eprintln!("  fuzz-svc            周边服务解析确定性模糊测试（BK-01；[--cases N] [--seed S]）");
     eprintln!("  bench               性能基准基线（P7-T03；--json <path>）");
 }
 
@@ -79,6 +81,7 @@ fn main() -> ExitCode {
         Some("fuzz-net") => fuzz_net::run_main(&args[1..]),
         Some("fuzz-db") => fuzz_db::run_main(&args[1..]),
         Some("fuzz-m2") => fuzz_m2::run_main(&args[1..]),
+        Some("fuzz-svc") => fuzz_svc::run_main(&args[1..]),
         Some("bench") => bench::run_main(&args[1..]),
         _ => {
             usage();
