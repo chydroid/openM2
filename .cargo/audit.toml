@@ -1,0 +1,9 @@
+# OpenM2 依赖审计配置（BK-03）：cargo audit 自动读取。
+# 仅登记已评估的已知中危（上游未修复）；高危/严重或新漏洞一律不忽略。
+[advisories]
+ignore = [
+    # libsqlite3-sys 0.30.1 中危（经 C SQLite CVE-2026-119375），跟踪 sqlx 上游升级
+    "RUSTSEC-2026-0459",
+    # rsa 0.9.10 中危（Marvin 时序侧信道），传递依赖，OpenM2 不调用 RSA 加解密
+    "RUSTSEC-2023-0071",
+]

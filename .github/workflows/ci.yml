@@ -5,6 +5,9 @@ on:
   push:
     branches: [main, dev]
   pull_request:
+  # BK-03：周期依赖审计（每日 03:00 UTC）
+  schedule:
+    - cron: "0 3 * * *"
 
 env:
   CARGO_TERM_COLOR: always
@@ -222,3 +225,18 @@ jobs:
 
       - name: Portability check
         run: cargo run -p xtask -- portability-check
+
+  # BK-03：依赖安全审计（cargo audit + .cargo/audit.toml 已知中危忽略清单）；
+  # 高危/严重或未登记漏洞即失败。PR/push/每日 schedule 均运行。
+  security-audit:
+    name: security-audit
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install cargo-audit
+        run: cargo install cargo-audit --locked
+      - name: Dependency audit (BK-03)
+        run: bash scripts/audit.sh

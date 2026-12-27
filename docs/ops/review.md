@@ -107,10 +107,13 @@ OpenM2 净室重写，在**跨平台、工程化、安全、可观测、自动�
 
 - **目标**：净室实现的鉴权、注入防护、密钥管理。
 - **现状**：常量时间 token 比较、回环监听校验、SQL 全参数化、动态片段白名单、
-  cargo audit 0 高危。
-- **剩余**：mTLS/内网隔离策略文档；密钥管理（环境变量/secret 文件）规范；
-  定期审计脚本（CI 周期跑 cargo audit）。
-- **估时**：4 pd。**验收**：安全基线文档 + 审计脚本进 CI。
+  cargo audit 0 高危。**BK-03 剩余项已落地（2026-12-27）**：`scripts/audit.sh` +
+  `.cargo/audit.toml`（已知中危忽略清单，仅登记已评估项）进 CI `security-audit`
+  job（PR/push + 每日 schedule）；安全基线与密钥管理规范落盘
+  `docs/ops/security-baseline.md`（监听/内网隔离/mTLS 建议、密钥来源与轮换、
+  部署检查清单）。
+- **剩余**：无（BK-03 完成）。
+- **估时**：0 pd。**验收**：已达成（安全基线文档 + 审计脚本进 CI）。
 
 ### BK-04 可观测性（结构化日志 + Prometheus）
 
