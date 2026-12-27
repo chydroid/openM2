@@ -103,7 +103,9 @@ tile/walkable 语义校验 + 越界拒绝；合法流水 `to_line`→`parse_line
 `openm2_assets::import_user_pak`（用户自备 openpak 展开为 Sprite 索引）、
 `openm2_center::Topology` JSON 解析与 `validate`（多区端口拓扑自检）、
 `openm2_login::LoginConfig::from_ini_str`（Logsrv.ini [Server] 开关解析）、
-`openm2_client::settings::Settings::from_json`（客户端设置 JSON 加载+规范化）。
+`openm2_client::settings::Settings::from_json`（客户端设置 JSON 加载+规范化）、
+`openm2_core::{StdItem, ItemInstance, Direction}`（物品域校验与八方向代数）、
+`openm2_login::policy::{validate_registration, check_banned_words}`（注册字段校验）。
 不变量：任意输入不 panic；`parse_list`/`parse_ini`/`parse_gate_list`/`parse_pak_txt` 确定性；
 GBK 转码任意字节不 panic；`ZoneData` 经一轮 export→parse 归一化后往返幂等；
 合法日志记录 `to_line`→`parse_line` 往返一致；launchgen 合法配置的 `render_list` 产物可被 `parse_list` 接受；
@@ -115,24 +117,28 @@ GBK 转码任意字节不 panic；`ZoneData` 经一轮 export→parse 归一化�
 合法 Topology 序列化→解析→`validate` 确定，同输入 `validate` 结果不变；
 `LoginConfig::from_ini_str` 确定性且不 panic；`Settings::from_json` 规范化幂等，
 规范化后序列化→再加载往返一致，合法样本 sanitize 钳制不变量成立
-（scale 0.5..=4.0、音量 ≤100、分辨率预设内、键位单字符小写）。
+（scale 0.5..=4.0、音量 ≤100、分辨率预设内、键位单字符小写）；
+`from_std` 成功实例必过 `validate` 且满耐久不损坏；Direction 字节/位移往返与
+`opposite` 对合，非法字节（≥8）与 (0,0) 位移拒绝；注册/禁用词校验确定性。
 
 - **缺陷发现与修复**：`convert_dbc::parse` 在 `d.len() < hdr_sz` 时未校验即按
   `0x78 + i*2` 读字段表，样本 `len=43, index=120` 触发越界 panic。已加
   `d.len() < hdr_sz → DbcError::Truncated`（crates/tools/src/convert_dbc.rs）。
 - 单测：`fuzz_svc::tests` 2 项（确定性 + 畸形输入拒绝不 panic）绿。
-- CLI 冒烟（`--cases 20000`）：inputs=20000，list_ok=16901，list_rejected=3099，
-  serverinfo_ok=6867，serverinfo_rejected=13133，ini_parsed=20000，zone_ok=5664，
-  zone_rejected=14336，zone_roundtrips=5664，dbc_ok=0，dbc_rejected=20000，
-  gate_ok=3438，gate_rejected=16562，pak_parsed=20000，log_ok=4720，
-  log_rejected=15280，lg_valid=56，lg_invalid=19944，lg_rendered=56，
+- CLI 冒烟（`--cases 20000`）：inputs=20000，list_ok=16714，list_rejected=3286，
+  serverinfo_ok=6745，serverinfo_rejected=13255，ini_parsed=20000，zone_ok=5798，
+  zone_rejected=14202，zone_roundtrips=5798，dbc_ok=0，dbc_rejected=20000，
+  gate_ok=3333，gate_rejected=16667，pak_parsed=20000，log_ok=4767，
+  log_rejected=15233，lg_valid=60，lg_invalid=19940，lg_rendered=60，
   ip_lists_parsed=20000，payload_roundtrips=20000，wzl_ok=0，wzl_rejected=20000，
-  pak_ok=0，pak_rejected=20000，container_roundtrips=20000，sound_ok=4949，
-  sound_rejected=15051，sound_roundtrips=4949，gbk_decoded=20000，filter_edits=20000，
+  pak_ok=0，pak_rejected=20000，container_roundtrips=20000，sound_ok=4905，
+  sound_rejected=15095，sound_roundtrips=4905，gbk_decoded=20000，filter_edits=20000，
   doctor_checks=20000，ini_imports=20000，ip_helpers=20000，user_pak_ok=0，
-  user_pak_rejected=20000，user_pak_sprites=79872，topology_ok=0，
-  topology_rejected=20000，topology_valid=2706，topology_invalid=17294，
-  login_cfg_parsed=20000，settings_roundtrips=20000，settings_valid=20000；无 panic。
+  user_pak_rejected=20000，user_pak_sprites=80068，topology_ok=0，
+  topology_rejected=20000，topology_valid=2723，topology_invalid=17277，
+  login_cfg_parsed=20000，settings_roundtrips=20000，settings_valid=20000，
+  item_checks=20000，direction_checks=20000，reg_ok=1633，reg_rejected=18367，
+  banned_checks=20000；无 panic。
 - CI：`nightly-fuzz` 任务新增 fuzz-svc 2 万样本。
 
 ## 局限与后续

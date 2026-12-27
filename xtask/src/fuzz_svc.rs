@@ -23,6 +23,8 @@
 //! - `openm2_center::Topology` JSON 解析与 `validate`（多区端口拓扑自检）
 //! - `openm2_login::LoginConfig::from_ini_str`（Logsrv.ini [Server] 开关解析）
 //! - `openm2_client::settings::Settings::from_json`（客户端设置 JSON 加载+规范化）
+//! - `openm2_core::{StdItem, ItemInstance, Direction}`（物品域校验与八方向代数）
+//! - `openm2_login::policy::{validate_registration, check_banned_words}`（注册字段校验）
 //!
 //! 不变量：任意输入不得 panic；`parse_ini`/`parse_list` 确定性（同输入同输出）；
 //! `ZoneData::parse` 成功时导出→再解析往返一致；GBK 转码任意字节不 panic；
@@ -35,12 +37,14 @@
 //! 合法 Topology 序列化→解析→`validate` 结果确定，同输入 `validate` 不变；
 //! `LoginConfig::from_ini_str` 确定性且不 panic；`Settings::from_json` 规范化幂等，
 //! 规范化后序列化→再加载往返一致；合法 Settings 样本往返一致且 sanitize
-//! 钳制不变量成立（scale/音量/分辨率/键位）。
+//! 钳制不变量成立（scale/音量/分辨率/键位）；`from_std` 成功实例必过 validate
+//! 且满耐久不损坏；Direction 字节/位移往返与 opposite 对合；注册校验确定性。
 //! 确定性：xorshift64 PRNG（固定种子），同 seed 输出逐位可复现。
 
 use openm2_assets::{Image, Pak, PakFile, Wzl, import_user_pak, pak_optimize, parse_pak_txt};
 use openm2_center::{SharedConfig, Topology, ZoneConfig, parse_gate_list};
 use openm2_client::settings::Settings;
+use openm2_core::{Direction, ItemId, ItemInstance, StdItem};
 use openm2_gate::IpBlocklist;
 use openm2_launchgen::{
     Step1, Step2, Step3, Wizard, render_config_ini, render_config_txt, render_gui_config_ini,
@@ -49,6 +53,8 @@ use openm2_launchgen::{
 use openm2_listsrv::{gbk_to_utf8, parse_list, parse_setup};
 use openm2_log::LogRecord;
 use openm2_login::LoginConfig;
+use openm2_login::Registration;
+use openm2_login::policy::{check_banned_words, validate_registration};
 use openm2_plugin_sdk::{encode_payload, parse_payload};
 use openm2_tools::convert_dbc;
 use openm2_tools::import_ini::{IniKind, decode_gbk, import_bytes, parse_ini};
@@ -257,6 +263,21 @@ const IPLIST_TOKENS: &[&str] = &[
 
 // 字段内不洒 `\t`（encode_payload 契约：字段以 `\t` 分隔）。
 const PAYLOAD_FIELD_TOKENS: &[&str] = &["", "alice", "100", "levelup", "中文字段"];
+
+const REG_TOKENS: &[&str] = &[
+    "",
+    "abc",
+    "tester01",
+    "pass123",
+    "aaaa",
+    "123456",
+    "abcdefg",
+    "bad name",
+    "有中文",
+    "admin001",
+    "a_b",
+    "TESTER01",
+];
 
 const SETTINGS_TOKENS: &[&str] = &[
     "{",
@@ -506,6 +527,11 @@ struct Stats {
     settings_fallback: usize,
     settings_roundtrips: usize,
     settings_valid: usize,
+    item_checks: usize,
+    direction_checks: usize,
+    reg_ok: usize,
+    reg_rejected: usize,
+    banned_checks: usize,
 }
 
 fn exercise(rng: &mut Rng, stats: &mut Stats) {
@@ -925,6 +951,86 @@ fn exercise(rng: &mut Rng, stats: &mut Stats) {
         assert_eq!(k, &k.to_ascii_lowercase(), "key lowercase");
     }
     stats.settings_valid += 1;
+
+    // 25) core 物品域：StdItem 校验确定性；from_std 成功实例必过 validate、
+    //     满耐久且不损坏。
+    let def = StdItem {
+        std_idx: rng.pick(4) as u32,
+        name: REG_TOKENS[rng.pick(REG_TOKENS.len())].to_string(),
+        weight: rng.byte(),
+        dura_max: rng.pick(6000) as u16,
+        stackable: rng.pick(2) == 0,
+        overlap: rng.pick(4) as u32,
+    };
+    let dv = def.validate();
+    assert_eq!(
+        def.validate(),
+        dv,
+        "StdItem::validate must be deterministic"
+    );
+    let count = rng.pick(6) as u32;
+    if let Ok(inst) = ItemInstance::from_std(ItemId(1), &def, count) {
+        assert!(inst.validate().is_ok(), "from_std instance must validate");
+        assert_eq!(inst.dura, def.dura_max, "from_std full durability");
+        assert!(!inst.is_broken(), "fresh instance must not be broken");
+    }
+    stats.item_checks += 1;
+
+    // 26) Direction 代数：字节↔方向往返、opposite 对合、delta↔from_delta 往返；
+    //     非法字节（≥8）与 (0,0) 位移拒绝。
+    let b = rng.byte();
+    match Direction::from_u8(b) {
+        Some(d) => {
+            assert_eq!(d.as_u8(), b, "direction byte roundtrip");
+            assert_eq!(d.opposite().opposite(), d, "opposite involution");
+            let (dx, dy) = d.delta();
+            assert_eq!(Direction::from_delta(dx, dy), Some(d), "delta roundtrip");
+        }
+        None => assert!(b >= 8, "only >=8 rejected"),
+    }
+    assert_eq!(Direction::from_delta(0, 0), None);
+    stats.direction_checks += 1;
+
+    // 27) login 注册校验：任意字段/开关组合不 panic，同输入结果确定；
+    //     禁用词检查确定性（含空词跳过语义）。
+    let mut field = || REG_TOKENS[rng.pick(REG_TOKENS.len())];
+    let reg = Registration {
+        account: field(),
+        password: field(),
+        quiz1: field(),
+        answer1: field(),
+        quiz2: field(),
+        answer2: field(),
+    };
+    let cfg = LoginConfig {
+        disable_id_same_password: rng.pick(2) == 0,
+        disable_quiz_same_answer: rng.pick(2) == 0,
+        disable_password_same_chr: rng.pick(2) == 0,
+        disable_password_all_num: rng.pick(2) == 0,
+        disable_password_all_letter: rng.pick(2) == 0,
+        ..Default::default()
+    };
+    let rv = validate_registration(&cfg, &reg);
+    assert_eq!(
+        validate_registration(&cfg, &reg),
+        rv,
+        "validate_registration must be deterministic"
+    );
+    if rv.is_ok() {
+        stats.reg_ok += 1;
+    } else {
+        stats.reg_rejected += 1;
+    }
+    let words: Vec<String> = (0..rng.pick(3))
+        .map(|_| REG_TOKENS[rng.pick(REG_TOKENS.len())].to_string())
+        .collect();
+    let bw = check_banned_words(&words, &reg);
+    assert_eq!(
+        check_banned_words(&words, &reg),
+        bw,
+        "check_banned_words must be deterministic"
+    );
+    stats.banned_checks += 1;
 }
 
 /// 生成确定性合法 Settings 样本（覆盖越界 scale/音量/分辨率/多字符键位，验证钳制）。
@@ -1009,7 +1115,7 @@ pub fn run_main(args: &[String]) -> Result<(), String> {
 
     println!("fuzz-svc: cases={cases} seed={seed}");
     println!(
-        "fuzz-svc: inputs={} list_ok={} list_rejected={} serverinfo_ok={} serverinfo_rejected={} ini_parsed={} zone_ok={} zone_rejected={} zone_roundtrips={} dbc_ok={} dbc_rejected={} gate_ok={} gate_rejected={} pak_parsed={} log_ok={} log_rejected={} lg_valid={} lg_invalid={} lg_rendered={} ip_lists_parsed={} payload_roundtrips={} wzl_ok={} wzl_rejected={} pak_ok={} pak_rejected={} container_roundtrips={} sound_ok={} sound_rejected={} sound_roundtrips={} gbk_decoded={} filter_edits={} doctor_checks={} ini_imports={} ip_helpers={} user_pak_ok={} user_pak_rejected={} user_pak_sprites={} topology_ok={} topology_rejected={} topology_valid={} topology_invalid={} login_cfg_parsed={} settings_ok={} settings_fallback={} settings_roundtrips={} settings_valid={}",
+        "fuzz-svc: inputs={} list_ok={} list_rejected={} serverinfo_ok={} serverinfo_rejected={} ini_parsed={} zone_ok={} zone_rejected={} zone_roundtrips={} dbc_ok={} dbc_rejected={} gate_ok={} gate_rejected={} pak_parsed={} log_ok={} log_rejected={} lg_valid={} lg_invalid={} lg_rendered={} ip_lists_parsed={} payload_roundtrips={} wzl_ok={} wzl_rejected={} pak_ok={} pak_rejected={} container_roundtrips={} sound_ok={} sound_rejected={} sound_roundtrips={} gbk_decoded={} filter_edits={} doctor_checks={} ini_imports={} ip_helpers={} user_pak_ok={} user_pak_rejected={} user_pak_sprites={} topology_ok={} topology_rejected={} topology_valid={} topology_invalid={} login_cfg_parsed={} settings_ok={} settings_fallback={} settings_roundtrips={} settings_valid={} item_checks={} direction_checks={} reg_ok={} reg_rejected={} banned_checks={}",
         stats.inputs,
         stats.list_ok,
         stats.list_rejected,
@@ -1055,7 +1161,12 @@ pub fn run_main(args: &[String]) -> Result<(), String> {
         stats.settings_ok,
         stats.settings_fallback,
         stats.settings_roundtrips,
-        stats.settings_valid
+        stats.settings_valid,
+        stats.item_checks,
+        stats.direction_checks,
+        stats.reg_ok,
+        stats.reg_rejected,
+        stats.banned_checks
     );
     println!("fuzz-svc: OK（无 panic、确定性与往返一致不变量成立）");
     Ok(())
