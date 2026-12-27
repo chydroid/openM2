@@ -88,6 +88,20 @@ impl PluginRegistry {
         self.plugins.get_mut(name)
     }
 
+    /// 向所有已注册插件广播同一事件（按名字排序，确定性收集 Effect）。
+    /// 单个插件错误（fuel 耗尽/运行错误）跳过并继续，不中断其他插件。
+    pub fn dispatch_all(&mut self, kind: i32, payload: &str) -> Vec<Effect> {
+        let mut names: Vec<String> = self.plugins.keys().cloned().collect();
+        names.sort_unstable();
+        let mut out = Vec::new();
+        for name in names {
+            if let Ok(Some(effects)) = self.dispatch(&name, kind, payload) {
+                out.extend(effects);
+            }
+        }
+        out
+    }
+
     /// 目录同步（契约 §3「重载触发」的目录侧）：扫描 `dir/*.wasm`，
     /// 文件名为插件名（去扩展名）；未注册 → load，已注册 → reload（原子替换，
     /// 失败保留旧实例并记入 failed）。不自动卸载已消失文件的插件

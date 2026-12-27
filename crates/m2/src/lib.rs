@@ -15,6 +15,7 @@ pub mod item;
 pub mod map;
 pub mod mob;
 pub mod offline;
+pub mod plugin_bridge;
 pub mod rank;
 pub mod save;
 pub mod sel;

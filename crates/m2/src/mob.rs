@@ -138,6 +138,11 @@ impl MobWorld {
             .map(|m| self.rules[m.rule].template.name.as_str())
     }
 
+    /// 怪物所在地图（死亡占位期仍可查；插件 kill 事件 payload 用）。
+    pub fn map_of(&self, mob: MobId) -> Option<&str> {
+        self.mobs.get(&mob).map(|m| self.rules[m.rule].map.as_str())
+    }
+
     pub fn hp(&self, mob: MobId) -> Option<i64> {
         self.mobs
             .get(&mob)

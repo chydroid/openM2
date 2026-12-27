@@ -92,7 +92,15 @@ payload 编解码见 `openm2_plugin_sdk::encode_payload` / `parse_payload`
   测试：`plugin_registry::tests` 8 项（加载/分发/卸载、重复加载拒绝、
   新版本生效、坏插件回退、ABI 不匹配拒绝保留旧实例、未注册重载、
   目录同步加载/重载/失败回退、目录缺失报错）。
-  管理 API `reload` 下发与 m2 事件循环接入为后续接入项（接入点即本注册表）。
+  - `dispatch_all(kind, payload)`：向所有已注册插件广播（按名字排序，确定性
+    收集 Effect；单个插件错误跳过不中断其他插件）。
+  **m2 事件循环接入（2026-12-27）**：`openm2_m2::plugin_bridge` 把
+  `EngineEvent::Mob(MobEvent::Died)` 映射为 `EVENT_KILL`（payload：击杀者 /
+  目标 / 地图），`Engine::handle` 在事件产生后分发并把 Effect 收集到
+  `pending_effects`，IO 层用 `Engine::take_effects()` 取走统一应用；
+  `Engine::with_plugins` / `plugins_mut` 注入注册表。测试：
+  `plugin_bridge::tests` 4 项 + `engine::tests::kill_event_dispatches_to_plugin`。
+  管理 API `reload` 下发为后续接入项（接入点即本注册表）。
 
 ## 4. 插件市场索引格式（`market.json`）
 

@@ -154,9 +154,12 @@ OpenM2 净室重写，在**跨平台、工程化、安全、可观测、自动�
   版本化流程、热加载/卸载规范、market.json 市场索引、官方脚本场景）；
   官方脚本场景已在 `tests/scripts/` + `scenarios.rs` 锁定。
   **热重载/卸载运行时已落地（2026-12-27）**：`openm2_script::PluginRegistry`
-  （load/reload/unload/dispatch/sync_dir，原子替换 + 失败回退 + ABI 门禁 +
-  目录同步，`plugin_registry::tests` 8 项绿）。
-- **剩余**：管理 API `reload` 下发与 m2 事件循环接入（接入点即 PluginRegistry）。
+  （load/reload/unload/dispatch/dispatch_all/sync_dir，原子替换 + 失败回退 +
+  ABI 门禁 + 目录同步，`plugin_registry::tests` 8 项绿）；**m2 事件循环接入
+  已落地（2026-12-27）**：`openm2_m2::plugin_bridge`（`Mob(Died)` → `EVENT_KILL`，
+  `Engine::handle` 分发 + `take_effects`，`plugin_bridge::tests` 4 项 +
+  `kill_event_dispatches_to_plugin` 绿）。
+- **剩余**：管理 API `reload` 下发（接入点即 PluginRegistry）。
 - **估时**：1 pd。**验收**：ABI 版本化与热加载/市场规范入库，ABI 兼容窗口与
   热重载测试绿（已达成）。
 

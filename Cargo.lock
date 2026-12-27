@@ -1233,9 +1233,12 @@ dependencies = [
  "openm2-core",
  "openm2-db",
  "openm2-login",
+ "openm2-plugin-sdk",
+ "openm2-script",
  "proptest",
  "thiserror",
  "tokio",
+ "wat",
 ]
 
 [[package]]

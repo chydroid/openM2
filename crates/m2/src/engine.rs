@@ -7,6 +7,7 @@
 use std::collections::HashMap;
 
 use openm2_core::{Direction, EntityId, MapPoint};
+use openm2_script::{Effect, PluginRegistry};
 use tokio::sync::mpsc;
 
 use crate::aoi::{Aoi, AoiEvent};
@@ -241,6 +242,10 @@ pub struct Engine {
     drops: Vec<DropRule>,
     loot_rng: u64,
     social: SocialWorld,
+    /// BK-06：WASM 插件注册表（默认空；IO 层可注入）。
+    plugins: PluginRegistry,
+    /// 插件分发产生的待应用 Effect（由 IO 层 `take_effects` 取走）。
+    pending_effects: Vec<Effect>,
 }
 
 impl Engine {
@@ -266,7 +271,28 @@ impl Engine {
             drops: Vec::new(),
             loot_rng: 7,
             social: SocialWorld::new(),
+            plugins: PluginRegistry::default(),
+            pending_effects: Vec::new(),
         }
+    }
+
+    /// 注入插件注册表（BK-06）。
+    pub fn with_plugins(mut self, plugins: PluginRegistry) -> Self {
+        self.plugins = plugins;
+        self
+    }
+
+    pub fn plugins(&self) -> &PluginRegistry {
+        &self.plugins
+    }
+
+    pub fn plugins_mut(&mut self) -> &mut PluginRegistry {
+        &mut self.plugins
+    }
+
+    /// 取走插件分发产生的待应用 Effect（m2 IO 层统一应用）。
+    pub fn take_effects(&mut self) -> Vec<Effect> {
+        std::mem::take(&mut self.pending_effects)
     }
 
     /// 怪物世界（P4-T04：加载 MonGen 规则）。
@@ -415,7 +441,33 @@ impl Engine {
     }
 
     /// 处理一条消息，返回产生的事件（确定性，可单测）。
+    /// 事件产生后向已注册插件分发（BK-06：`Mob(Died)` → `EVENT_KILL`）。
     pub fn handle(&mut self, msg: EngineMsg) -> Vec<EngineEvent> {
+        let events = self.handle_inner(msg);
+        self.dispatch_plugins(&events);
+        events
+    }
+
+    /// 插件分发：把引擎事件映射为插件事件并收集 Effect（不改变引擎事件流）。
+    fn dispatch_plugins(&mut self, events: &[EngineEvent]) {
+        let kills: Vec<(Option<EntityId>, MobId, String)> = events
+            .iter()
+            .filter_map(|ev| match ev {
+                EngineEvent::Mob(MobEvent::Died { mob, killer }) => Some((
+                    *killer,
+                    *mob,
+                    self.mobs.map_of(*mob).unwrap_or_default().to_string(),
+                )),
+                _ => None,
+            })
+            .collect();
+        for (killer, mob, map) in kills {
+            let effects = crate::plugin_bridge::dispatch_kill(&mut self.plugins, killer, mob, &map);
+            self.pending_effects.extend(effects);
+        }
+    }
+
+    fn handle_inner(&mut self, msg: EngineMsg) -> Vec<EngineEvent> {
         match msg {
             EngineMsg::Enter { id, map, at } => self.enter(id, &map, at),
             EngineMsg::Leave { id } => self.leave(id),
@@ -1009,6 +1061,83 @@ mod tests {
         let mut maps = MapSet::default();
         maps.insert(Map::parse("0", "OPENM2MAP 8 8\n........\n........\n..##....\n........\n........\n........\n........\n........\n").unwrap());
         Engine::new(maps)
+    }
+
+    /// BK-06：引擎击杀事件分发到插件，Effect 由 take_effects 取走。
+    #[test]
+    fn kill_event_dispatches_to_plugin() {
+        use crate::mob::{MobTemplate, MonGenRule};
+        use openm2_plugin_sdk::SUB_KILL;
+        use openm2_script::{Effect, PluginLimits, PluginRegistry};
+        let wat = format!(
+            r#"
+            (module
+              (import "openm2" "add_gold" (func $add_gold (param i64)))
+              (memory (export "memory") 1)
+              (global $bump (mut i32) (i32.const 4096))
+              (func (export "openm2_abi_version") (result i32) i32.const 1)
+              (func (export "openm2_subscriptions") (result i32) i32.const {sub})
+              (func (export "openm2_alloc") (param i32) (result i32)
+                (local $p i32)
+                global.get $bump local.set $p
+                global.get $bump local.get 0 i32.add global.set $bump
+                local.get $p)
+              (func (export "openm2_on_event") (param i32 i32 i32) (result i32)
+                i64.const 50 call $add_gold
+                i32.const 1))
+        "#,
+            sub = SUB_KILL
+        );
+        let wasm = wat::parse_str(&wat).unwrap();
+        let mut reg = PluginRegistry::new(PluginLimits::default());
+        reg.load("kill-bonus", &wasm).unwrap();
+        let mut e = engine().with_plugins(reg);
+        let id = e.alloc_entity();
+        e.handle(EngineMsg::Enter {
+            id,
+            map: "0".into(),
+            at: MapPoint::new(1, 1),
+        });
+        e.mobs_mut().add_rule(MonGenRule {
+            map: "0".into(),
+            center: MapPoint::new(6, 6),
+            radius: 0,
+            count: 1,
+            respawn_ticks: 3,
+            template: MobTemplate {
+                name: "稻草人".into(),
+                hp: 20,
+                damage: 3,
+                aggressive: false,
+                aggro_radius: 0,
+                patrol_radius: 0,
+                move_every: 100,
+            },
+        });
+        let ev = e.handle(EngineMsg::Tick { seq: 1 });
+        let mob = ev
+            .iter()
+            .find_map(|x| match x {
+                EngineEvent::Mob(MobEvent::Spawned { mob, .. }) => Some(*mob),
+                _ => None,
+            })
+            .expect("Tick 应刷出怪物");
+        // 未击杀：无插件 Effect
+        e.handle(EngineMsg::MobHit {
+            id,
+            mob,
+            damage: 10,
+        });
+        assert!(e.take_effects().is_empty());
+        // 击杀：插件收到 EVENT_KILL 并产生 AddGold(50)
+        e.handle(EngineMsg::MobHit {
+            id,
+            mob,
+            damage: 15,
+        });
+        assert_eq!(e.take_effects(), vec![Effect::AddGold(50)]);
+        // 取走后清空
+        assert!(e.take_effects().is_empty());
     }
 
     /// P4-T04 击杀流程：Tick 刷怪 → MobHit 击杀 → Died → 重生。
