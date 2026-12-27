@@ -28,6 +28,28 @@ pub struct LogQuery {
     pub limit: Option<u32>,
 }
 
+/// 按类别差异化日志保留策略（BK-04 后续扩展）。
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct RetentionPolicy {
+    /// 未单列类别的默认保留天数。
+    pub default_days: i64,
+    /// 类别 → 保留天数（覆盖 default_days）。
+    pub per_category: std::collections::BTreeMap<String, i64>,
+}
+
+impl RetentionPolicy {
+    /// 某类别在 now_ts 下的过期截止时间戳（ts < cutoff 即过期）。
+    pub fn cutoff(&self, category: &str, now_ts: i64) -> i64 {
+        let days = self
+            .per_category
+            .get(category)
+            .copied()
+            .unwrap_or(self.default_days)
+            .max(0);
+        now_ts - days.saturating_mul(86_400)
+    }
+}
+
 /// 存储错误。
 #[derive(Debug, thiserror::Error)]
 pub enum LogError {
@@ -166,6 +188,30 @@ impl LogStore {
             .execute(&self.pool)
             .await?;
         Ok(r.rows_affected())
+    }
+
+    /// 按类别差异化保留期清理（BK-04 后续扩展），返回删除总条数。
+    /// 对库中实际存在的每个类别，按 `policy.cutoff(category, now_ts)` 删除过期记录。
+    pub async fn purge_with_retention(
+        &self,
+        now_ts: i64,
+        policy: &RetentionPolicy,
+    ) -> Result<u64, LogError> {
+        let rows = sqlx::query("SELECT DISTINCT category FROM log_record")
+            .fetch_all(&self.pool)
+            .await?;
+        let mut total = 0u64;
+        for row in rows {
+            let cat: String = row.get("category");
+            let cutoff = policy.cutoff(&cat, now_ts);
+            let r = sqlx::query("DELETE FROM log_record WHERE category = ? AND ts < ?")
+                .bind(&cat)
+                .bind(cutoff)
+                .execute(&self.pool)
+                .await?;
+            total += r.rows_affected();
+        }
+        Ok(total)
     }
 }
 
@@ -339,6 +385,48 @@ mod tests {
         // 全部清空
         assert_eq!(s.purge_before(1000).await.unwrap(), 3);
         assert_eq!(s.count().await.unwrap(), 0);
+    }
+
+    #[tokio::test]
+    async fn purge_with_retention_per_category() {
+        let s = seeded().await; // ts 100(login) 200(chat) 300(trade) 400(chat) 500(item)
+        let now_ts = 500 + 86_400;
+        let mut policy = RetentionPolicy {
+            default_days: 1,
+            ..Default::default()
+        };
+        policy.per_category.insert("chat".into(), 0); // 立即过期
+        policy.per_category.insert("login".into(), 2); // 2 天保留（未过期）
+        // chat: cutoff=now_ts → 200/400 删除（2）
+        // trade: 默认 1 天 → cutoff 500 → 300 删除（1）
+        // login: 2 天 → cutoff <100 保留；item: 默认 cutoff 500 → 500 保留（严格 <）
+        assert_eq!(s.purge_with_retention(now_ts, &policy).await.unwrap(), 3);
+        assert_eq!(
+            s.query(&LogQuery::default())
+                .await
+                .unwrap()
+                .iter()
+                .map(|r| r.ts)
+                .collect::<Vec<_>>(),
+            vec![100, 500]
+        );
+        // 幂等：再清无命中
+        assert_eq!(s.purge_with_retention(now_ts, &policy).await.unwrap(), 0);
+    }
+
+    #[test]
+    fn retention_policy_cutoff() {
+        let mut p = RetentionPolicy {
+            default_days: 30,
+            ..Default::default()
+        };
+        p.per_category.insert("chat".into(), 7);
+        p.per_category.insert("negative".into(), -5);
+        let now = 1_000_000i64;
+        assert_eq!(p.cutoff("chat", now), now - 7 * 86_400);
+        assert_eq!(p.cutoff("login", now), now - 30 * 86_400);
+        // 负数按 0 处理（立即过期）
+        assert_eq!(p.cutoff("negative", now), now);
     }
 
     #[tokio::test]

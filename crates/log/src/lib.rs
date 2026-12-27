@@ -9,4 +9,4 @@ pub mod store;
 
 pub use receiver::{Receiver, ReceiverStats};
 pub use record::{CATEGORIES, LEVELS, LogRecord, MAX_LINE_BYTES, RecordError};
-pub use store::{DEFAULT_LIMIT, LogError, LogQuery, LogStore, MAX_LIMIT};
+pub use store::{DEFAULT_LIMIT, LogError, LogQuery, LogStore, MAX_LIMIT, RetentionPolicy};

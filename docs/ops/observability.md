@@ -69,8 +69,13 @@ sqlite3 "$LOG_DB" "DELETE FROM log_record WHERE ts < strftime('%s','now','-30 da
 ```
 
 - 清理走同一 SQLite WAL 库，无需停服；大表清理建议在低峰执行并先 `VACUUM` 回收空间。
-- `log_record` 含 `category`/`ts` 索引约定（查询契约见 log.md）；按类别差异化
-  保留期可扩展为多条 DELETE（如 `chat` 7 天、`login` 90 天）。
+- `log_record` 含 `category`/`ts` 索引约定（查询契约见 log.md）；**按类别差异化保留期**
+  由 `LogStore::purge_with_retention(now_ts, &RetentionPolicy)` 提供：
+  `RetentionPolicy { default_days, per_category }`，`per_category` 单列类别覆盖
+  `default_days`（如 `chat` 7 天、`login` 90 天），`cutoff = now_ts - days*86400`
+  （负数按 0 处理，`ts < cutoff` 删除），返回删除总条数（见 `crates/log/src/store.rs`，
+  含 `purge_with_retention_per_category` / `retention_policy_cutoff` 单测）。
+  运维侧仍可用上面的 sqlite3/crontab 方式，或调用该 API 的常驻清理任务。
 - 日志导出用 `export_jsonl`（JSON-lines，与接收 schema 一致，可回灌）。
 - 数据库文件本身的轮转/备份由运维层负责（`deploy/upgrade.sh` 已备份
   `bin/config/manifest.json`，数据目录 `data/` 需另行备份）。

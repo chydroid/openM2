@@ -132,6 +132,9 @@ OpenM2 净室重写，在**跨平台、工程化、安全、可观测、自动�
   **队列积压独立指标已落地（2026-12-27）**：`ServiceStatus::queue_backlog`
   （`#[serde(default)]` 兼容旧快照）+ `openm2_service_queue_backlog{service}` gauge
   + `OpenM2QueueBacklog` 告警（>1000 持续 5m）+ Grafana 面板第 5 面板。
+  **按类别差异化保留期已落地（2026-12-27）**：`RetentionPolicy { default_days,
+  per_category }` + `LogStore::purge_with_retention(now_ts, &policy)`（每类按
+  `cutoff = now_ts - days*86400` 删除，负数按 0 处理），2 项新测试绿，文档同步。
 - **剩余**：无（BK-04 完成）。
 - **估时**：0 pd。**验收**：已达成（告警规则 + 示例面板入库，kill 演练步骤文档化）。
 
