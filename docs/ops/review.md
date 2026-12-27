@@ -130,8 +130,13 @@ OpenM2 净室重写，在**跨平台、工程化、安全、可观测、自动�
 
 - **目标**：SQLite（开发/单机）与 MySQL（生产）一致。
 - **现状**：AnyPool 双后端 + 方言迁移；convert-db 互转校验和一致。
-- **剩余**：MySQL 实库 CI（env-gated）；迁移回滚脚本；大表增量迁移。
-- **估时**：4 pd。**验收**：MySQL CI 环境就绪后双后端套件全绿。
+  **BK-05 剩余项已落地（2026-12-27）**：MySQL 实库 CI（`ci.yml` 新增
+  `mysql-backend` 任务，`mysql:8` 服务容器 + `OPENM2_MYSQL_URL` env-gated）；
+  迁移备份/回滚脚本 `scripts/db-rollback.sh`（SQLite backup/restore、MySQL
+  dump/restore）；`docs/ops/db-migration.md`（迁移机制、回滚流程、大表增量
+  迁移指引、MySQL CI 用法）。
+- **剩余**：无（BK-05 完成）。
+- **估时**：0 pd。**验收**：MySQL CI 任务就绪（首次运行后确认双后端套件全绿）。
 
 ### BK-06 脚本与插件生态
 

@@ -240,3 +240,31 @@ jobs:
         run: cargo install cargo-audit --locked
       - name: Dependency audit (BK-03)
         run: bash scripts/audit.sh
+
+  # BK-05：MySQL 后端实库测试（env-gated：OPENM2_MYSQL_URL）。
+  # 本地无 MySQL 时该套件自动 SKIP；CI 用服务容器提供实库。
+  mysql-backend:
+    name: mysql-backend
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        shell: bash
+    services:
+      mysql:
+        image: mysql:8
+        env:
+          MYSQL_ROOT_PASSWORD: openm2
+          MYSQL_DATABASE: openm2_test
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h127.0.0.1 -uroot -popenm2"
+          --health-interval=5s --health-timeout=5s --health-retries=20
+    env:
+      OPENM2_MYSQL_URL: mysql://root:openm2@127.0.0.1:3306/openm2_test
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Rust stable
+        run: rustup toolchain install stable --profile minimal && rustup default stable
+      - name: MySQL backend suite (env-gated)
+        run: cargo test -p openm2-db -- --nocapture
