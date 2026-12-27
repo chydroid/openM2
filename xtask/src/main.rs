@@ -32,8 +32,9 @@ fn usage() {
     );
     eprintln!("  bundle              客户端三平台打包（C-T14；[--out <dir>] [--skip-build]）");
     eprintln!(
-        "  release-pack        服务端示例开区包（P7-T06；[--out <dir>] [--bins <dir>] [--skip-build]）"
+        "  release-pack        服务端示例开区包（P7-T06；[--out <dir>] [--bins <dir>] [--skip-build] [--sign-key <key>]）"
     );
+    eprintln!("  release-verify      校验开区包完整性（BK-07；<dir> [--sign-key <key>]）");
     eprintln!(
         "  fuzz-proto          proto 确定性模糊测试（P7-T01；[--cases N] [--seed S] [--check-roundtrip]）"
     );
@@ -59,6 +60,7 @@ fn main() -> ExitCode {
         Some("replay") => recordreplay::run_replay(&args[1..]),
         Some("bundle") => bundle::run(&root, &args[1..]),
         Some("release-pack") => release_pack::run(&root, &args[1..]),
+        Some("release-verify") => release_pack::verify_cmd(&args[1..]),
         Some("fuzz-proto") => fuzz_proto::run_main(&args[1..]),
         _ => {
             usage();

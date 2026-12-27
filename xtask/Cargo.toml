@@ -10,6 +10,9 @@ license.workspace = true
 serde = { workspace = true }
 serde_json = { workspace = true }
 openm2-proto = { workspace = true }
+# BK-07 发布工程签名校验：manifest 文件哈希 + HMAC-SHA256 签名。
+sha2 = { workspace = true }
+hmac = "0.12"
 
 [[bin]]
 name = "xtask"

@@ -10,9 +10,30 @@
 //!   deploy/start.sh / stop.sh     POSIX 启停脚本
 //!   manifest.json / README.txt
 
+use hmac::{Hmac, Mac};
+use sha2::{Digest, Sha256};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+
+/// HMAC-SHA256（BK-07 发布包签名）。
+type HmacSha256 = Hmac<Sha256>;
+
+/// 字节切片转小写十六进制（BK-07）。
+fn hex_encode(bytes: &[u8]) -> String {
+    let mut s = String::with_capacity(bytes.len() * 2);
+    for b in bytes {
+        s.push_str(&format!("{b:02x}"));
+    }
+    s
+}
+
+/// SHA256 十六进制摘要（BK-07）。
+fn sha256_hex(data: &[u8]) -> String {
+    let mut h = Sha256::new();
+    h.update(data);
+    hex_encode(&h.finalize())
+}
 
 const SERVER_BINS: &[&str] = &[
     "openm2-center",
@@ -152,6 +173,7 @@ pub fn run(root: &Path, args: &[String]) -> Result<(), String> {
     let mut out = root.join("dist");
     let mut bins = root.join("target").join("release");
     let mut skip_build = false;
+    let mut sign_key: Option<String> = None;
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
@@ -164,6 +186,10 @@ pub fn run(root: &Path, args: &[String]) -> Result<(), String> {
                 bins = PathBuf::from(args.get(i).ok_or("--bins 缺少参数")?);
             }
             "--skip-build" => skip_build = true,
+            "--sign-key" => {
+                i += 1;
+                sign_key = Some(args.get(i).ok_or("--sign-key 缺少参数")?.clone());
+            }
             other => return Err(format!("未知参数: {other}")),
         }
         i += 1;
@@ -179,6 +205,9 @@ pub fn run(root: &Path, args: &[String]) -> Result<(), String> {
         }
     }
     let dir = package(&bins, &out, std::env::consts::OS, std::env::consts::ARCH)?;
+    if let Some(key) = &sign_key {
+        sign_manifest(&dir, key)?;
+    }
     println!("release-pack: {}", dir.display());
     Ok(())
 }
@@ -219,6 +248,12 @@ pub fn package(bins: &Path, out: &Path, os: &str, arch: &str) -> Result<PathBuf,
     write("deploy/stop.sh", STOP_SH)?;
     write("README.txt", README)?;
     files.sort();
+    // BK-07：每文件 SHA256 校验和，供 release-verify 完整性校验。
+    let mut checksums = serde_json::Map::new();
+    for rel in &files {
+        let body = fs::read(dir.join(rel)).map_err(|e| e.to_string())?;
+        checksums.insert(rel.clone(), serde_json::json!(sha256_hex(&body)));
+    }
     let manifest = serde_json::json!({
         "name": "openm2-server-example",
         "version": env!("CARGO_PKG_VERSION"),
@@ -227,6 +262,7 @@ pub fn package(bins: &Path, out: &Path, os: &str, arch: &str) -> Result<PathBuf,
         "license": "AGPL-3.0-only",
         "entry": "bin/openm2-center",
         "files": files,
+        "checksums": checksums,
         "assets": "none (clean-room, no copyrighted LFM2 assets)"
     });
     fs::write(
@@ -235,6 +271,70 @@ pub fn package(bins: &Path, out: &Path, os: &str, arch: &str) -> Result<PathBuf,
     )
     .map_err(|e| e.to_string())?;
     Ok(dir)
+}
+
+/// 对 manifest.json 做 HMAC-SHA256 签名，写入 manifest.sig（BK-07）。
+pub fn sign_manifest(dir: &Path, key: &str) -> Result<(), String> {
+    let data = fs::read(dir.join("manifest.json")).map_err(|e| e.to_string())?;
+    let mut mac = HmacSha256::new_from_slice(key.as_bytes()).map_err(|e| e.to_string())?;
+    mac.update(&data);
+    fs::write(
+        dir.join("manifest.sig"),
+        hex_encode(&mac.finalize().into_bytes()),
+    )
+    .map_err(|e| e.to_string())
+}
+
+/// 校验开区包完整性（BK-07）：每文件 SHA256 与 manifest.checksums 一致；
+/// 若提供 key，同时校验 manifest.sig 的 HMAC 签名。
+pub fn verify_pack(dir: &Path, key: Option<&str>) -> Result<(), String> {
+    let data = fs::read(dir.join("manifest.json")).map_err(|e| e.to_string())?;
+    let text = std::str::from_utf8(&data).map_err(|e| e.to_string())?;
+    let m: serde_json::Value = serde_json::from_str(text).map_err(|e| e.to_string())?;
+    let checksums = m
+        .get("checksums")
+        .and_then(|c| c.as_object())
+        .ok_or("manifest 缺 checksums 字段")?;
+    for (rel, want) in checksums {
+        let body = fs::read(dir.join(rel)).map_err(|e| e.to_string())?;
+        if sha256_hex(&body) != want.as_str().unwrap_or("") {
+            return Err(format!("校验和不匹配: {rel}"));
+        }
+    }
+    if let Some(key) = key {
+        let sig_path = dir.join("manifest.sig");
+        if !sig_path.is_file() {
+            return Err("提供 --sign-key 但缺 manifest.sig".into());
+        }
+        let sig = fs::read_to_string(&sig_path).map_err(|e| e.to_string())?;
+        let mut mac = HmacSha256::new_from_slice(key.as_bytes()).map_err(|e| e.to_string())?;
+        mac.update(&data);
+        if sig.trim() != hex_encode(&mac.finalize().into_bytes()) {
+            return Err("manifest 签名不匹配".into());
+        }
+    }
+    Ok(())
+}
+
+/// release-verify 子命令入口（BK-07）。
+pub fn verify_cmd(args: &[String]) -> Result<(), String> {
+    let mut dir: Option<PathBuf> = None;
+    let mut key: Option<String> = None;
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--sign-key" => {
+                i += 1;
+                key = Some(args.get(i).ok_or("--sign-key 缺少参数")?.clone());
+            }
+            other => dir = Some(PathBuf::from(other)),
+        }
+        i += 1;
+    }
+    let dir = dir.ok_or("用法: release-verify <dir> [--sign-key <key>]")?;
+    verify_pack(&dir, key.as_deref())?;
+    println!("release-verify: {} 完整性校验通过", dir.display());
+    Ok(())
 }
 
 #[cfg(test)]
@@ -325,6 +425,43 @@ mod tests {
         let tmp = std::env::temp_dir().join(format!("openm2-release-err-{}", std::process::id()));
         fs::create_dir_all(&tmp).unwrap();
         assert!(package(&tmp.join("missing"), &tmp.join("out"), "linux", "x86_64").is_err());
+        fs::remove_dir_all(&tmp).ok();
+    }
+
+    #[test]
+    fn manifest_contains_file_checksums() {
+        let tmp = std::env::temp_dir().join(format!("openm2-rp-ck-{}", std::process::id()));
+        fs::create_dir_all(&tmp).unwrap();
+        let bins = dummy_bins(&tmp);
+        let dir = package(&bins, &tmp.join("out"), "windows", "x86_64").unwrap();
+        let m: serde_json::Value =
+            serde_json::from_str(&fs::read_to_string(dir.join("manifest.json")).unwrap()).unwrap();
+        let checksums = m["checksums"].as_object().unwrap();
+        assert_eq!(checksums.len(), SERVER_BINS.len() + 7);
+        for (rel, cs) in checksums {
+            let cs = cs.as_str().unwrap();
+            assert_eq!(cs.len(), 64, "{rel} 校验和长度");
+            assert!(cs.chars().all(|c| c.is_ascii_hexdigit()));
+        }
+        fs::remove_dir_all(&tmp).ok();
+    }
+
+    #[test]
+    fn sign_and_verify_roundtrip() {
+        let tmp = std::env::temp_dir().join(format!("openm2-rp-sign-{}", std::process::id()));
+        fs::create_dir_all(&tmp).unwrap();
+        let bins = dummy_bins(&tmp);
+        let dir = package(&bins, &tmp.join("out"), "windows", "x86_64").unwrap();
+        // 未签名：verify 仅校验 checksums 通过
+        verify_pack(&dir, None).unwrap();
+        // 签名后带正确 key 校验通过
+        sign_manifest(&dir, "s3cret").unwrap();
+        verify_pack(&dir, Some("s3cret")).unwrap();
+        // 错误 key 签名不匹配
+        assert!(verify_pack(&dir, Some("wrong")).is_err());
+        // 篡改文件后 checksums 不匹配
+        fs::write(dir.join("config/topology.json"), b"tampered").unwrap();
+        assert!(verify_pack(&dir, Some("s3cret")).is_err());
         fs::remove_dir_all(&tmp).ok();
     }
 }

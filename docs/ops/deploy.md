@@ -60,7 +60,22 @@ bin/openm2-center --config config/center.json --topology config/topology.json
 - 管理 API 默认仅回环监听；对外暴露必须配置 `--token`（见 `docs/ops/security-audit.md`）。
 - 客户端三平台打包见 `cargo run -p xtask -- bundle`（C-T14 / F13.20）。
 
-## 5. 客户端连接
+## 5. 发布包签名校验（BK-07）
+
+打包时可附带 HMAC-SHA256 签名，部署前校验完整性：
+
+```bash
+# 打包并签名（key 为共享密钥文件内容或直接传入字符串）
+cargo run -p xtask -- release-pack --sign-key <key>
+# 校验：逐文件 SHA256 checksums + manifest.sig 签名
+cargo run -p xtask -- release-verify dist/openm2-server-<os> --sign-key <key>
+```
+
+`manifest.json` 内含每个文件的 SHA256 `checksums`；任何文件被篡改（或签名不匹配）
+`release-verify` 返回非零。省略 `--sign-key` 时仅校验文件 SHA256。密钥应通过
+环境变量/密钥文件提供，不要写入仓库。
+
+## 6. 客户端连接
 
 客户端二进制由 `bundle` 独立分发（`dist/openm2-client-<os>/`）；
 服务端示例包启动后按 `config/topology.json` 的端口接入。实机客户端联调
