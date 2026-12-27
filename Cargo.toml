@@ -67,6 +67,8 @@ argon2 = { version = "0.5", features = ["std"] }
 sha2 = "0.10"
 # P1-T11 admin-api：axum HTTP；tower/http-body-util 仅测试 oneshot 用。
 axum = "0.8"
+# P7-T04 安全审计：Bearer/AUTH token 常量时间比较（subtle 已在依赖树中）。
+subtle = "2.6"
 tower = { version = "0.5", features = ["util"] }
 http-body-util = "0.1"
 # P4-T07 Rhai 宿主：纯 Rust 嵌入式脚本，资源限额由 Engine 配置强制。

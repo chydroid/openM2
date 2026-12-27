@@ -61,7 +61,7 @@ async fn main() {
             std::process::exit(1);
         }
     };
-    if token.is_none() && !listen.starts_with("127.0.0.1") && !listen.starts_with("localhost") {
+    if token.is_none() && !is_loopback_listen(&listen) {
         eprintln!("refusing non-loopback listen without --token");
         std::process::exit(2);
     }
@@ -83,7 +83,7 @@ async fn main() {
     });
     // P3-T08：兼容层独立监听（同库同 token；非回环同样要求 token）。
     if let Some(addr) = legacy_listen {
-        if token.is_none() && !addr.starts_with("127.0.0.1") && !addr.starts_with("localhost") {
+        if token.is_none() && !is_loopback_listen(&addr) {
             eprintln!("refusing non-loopback legacy listen without --token");
             std::process::exit(2);
         }
@@ -111,5 +111,39 @@ async fn main() {
     if let Err(e) = axum::serve(lis, app).await {
         eprintln!("serve error: {e}");
         std::process::exit(1);
+    }
+}
+
+/// 仅允许精确回环监听（P7-T04：避免 `starts_with` 被 `127.0.0.1.evil.com` 绕过）。
+fn is_loopback_listen(addr: &str) -> bool {
+    let host = addr.rsplit_once(':').map(|(h, _)| h).unwrap_or(addr);
+    let host = host.trim_start_matches('[').trim_end_matches(']');
+    host == "localhost"
+        || host.parse::<std::net::IpAddr>().is_ok_and(|ip| ip.is_loopback())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_loopback_listen;
+
+    #[test]
+    fn loopback_listen_guard_rejects_spoofed_hosts() {
+        for ok in [
+            "127.0.0.1:8080",
+            "localhost:8080",
+            "[::1]:8080",
+            "[127.0.0.1]:3000",
+        ] {
+            assert!(is_loopback_listen(ok), "should allow {ok}");
+        }
+        for bad in [
+            "127.0.0.1.evil.com:8080",
+            "localhost.evil.com:8080",
+            "0.0.0.0:8080",
+            "192.168.1.10:8080",
+            "[::]:8080",
+        ] {
+            assert!(!is_loopback_listen(bad), "should reject {bad}");
+        }
     }
 }

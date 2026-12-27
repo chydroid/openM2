@@ -1096,6 +1096,7 @@ dependencies = [
  "openm2-log",
  "serde",
  "serde_json",
+ "subtle",
  "tokio",
  "tower",
 ]

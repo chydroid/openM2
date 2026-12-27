@@ -221,8 +221,14 @@ fn authorized(state: &ApiState, headers: &HeaderMap) -> bool {
             .get(axum::http::header::AUTHORIZATION)
             .and_then(|v| v.to_str().ok())
             .and_then(|v| v.strip_prefix("Bearer "))
-            .is_some_and(|v| v == t),
+            .is_some_and(|v| constant_time_eq(v.as_bytes(), t.as_bytes())),
     }
+}
+
+/// 常量时间字符串比较（P7-T04：避免 Bearer/AUTH token 时序侧信道）。
+pub fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
+    use subtle::ConstantTimeEq;
+    a.len().ct_eq(&b.len()).unwrap_u8() == 1 && bool::from(a.ct_eq(b))
 }
 
 async fn get_account(

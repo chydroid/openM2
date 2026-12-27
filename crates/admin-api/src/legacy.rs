@@ -27,7 +27,9 @@ pub async fn handle_line(
     // AUTH 永远可尝试（幂等）。
     if cmd == "AUTH" {
         return match (token, args.first()) {
-            (Some(t), Some(given)) if *given == t => ("+OK".into(), true),
+            (Some(t), Some(given)) if crate::constant_time_eq(given.as_bytes(), t.as_bytes()) => {
+                ("+OK".into(), true)
+            }
             (None, _) => ("+OK".into(), true), // 未配置 token：视为已鉴权
             _ => ("-ERR auth".into(), false),
         };
