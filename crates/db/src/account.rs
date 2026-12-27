@@ -1,10 +1,10 @@
 //! account 存储（P1-T04：CRUD + argon2；ADR-0003 D1/D2/D4；SQLite 单后端）。
 //!
-//! SQLite WAL 单后端；池统一 sqlx AnyPool；查询用运行时 API（无编译期 DATABASE_URL 依赖）。
+//! SQLite WAL 单后端；池统一 sqlx SqlitePool；查询用运行时 API（无编译期 DATABASE_URL 依赖）。
 
 use openm2_core::AccountId;
-use sqlx::any::{AnyPoolOptions, AnyRow};
-use sqlx::{AnyPool, Row};
+use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, SqliteRow};
+use sqlx::{Row, SqlitePool};
 use std::str::FromStr;
 
 use crate::error::DbError;
@@ -49,19 +49,15 @@ pub struct NewAccount<'a> {
 /// 账号库句柄。
 #[derive(Clone)]
 pub struct AccountStore {
-    pool: AnyPool,
+    pool: SqlitePool,
 }
 
 impl AccountStore {
     /// 打开（或创建）SQLite 账号库：WAL + 外键 + busy_timeout，跑迁移。
-    /// Any 池仅支持 URL 构造；sqlite URL 不认 PRAGMA 参数，
-    /// 故用 after_connect 逐连接执行 PRAGMA（journal_mode 为库级持久，其余为连接级）。
+    /// SqliteConnectOptions 仅认无 authority 的 sqlite:<path> URL；
+    /// 上游 build_url 对 Windows 绝对路径生成 sqlite://D:\...（盘符被当
+    /// host:port → InvalidPort），故规范化路径与反斜杠后直接构造选项。
     pub async fn open(path: &str) -> Result<Self, DbError> {
-        sqlx::any::install_default_drivers();
-        // 上游 build_url 对 Windows 绝对路径生成 sqlite://D:\...（盘符被当
-        // host:port → InvalidPort，sqlx-sqlite 0.8.6 parse.rs:137）。
-        // 自构造无 authority 的 sqlite:<path> URL（非 special scheme 路径允许冒号），
-        // 反斜杠规范化为正斜杠（Windows API 接受）。
         let raw = path
             .trim_start_matches("sqlite://")
             .trim_start_matches("sqlite:")
@@ -71,23 +67,13 @@ impl AccountStore {
         } else {
             format!("sqlite:{raw}?mode=rwc")
         };
-        let opts = sqlx::any::AnyConnectOptions::from_str(&url)?;
-        let pool = AnyPoolOptions::new()
+        let opts = SqliteConnectOptions::from_str(&url)?
+            .create_if_missing(true)
+            .foreign_keys(true)
+            .busy_timeout(std::time::Duration::from_secs(5))
+            .journal_mode(SqliteJournalMode::Wal);
+        let pool = SqlitePoolOptions::new()
             .max_connections(4)
-            .after_connect(|conn, _meta| {
-                Box::pin(async move {
-                    sqlx::query("PRAGMA foreign_keys = ON")
-                        .execute(&mut *conn)
-                        .await?;
-                    sqlx::query("PRAGMA busy_timeout = 5000")
-                        .execute(&mut *conn)
-                        .await?;
-                    sqlx::query("PRAGMA journal_mode = WAL")
-                        .execute(&mut *conn)
-                        .await?;
-                    Ok(())
-                })
-            })
             .connect_with(opts)
             .await?;
         MIGRATOR.run(&pool).await?;
@@ -98,9 +84,8 @@ impl AccountStore {
     /// 必须禁用连接回收：sqlx 默认 max_lifetime=30min，回收后新建的
     /// `sqlite::memory:` 连接是独立空库（表全丢）——soak 1800s 边界实证。
     pub async fn open_memory() -> Result<Self, DbError> {
-        sqlx::any::install_default_drivers();
-        let opts = sqlx::any::AnyConnectOptions::from_str("sqlite::memory:")?;
-        let pool = AnyPoolOptions::new()
+        let opts = SqliteConnectOptions::from_str("sqlite::memory:")?;
+        let pool = SqlitePoolOptions::new()
             .max_connections(1)
             .max_lifetime(None)
             .idle_timeout(None)
@@ -110,7 +95,7 @@ impl AccountStore {
         Ok(Self { pool })
     }
 
-    pub fn pool(&self) -> &AnyPool {
+    pub fn pool(&self) -> &SqlitePool {
         &self.pool
     }
 
@@ -135,15 +120,14 @@ impl AccountStore {
         .await;
         match res {
             Ok(r) => {
-                // sqlx-sqlite 的 Any 适配层不回填 last_insert_id（恒 None）；
-                // 同连接补查 last_insert_rowid()。
-                let id = match r.last_insert_id() {
-                    Some(v) => v as u64,
-                    None => {
+                // sqlx-sqlite 直接回填 last_insert_rowid；保守回退同连接补查
+                let id = match r.last_insert_rowid() {
+                    0 => {
                         sqlx::query_scalar::<_, i64>("SELECT last_insert_rowid()")
                             .fetch_one(&mut *conn)
                             .await? as u64
                     }
+                    v => v as u64,
                 };
                 Ok(AccountId(id))
             }
@@ -301,7 +285,7 @@ impl AccountStore {
     }
 }
 
-fn row_to_account(row: &AnyRow) -> Account {
+fn row_to_account(row: &SqliteRow) -> Account {
     Account {
         id: AccountId(row.get::<i64, _>("id") as u64),
         name: row.get("name"),

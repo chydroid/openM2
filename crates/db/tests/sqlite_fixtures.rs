@@ -150,3 +150,82 @@ async fn std_tables_fixture_imports_cleanly() {
     assert_eq!(t.get_magic(1).await.unwrap().name, "FixtureFireball");
     assert_eq!(t.get_monster(1).await.unwrap().name, "FixtureChicken");
 }
+
+#[tokio::test]
+async fn character_data_fixture_has_synthetic_rows_and_fk_integrity() {
+    let src = fixture("character_data.db");
+    let con = sqlx::SqlitePool::connect(&format!("sqlite:{}", src.display()))
+        .await
+        .unwrap();
+
+    let humans = sqlx::query(
+        "SELECT HumanID, Account, HumanName, Level, Map, X, Y, StoragePassword FROM Human ORDER BY HumanID",
+    )
+    .fetch_all(&con)
+    .await
+    .unwrap();
+    assert_eq!(humans.len(), 2);
+    assert_eq!(
+        humans[0].try_get::<String, _>("Account").unwrap(),
+        "fixture_a1"
+    );
+    assert_eq!(
+        humans[0].try_get::<String, _>("HumanName").unwrap(),
+        "FixtureHero1"
+    );
+    assert_eq!(humans[0].try_get::<i64, _>("Level").unwrap(), 12);
+    assert_eq!(
+        humans[1].try_get::<String, _>("Account").unwrap(),
+        "fixture_a2"
+    );
+    // 仓库口令等敏感字段保持为空
+    for r in &humans {
+        let pw: Option<String> = r.try_get("StoragePassword").unwrap();
+        assert!(pw.as_deref().unwrap_or("").is_empty());
+    }
+
+    // 外键链路：HumanItems/HumanMagic/Hero/HeroItems/HeroMagic 均引用有效父行
+    let items = sqlx::query("SELECT HumanID FROM HumanItems")
+        .fetch_all(&con)
+        .await
+        .unwrap();
+    assert_eq!(items.len(), 2);
+    for r in &items {
+        assert!(r.try_get::<i64, _>("HumanID").unwrap() > 0);
+    }
+    let hero: i64 = sqlx::query_scalar("SELECT HeroID FROM Hero")
+        .fetch_one(&con)
+        .await
+        .unwrap();
+    assert_eq!(hero, 1);
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT HeroID FROM HeroItems")
+            .fetch_one(&con)
+            .await
+            .unwrap(),
+        hero
+    );
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT HeroID FROM HeroMagic")
+            .fetch_one(&con)
+            .await
+            .unwrap(),
+        hero
+    );
+    con.close().await;
+}
+
+#[tokio::test]
+async fn storage_ex_fixture_has_synthetic_rows() {
+    let src = fixture("storage_ex.db");
+    let con = sqlx::SqlitePool::connect(&format!("sqlite:{}", src.display()))
+        .await
+        .unwrap();
+    let names: Vec<String> =
+        sqlx::query_scalar("SELECT HumanName FROM StorageEx ORDER BY StorageID")
+            .fetch_all(&con)
+            .await
+            .unwrap();
+    assert_eq!(names, ["FixtureHero1", "FixtureHero2"]);
+    con.close().await;
+}

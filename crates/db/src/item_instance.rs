@@ -7,8 +7,8 @@
 
 use openm2_core::id::{CharacterId, ItemId};
 use serde_json::Value;
-use sqlx::any::AnyPoolOptions;
-use sqlx::{AnyPool, Row};
+use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions, SqliteRow};
+use sqlx::{Row, SqlitePool};
 use std::str::FromStr;
 
 use crate::account::MIGRATOR;
@@ -47,20 +47,19 @@ pub struct NewItem<'a> {
 /// 物品实例表句柄（与 AccountStore/CharacterStore 共库）。
 #[derive(Clone)]
 pub struct ItemStore {
-    pool: AnyPool,
+    pool: SqlitePool,
 }
 
 impl ItemStore {
     /// 借用已有池（表由 MIGRATOR 0005 建立）。
-    pub fn from_pool(pool: AnyPool) -> Self {
+    pub fn from_pool(pool: SqlitePool) -> Self {
         Self { pool }
     }
 
     /// 内存库（测试用）。
     pub async fn open_memory() -> Result<Self, DbError> {
-        sqlx::any::install_default_drivers();
-        let opts = sqlx::any::AnyConnectOptions::from_str("sqlite::memory:")?;
-        let pool = AnyPoolOptions::new()
+        let opts = SqliteConnectOptions::from_str("sqlite::memory:")?;
+        let pool = SqlitePoolOptions::new()
             .max_connections(1)
             .connect_with(opts)
             .await?;
@@ -68,7 +67,7 @@ impl ItemStore {
         Ok(Self { pool })
     }
 
-    pub fn pool(&self) -> &AnyPool {
+    pub fn pool(&self) -> &SqlitePool {
         &self.pool
     }
 
@@ -96,13 +95,13 @@ impl ItemStore {
         .await;
         match res {
             Ok(r) => {
-                let id = match r.last_insert_id() {
-                    Some(v) => v as u64,
-                    None => {
+                let id = match r.last_insert_rowid() {
+                    0 => {
                         sqlx::query_scalar::<_, i64>("SELECT last_insert_rowid()")
                             .fetch_one(&mut *conn)
                             .await? as u64
                     }
+                    v => v as u64,
                 };
                 Ok(ItemId(id))
             }
@@ -236,7 +235,7 @@ fn validate_fields(dura: u16, dura_max: u16, count: u32, extra: &Value) -> Resul
     Ok(())
 }
 
-fn row_to_item(row: &sqlx::any::AnyRow) -> Result<ItemRow, DbError> {
+fn row_to_item(row: &SqliteRow) -> Result<ItemRow, DbError> {
     let extra_s: String = row.try_get("extra")?;
     let extra: Value = serde_json::from_str(&extra_s)
         .map_err(|e| DbError::LimitReached(format!("extra json decode: {e}")))?;

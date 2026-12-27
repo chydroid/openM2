@@ -76,6 +76,18 @@ jobs:
       - name: cargo test
         run: cargo test --workspace -j 2
 
+      # BK-05：SQLite 脱敏夹具加载冒烟（来源 D:\MirServer 表结构，行数据为合成样本）
+      - name: SQLite fixture load smoke (BK-05)
+        run: |
+          bash scripts/load-fixture.sh --list | grep -q 'legacy_accounts.db'
+          bash scripts/load-fixture.sh --list | grep -q 'std_tables.db'
+          bash scripts/load-fixture.sh --list | grep -q 'character_data.db'
+          bash scripts/load-fixture.sh --list | grep -q 'storage_ex.db'
+          tmpdir="$(mktemp -d)"
+          bash scripts/load-fixture.sh tests/fixtures/sqlite/legacy_accounts.db "$tmpdir/loaded.db"
+          test -s "$tmpdir/loaded.db"
+          rm -rf "$tmpdir"
+
       # Gate-0 / P0-T04：三 OS headless 冒烟（PNG 渲染 + 元素树断言，无需窗口/GPU 显示）
       - name: UI headless smoke (Gate-0)
         run: |

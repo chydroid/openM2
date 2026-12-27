@@ -67,7 +67,7 @@ toml = "0.8"
 tokio = { version = "1", features = ["rt-multi-thread", "net", "io-util", "sync", "time", "macros", "signal", "process"] }
 # ADR-0003：sqlx SQLite(WAL) 单后端（本项目仅支持 SQLite）。
 # 查询用运行时 API（sqlx::query），不依赖编译期 DATABASE_URL。
-sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "sqlite", "any", "migrate", "macros"] }
+sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "sqlite", "migrate", "macros"] }
 argon2 = { version = "0.5", features = ["std"] }
 # P3-T07 convert-db：规范化行导出校验和（F12.8）。
 sha2 = "0.10"

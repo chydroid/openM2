@@ -4,8 +4,8 @@
 //! 软删除：deleted_at 置时间戳；名字唯一仅约束存活角色（部分索引）。
 
 use openm2_core::{AccountId, CharacterId, MapPoint};
-use sqlx::any::AnyRow;
-use sqlx::{AnyPool, Row};
+use sqlx::sqlite::SqliteRow;
+use sqlx::{Row, SqlitePool};
 
 use crate::error::DbError;
 
@@ -70,11 +70,11 @@ pub enum RankKind {
 /// 角色库句柄（与 AccountStore 同库）。
 #[derive(Clone)]
 pub struct CharacterStore {
-    pool: AnyPool,
+    pool: SqlitePool,
 }
 
 impl CharacterStore {
-    pub fn from_pool(pool: AnyPool) -> Self {
+    pub fn from_pool(pool: SqlitePool) -> Self {
         Self { pool }
     }
 
@@ -111,13 +111,13 @@ impl CharacterStore {
         .await;
         match res {
             Ok(r) => {
-                let id = match r.last_insert_id() {
-                    Some(v) => v as u64,
-                    None => {
+                let id = match r.last_insert_rowid() {
+                    0 => {
                         sqlx::query_scalar::<_, i64>("SELECT last_insert_rowid()")
                             .fetch_one(&mut *conn)
                             .await? as u64
                     }
+                    v => v as u64,
                 };
                 Ok(CharacterId(id))
             }
@@ -241,7 +241,7 @@ impl CharacterStore {
     }
 }
 
-fn row_to_character(row: &AnyRow) -> Character {
+fn row_to_character(row: &SqliteRow) -> Character {
     Character {
         id: CharacterId(row.get::<i64, _>("id") as u64),
         account_id: AccountId(row.get::<i64, _>("account_id") as u64),

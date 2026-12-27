@@ -6,8 +6,8 @@
 //! 重复导入幂等（同 idx 覆盖）。std_items 行复用 core::StdItem（含 validate）。
 
 use openm2_core::item::StdItem;
-use sqlx::any::AnyPoolOptions;
-use sqlx::{AnyPool, Row};
+use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
+use sqlx::{Row, SqlitePool};
 use std::str::FromStr;
 
 use crate::account::MIGRATOR;
@@ -49,20 +49,19 @@ pub struct StdMap {
 /// 静态定义表句柄（与 AccountStore 共库或独立库均可）。
 #[derive(Clone)]
 pub struct StdTables {
-    pool: AnyPool,
+    pool: SqlitePool,
 }
 
 impl StdTables {
     /// 借用已有池（表由 MIGRATOR 0004 建立）。
-    pub fn from_pool(pool: AnyPool) -> Self {
+    pub fn from_pool(pool: SqlitePool) -> Self {
         Self { pool }
     }
 
     /// 内存库（测试用）。
     pub async fn open_memory() -> Result<Self, DbError> {
-        sqlx::any::install_default_drivers();
-        let opts = sqlx::any::AnyConnectOptions::from_str("sqlite::memory:")?;
-        let pool = AnyPoolOptions::new()
+        let opts = SqliteConnectOptions::from_str("sqlite::memory:")?;
+        let pool = SqlitePoolOptions::new()
             .max_connections(1)
             .connect_with(opts)
             .await?;
@@ -70,7 +69,7 @@ impl StdTables {
         Ok(Self { pool })
     }
 
-    pub fn pool(&self) -> &AnyPool {
+    pub fn pool(&self) -> &SqlitePool {
         &self.pool
     }
 

@@ -5,8 +5,8 @@
 //! 业务规则（权限/人数上限/战争状态机）由 m2 层负责，本层只保证数据不变量：
 //! 行会名唯一、一人一会、仓库计数非负、一徒一师、金库余额非负。
 
-use sqlx::any::AnyPoolOptions;
-use sqlx::{AnyPool, Row};
+use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
+use sqlx::{Row, SqlitePool};
 use std::str::FromStr;
 
 use crate::account::MIGRATOR;
@@ -63,7 +63,7 @@ pub enum FriendKind {
 /// 社交表句柄（与 AccountStore 共库）。
 #[derive(Clone)]
 pub struct SocialStore {
-    pool: AnyPool,
+    pool: SqlitePool,
 }
 
 fn key(s: &str) -> String {
@@ -72,15 +72,14 @@ fn key(s: &str) -> String {
 
 impl SocialStore {
     /// 借用已有池（表由 MIGRATOR 0006 建立）。
-    pub fn from_pool(pool: AnyPool) -> Self {
+    pub fn from_pool(pool: SqlitePool) -> Self {
         Self { pool }
     }
 
     /// 内存库（测试用）。
     pub async fn open_memory() -> Result<Self, DbError> {
-        sqlx::any::install_default_drivers();
-        let opts = sqlx::any::AnyConnectOptions::from_str("sqlite::memory:")?;
-        let pool = AnyPoolOptions::new()
+        let opts = SqliteConnectOptions::from_str("sqlite::memory:")?;
+        let pool = SqlitePoolOptions::new()
             .max_connections(1)
             .connect_with(opts)
             .await?;
@@ -88,7 +87,7 @@ impl SocialStore {
         Ok(Self { pool })
     }
 
-    pub fn pool(&self) -> &AnyPool {
+    pub fn pool(&self) -> &SqlitePool {
         &self.pool
     }
 

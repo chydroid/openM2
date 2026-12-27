@@ -9,8 +9,8 @@
 //! - 本项目仅支持 SQLite（ADR-0003）；单测用 SQLite→SQLite 文件库往返证明校验和语义。
 
 use sha2::{Digest, Sha256};
-use sqlx::any::AnyRow;
-use sqlx::{AnyPool, Row};
+use sqlx::sqlite::SqliteRow;
+use sqlx::{Row, SqlitePool};
 
 use crate::account::AccountStore;
 use crate::error::DbError;
@@ -81,12 +81,12 @@ pub struct ConvertReport {
 }
 
 /// 打开 SQLite 库（路径或 sqlite: URL），跑内嵌迁移。
-pub async fn open_pool(url: &str) -> Result<AnyPool, DbError> {
+pub async fn open_pool(url: &str) -> Result<SqlitePool, DbError> {
     Ok(AccountStore::open(url).await?.pool().clone())
 }
 
 async fn read_table(
-    pool: &AnyPool,
+    pool: &SqlitePool,
     table: &str,
     cols: &[(&str, bool)],
 ) -> Result<Vec<Vec<Val>>, DbError> {
@@ -96,7 +96,7 @@ async fn read_table(
         .collect::<Vec<_>>()
         .join(", ");
     let sql = format!("SELECT {collist} FROM `{table}` ORDER BY id");
-    let rows: Vec<AnyRow> = sqlx::query(&sql).fetch_all(pool).await?;
+    let rows: Vec<SqliteRow> = sqlx::query(&sql).fetch_all(pool).await?;
     let mut out = Vec::with_capacity(rows.len());
     for row in rows {
         let mut vals = Vec::with_capacity(cols.len());
@@ -126,7 +126,7 @@ fn hash_table(h: &mut Sha256, table: &str, rows: &[Vec<Val>]) {
 }
 
 /// 全库规范化校验和（account + character，hex sha256）。
-pub async fn checksum(pool: &AnyPool) -> Result<String, DbError> {
+pub async fn checksum(pool: &SqlitePool) -> Result<String, DbError> {
     let accounts = read_table(pool, "account", ACCOUNT_COLS).await?;
     let characters = read_table(pool, "character", CHARACTER_COLS).await?;
     let mut h = Sha256::new();
@@ -137,7 +137,7 @@ pub async fn checksum(pool: &AnyPool) -> Result<String, DbError> {
 
 async fn copy_table(
     src: &[Vec<Val>],
-    dst: &AnyPool,
+    dst: &SqlitePool,
     table: &str,
     cols: &[(&str, bool)],
 ) -> Result<(), DbError> {
@@ -165,7 +165,7 @@ async fn copy_table(
 }
 
 /// SQLite 库间复制：src → dst（目标必须为空）。复制后双端校验和必须一致，否则报错。
-pub async fn convert(src: &AnyPool, dst: &AnyPool) -> Result<ConvertReport, DbError> {
+pub async fn convert(src: &SqlitePool, dst: &SqlitePool) -> Result<ConvertReport, DbError> {
     for table in ["account", "character"] {
         let n: i64 = sqlx::query_scalar(&format!("SELECT COUNT(*) FROM `{table}`"))
             .fetch_one(dst)

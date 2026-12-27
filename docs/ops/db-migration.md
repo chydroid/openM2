@@ -44,10 +44,15 @@ bash scripts/db-rollback.sh restore <backup_file> /opt/openm2/data/account.db
 ## 4. SQLite 测试数据夹具（D:\MirServer 来源，净室脱敏）
 
 - 来源：`D:\MirServer\LoginSrv\IDDB\Account.DB`（旧账号表结构）、
-  `D:\MirServer\Mud2\DB\GEEM2.db`（Magic/Monster/StdItems 静态表结构）。
-- 纪律：**不入库原版明文口令、身份证/手机号/密保答案等隐私字段**；
-  仅提取结构语义与脱敏后的合成样本，生成 SQLite 夹具
-  `tests/fixtures/sqlite/` 与加载脚本 `scripts/load-fixture.sh`。
+  `D:\MirServer\Mud2\DB\GEEM2.db`（Magic/Monster/StdItems 静态表结构）、
+  `D:\MirServer\DBServer\FDB\RoleData.db`（Human/Hero/物品/魔法表结构）、
+  `D:\MirServer\Mir200\M2Data\ApexM2Data.DB`（StorageEx 仓库表结构）。
+- 纪律：**不入库原版明文口令、身份证/手机号/密保答案、仓库口令等隐私字段**；
+  仅提取结构语义与脱敏后的合成样本，生成 4 份 SQLite 夹具
+  `tests/fixtures/sqlite/`（`legacy_accounts.db`、`std_tables.db`、
+  `character_data.db`、`storage_ex.db`）与加载脚本 `scripts/load-fixture.sh`。
+- 重新生成：`python scripts/gen-sqlite-fixtures.py`（只读访问 `D:\MirServer`，
+  输出确定性）。
 - 加载示例：
 
 ```bash
