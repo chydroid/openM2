@@ -1,10 +1,12 @@
 //! xtask：项目自动化任务入口（详细规划 §2.1/§10.1）。
 //! 子命令：features-check（FEATURES 矩阵校验）、portability-check（跨平台纪律扫描）、
 //! record / replay（P0-T05/T07 黄金回放录制与回放）、bundle / release-pack（P7-T06 发布打包）、
-//! fuzz-proto（P7-T01 proto 确定性模糊测试）、fuzz-script（BK-01 脚本解析模糊测试）。
+//! fuzz-proto（P7-T01 proto 确定性模糊测试）、fuzz-script / fuzz-net / fuzz-db（BK-01 解析入口模糊测试）。
 
 mod bundle;
 mod features;
+mod fuzz_db;
+mod fuzz_net;
 mod fuzz_proto;
 mod fuzz_script;
 mod portability;
@@ -40,6 +42,8 @@ fn usage() {
         "  fuzz-proto          proto 确定性模糊测试（P7-T01；[--cases N] [--seed S] [--check-roundtrip]）"
     );
     eprintln!("  fuzz-script         脚本解析确定性模糊测试（BK-01；[--cases N] [--seed S]）");
+    eprintln!("  fuzz-net            限流入口确定性模糊测试（BK-01；[--cases N] [--seed S]）");
+    eprintln!("  fuzz-db             词表/密码解析确定性模糊测试（BK-01；[--cases N] [--seed S]）");
 }
 
 /// 定位 workspace 根：xtask 的 CARGO_MANIFEST_DIR 的上一级。
@@ -65,6 +69,8 @@ fn main() -> ExitCode {
         Some("release-verify") => release_pack::verify_cmd(&args[1..]),
         Some("fuzz-proto") => fuzz_proto::run_main(&args[1..]),
         Some("fuzz-script") => fuzz_script::run_main(&args[1..]),
+        Some("fuzz-net") => fuzz_net::run_main(&args[1..]),
+        Some("fuzz-db") => fuzz_db::run_main(&args[1..]),
         _ => {
             usage();
             return ExitCode::from(2);

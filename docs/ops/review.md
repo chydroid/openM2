@@ -94,12 +94,13 @@ OpenM2 净室重写，在**跨平台、工程化、安全、可观测、自动�
   `portability-check`、`script-coverage` 已落地。
   **BK-01 部分落地（2026-12-27）**：`xtask fuzz-script`（Mir DSL `parse`/
   `parse_label`/`parse_var`/`Program::compile` 确定性模糊，5 万样本冒烟无 panic，
-  含确定性单测）；CI `nightly-fuzz` 任务（schedule 触发：fuzz-proto 100 万样本
-  往返校验 + fuzz-script 20 万样本）。
-- **剩余**：回放语料扩展到 combat/item/castle/span 全消息族（依赖实机录制窗口）；
-  fuzz 扩展到 net/db 解析入口。
-- **估时**：3 pd。**验收**：fuzz 覆盖入口清单扩充且无 crash（script 已达成）；
-  全消息族回放 diff=0（待实机窗口）。
+  含确定性单测）；`xtask fuzz-net`（TokenBucket/IpLimiter 限流入口，2 万样本
+  冒烟无 panic）；`xtask fuzz-db`（NameFilter/DenyLists/Moderation/verify_password
+  解析入口，5 千样本冒烟无 panic）；CI `nightly-fuzz` 任务（schedule 触发：
+  fuzz-proto 100 万样本往返校验 + fuzz-script 20 万 + fuzz-net 10 万 + fuzz-db 2 万）。
+- **剩余**：回放语料扩展到 combat/item/castle/span 全消息族（依赖实机录制窗口）。
+- **估时**：2 pd。**验收**：fuzz 覆盖入口清单扩充且无 crash（proto/script/net/db
+  已达成）；全消息族回放 diff=0（待实机窗口）。
 
 ### BK-02 跨平台三 OS 服务端与客户端
 

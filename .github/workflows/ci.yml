@@ -285,3 +285,7 @@ jobs:
         run: cargo run -q -p xtask -- fuzz-proto --cases 1000000 --seed 0x5eed123456789abc --check-roundtrip
       - name: fuzz-script 200k cases
         run: cargo run -q -p xtask -- fuzz-script --cases 200000 --seed 0x5eed5c4170740001
+      - name: fuzz-net 100k cases
+        run: cargo run -q -p xtask -- fuzz-net --cases 100000 --seed 0x5eed6e6574000001
+      - name: fuzz-db 20k cases
+        run: cargo run -q -p xtask -- fuzz-db --cases 20000 --seed 0x5eed646200000001

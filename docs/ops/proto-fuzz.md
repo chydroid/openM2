@@ -50,6 +50,23 @@ section 可被 `Script::section` 回查；合法 AST 编译不 panic。
 - CI：`nightly-fuzz` 任务（schedule 触发）跑 fuzz-proto 100 万样本往返校验 +
   fuzz-script 20 万样本；PR 矩阵仍跑 2 万样本 fuzz-proto。
 
+## 扩展：fuzz-net / fuzz-db（BK-01，2026-12-27）
+
+- `xtask fuzz-net [--cases N] [--seed S]`：覆盖 `openm2-net` 限流入口
+  `TokenBucket::{new,unlimited,try_acquire}`、`IpLimiter::{new,acquire,release,count}`。
+  不变量：任意容量/速率/时间序列不 panic；`unlimited` 恒放行；有限桶放行数
+  ≤ 容量 + 补充量；`IpLimiter` 计数 ≤ 上限且 release 不 panic。
+  CLI 冒烟（`--cases 20000 --seed 42`）：inputs=20000，bucket_allowed=613495，
+  bucket_denied=16650，limiter_acquired=335232，limiter_rejected=83021；无 panic。
+- `xtask fuzz-db [--cases N] [--seed S]`：覆盖 `openm2-db` 纯解析入口
+  `NameFilter::from_lists`、`DenyLists::from_lists`、`Moderation::with_muted_names`
+  及判定函数、`password::verify_password`（PHC 解析）。不变量：任意文本/PHC
+  不 panic；空词表不命中；非法 PHC 返回 Err。
+  CLI 冒烟（`--cases 5000 --seed 42`）：inputs=5000，name_blocks=1588，
+  deny_hits=333，muted_hits=1771，phc_rejected=5000；无 panic。
+- 单测：`fuzz_net::tests`、`fuzz_db::tests` 各 1 项（确定性 + 计数守恒）绿。
+- CI：`nightly-fuzz` 任务新增 fuzz-net 10 万样本 + fuzz-db 2 万样本。
+
 ## 局限与后续
 
 - 当前为确定性语料模糊（非 libFuzzer 式覆盖引导）；如需更强覆盖，可接入 `cargo-fuzz`（规划 P7-T01 后续项，依赖新增 dev 工具链）。
