@@ -42,6 +42,8 @@ def gather_deps(deps: Path) -> tuple[dict[tuple[str, str], list[tuple[float, int
     """按 (crate, 扩展名) 分组，返回 (分组, 不匹配命名规范的文件)。"""
     groups: dict[tuple[str, str], list[tuple[float, int, Path]]] = defaultdict(list)
     unmatched: list[Path] = []
+    if not deps.is_dir():
+        return dict(groups), unmatched
     for entry in deps.iterdir():
         if not entry.is_file():
             continue
@@ -65,6 +67,8 @@ def stale_files(groups: dict[tuple[str, str], list[tuple[float, int, Path]]]) ->
 
 def zero_byte_files(deps: Path) -> list[Path]:
     """0 字节产物为无效编译残留，直接清理。"""
+    if not deps.is_dir():
+        return []
     return [
         p for p in deps.iterdir()
         if p.is_file() and p.stat().st_size == 0
@@ -72,6 +76,8 @@ def zero_byte_files(deps: Path) -> list[Path]:
 
 
 def prune(deps: Path, dry_run: bool) -> tuple[int, int]:
+    if not deps.is_dir():
+        return 0, 0
     groups, _ = gather_deps(deps)
     stale = stale_files(groups) + zero_byte_files(deps)
     freed = 0
