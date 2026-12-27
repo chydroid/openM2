@@ -1,9 +1,11 @@
 //! openm2-center 入口：加载 center.json 服务清单并监督拉活。
 //!
-//! 用法：openm2-center [--config center.json] [--topology topology.json]
+//! 用法：openm2-center [--config center.json] [--topology topology.json] [--check]
 //! center.json 格式：[{"name":"gate","program":"...","args":[...],"health_addr":"127.0.0.1:7000"}]
 //! topology.json（可选，P3-T05）：{shared:{...},zones:[...]}；启动前自检+端口占用探测，
 //! 违规/占用即报错退出（F1.5/F1.6）。无配置文件时打印用法并退出。
+//! --check（BK-02）：只做配置解析+拓扑自检+端口探测，通过后退出 0，不拉活服务
+//! （部署预检/CI 三 OS 运行时冒烟用）。
 
 use openm2_center::{ServiceSpec, Topology, supervise, tcp_healthy};
 use std::time::Duration;
@@ -69,6 +71,11 @@ async fn main() {
             std::process::exit(2);
         }
         println!("openm2-center: topology OK ({} zones)", topo.zones.len());
+    }
+    // BK-02：--check 预检模式——配置与拓扑校验通过即退出，不拉活服务。
+    if args.iter().any(|a| a == "--check") {
+        println!("openm2-center: check OK ({} services)", specs.len());
+        return;
     }
     let mut handles = Vec::new();
     for spec in specs {

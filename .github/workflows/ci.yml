@@ -185,6 +185,19 @@ jobs:
           bash -n dist/openm2-server-*/deploy/start.sh
           bash -n dist/openm2-server-*/deploy/stop.sh
 
+      # BK-02：三 OS 服务端运行时冒烟——打包产物 center 二进制加载真实开区配置
+      # 做预检（解析 + 拓扑自检 + 端口探测），通过后退出 0，不拉活服务。
+      - name: Server runtime smoke (BK-02)
+        run: |
+          PACK=$(echo dist/openm2-server-*)
+          case "${{ runner.os }}" in
+            Windows) CENTER="$PACK/bin/openm2-center.exe";;
+            *) CENTER="$PACK/bin/openm2-center";;
+          esac
+          "$CENTER" --config "$PACK/config/center.json" --topology "$PACK/config/topology.json" --check | tee center_check.log
+          grep -q 'topology OK' center_check.log
+          grep -q 'check OK' center_check.log
+
       # P7-T01：proto 确定性模糊测试（全解析器无 panic + 往返一致）
       - name: Proto fuzz (P7-T01)
         run: cargo run -p xtask -- fuzz-proto --cases 20000 --seed 0x5eed123456789abc --check-roundtrip

@@ -61,6 +61,15 @@ bin/openm2-center --config config/center.json --topology config/topology.json
 `--topology` 在启动前执行静态拓扑自检（索引/名字唯一、端口全局唯一、非零）
 与端口占用探测；违规即拒绝启动（F1.5/F1.6）。Ctrl-C 停止全部受管子进程。
 
+部署预检（BK-02）：加 `--check` 只做配置解析 + 拓扑自检 + 端口探测，
+通过后打印 `check OK` 并退出 0，不拉活任何服务：
+
+```bash
+bin/openm2-center --config config/center.json --topology config/topology.json --check
+```
+
+CI 三 OS 矩阵在 release-pack 后对打包产物执行该预检（Server runtime smoke）。
+
 ## 4. 安全与净室边界
 
 - 示例包为纯开源配置与脚本：不含 LFM2 二进制、壳密钥、WZL/PAK 版权素材或原版脚本。
