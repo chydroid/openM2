@@ -14,14 +14,18 @@
 //!   render_config_txt, render_serverinfo, render_list, to_gbk}`（登录器配置生成）
 //! - `openm2_gate::IpBlocklist::parse`（反外挂 IP 精确/段前缀名单）
 //! - `openm2_plugin_sdk::{parse_payload, encode_payload}`（插件事件 payload 编解码）
+//! - `openm2_assets::{Wzl::from_bytes, Pak::from_bytes, pak_optimize}`（openwzl/openpak 容器）
+//! - `openm2_tools::weapon_sound::SoundTable::{from_bytes, from_text}`（OWSD 声效表）
+//! - `openm2_tools::import_ini::decode_gbk`（GBK→UTF-8 边界转码）
 //!
 //! 不变量：任意输入不得 panic；`parse_ini`/`parse_list` 确定性（同输入同输出）；
 //! `ZoneData::parse` 成功时导出→再解析往返一致；GBK 转码任意字节不 panic；
 //! launchgen 合法配置的 `render_list` 产物可被 `parse_list` 接受；
-//! `parse_payload` 与 `encode_payload` 往返一致。
+//! `parse_payload` 与 `encode_payload` 往返一致；合法 Wzl/Pak/SoundTable
+//! 序列化→解析往返一致，`pak_optimize` 产物可再解析且内容不变。
 //! 确定性：xorshift64 PRNG（固定种子），同 seed 输出逐位可复现。
 
-use openm2_assets::parse_pak_txt;
+use openm2_assets::{Image, Pak, PakFile, Wzl, pak_optimize, parse_pak_txt};
 use openm2_center::parse_gate_list;
 use openm2_gate::IpBlocklist;
 use openm2_launchgen::{
@@ -32,9 +36,10 @@ use openm2_listsrv::{gbk_to_utf8, parse_list, parse_setup};
 use openm2_log::LogRecord;
 use openm2_plugin_sdk::{encode_payload, parse_payload};
 use openm2_tools::convert_dbc;
-use openm2_tools::import_ini::parse_ini;
+use openm2_tools::import_ini::{decode_gbk, parse_ini};
 use openm2_tools::ipdb::IpDb;
 use openm2_tools::merge_zone::ZoneData;
+use openm2_tools::weapon_sound::{SoundEntry, SoundTable};
 use openm2_update::parse_serverinfo;
 
 const DEFAULT_CASES: usize = 5_000;
@@ -237,6 +242,46 @@ const IPLIST_TOKENS: &[&str] = &[
 // 字段内不洒 `\t`（encode_payload 契约：字段以 `\t` 分隔）。
 const PAYLOAD_FIELD_TOKENS: &[&str] = &["", "alice", "100", "levelup", "中文字段"];
 
+const SOUND_TOKENS: &[&str] = &[
+    "1=10",
+    "2=20",
+    "1=10",
+    "1=99",
+    "#comment",
+    "",
+    "   ",
+    "x=1",
+    "1=x",
+    "1=4294967296",
+    "noequals",
+    " 3 = 30 ",
+];
+
+/// 构造合法 openwzl（title ASCII ≤ 20，图像 1..=3 幅，尺寸 1..=8）。
+fn gen_wzl(rng: &mut Rng) -> Wzl {
+    let n = 1 + rng.pick(3);
+    let mut images = Vec::with_capacity(n);
+    for _ in 0..n {
+        let w = (1 + rng.pick(8)) as u16;
+        let h = (1 + rng.pick(8)) as u16;
+        let mut rgba = Vec::with_capacity(usize::from(w) * usize::from(h) * 4);
+        for _ in 0..usize::from(w) * usize::from(h) {
+            rgba.extend_from_slice(&[rng.byte(), rng.byte(), rng.byte(), 255]);
+        }
+        images.push(Image {
+            w,
+            h,
+            px: rng.byte() as i16 - 64,
+            py: rng.byte() as i16 - 64,
+            rgba,
+        });
+    }
+    Wzl {
+        title: "openm2-fuzz".into(),
+        images,
+    }
+}
+
 fn gen_wizard(rng: &mut Rng) -> Wizard {
     let update_addr = if rng.pick(2) == 0 {
         None
@@ -320,6 +365,15 @@ struct Stats {
     lg_rendered: usize,
     ip_lists_parsed: usize,
     payload_roundtrips: usize,
+    wzl_ok: usize,
+    wzl_rejected: usize,
+    pak_ok: usize,
+    pak_rejected: usize,
+    container_roundtrips: usize,
+    sound_ok: usize,
+    sound_rejected: usize,
+    sound_roundtrips: usize,
+    gbk_decoded: usize,
 }
 
 fn exercise(rng: &mut Rng, stats: &mut Stats) {
@@ -479,6 +533,88 @@ fn exercise(rng: &mut Rng, stats: &mut Stats) {
     );
     let _ = parse_payload("a\tb\t\t");
     stats.payload_roundtrips += 1;
+
+    // 13) assets openwzl/openpak 容器：任意字节不 panic；合法容器往返一致，
+    //     pak_optimize 产物可再解析且内容不变。
+    let wzl_bytes = gen_bytes(rng, 128);
+    if Wzl::from_bytes(&wzl_bytes).is_ok() {
+        stats.wzl_ok += 1;
+    } else {
+        stats.wzl_rejected += 1;
+    }
+    let pak_bytes = gen_bytes(rng, 128);
+    if Pak::from_bytes(&pak_bytes).is_ok() {
+        stats.pak_ok += 1;
+    } else {
+        stats.pak_rejected += 1;
+    }
+    let _ = pak_optimize(&pak_bytes);
+    let wzl = gen_wzl(rng);
+    let wzl_wire = wzl.to_bytes().expect("valid wzl must serialize");
+    assert_eq!(
+        Wzl::from_bytes(&wzl_wire).expect("wzl roundtrip"),
+        wzl,
+        "wzl roundtrip mismatch"
+    );
+    let pak = Pak {
+        entries: vec![
+            PakFile {
+                name: "a.wzl".into(),
+                wzl: wzl.clone(),
+            },
+            PakFile {
+                name: "b.wzl".into(),
+                wzl,
+            },
+        ],
+    };
+    let pak_wire = pak.to_bytes().expect("valid pak must serialize");
+    assert_eq!(
+        Pak::from_bytes(&pak_wire).expect("pak roundtrip"),
+        pak,
+        "pak roundtrip mismatch"
+    );
+    let (optimized, _saved) = pak_optimize(&pak_wire).expect("pak_optimize on valid pak");
+    assert_eq!(
+        Pak::from_bytes(&optimized).expect("optimized pak must reparse"),
+        pak,
+        "pak_optimize must preserve content"
+    );
+    stats.container_roundtrips += 1;
+
+    // 14) tools weapon_sound：任意字节/文本不 panic；合法表双格式往返一致。
+    let sound_bytes = gen_bytes(rng, 64);
+    let _ = SoundTable::from_bytes(&sound_bytes);
+    let sound_text = gen_lines(rng, SOUND_TOKENS, 8);
+    match SoundTable::from_text(&sound_text) {
+        Ok(t) => {
+            stats.sound_ok += 1;
+            let back = SoundTable::from_bytes(&t.to_bytes()).expect("sound bytes roundtrip");
+            assert_eq!(back, t, "sound bytes roundtrip mismatch");
+            let back2 = SoundTable::from_text(&t.to_text()).expect("sound text roundtrip");
+            assert_eq!(back2, t, "sound text roundtrip mismatch");
+            stats.sound_roundtrips += 1;
+        }
+        Err(_) => stats.sound_rejected += 1,
+    }
+    let valid = SoundTable::new(vec![SoundEntry {
+        weapon: rng.byte() as u32,
+        sound: rng.byte() as u32,
+    }])
+    .expect("single entry table");
+    assert_eq!(
+        SoundTable::from_bytes(&valid.to_bytes()).expect("valid sound roundtrip"),
+        valid
+    );
+
+    // 15) tools decode_gbk：任意字节不 panic + 确定性。
+    let gbk_bytes = gen_bytes(rng, 64);
+    assert_eq!(
+        decode_gbk(&gbk_bytes),
+        decode_gbk(&gbk_bytes),
+        "decode_gbk must be deterministic"
+    );
+    stats.gbk_decoded += 1;
 }
 
 fn run(cases: usize, seed: u64) -> Stats {
@@ -509,7 +645,7 @@ pub fn run_main(args: &[String]) -> Result<(), String> {
 
     println!("fuzz-svc: cases={cases} seed={seed}");
     println!(
-        "fuzz-svc: inputs={} list_ok={} list_rejected={} serverinfo_ok={} serverinfo_rejected={} ini_parsed={} zone_ok={} zone_rejected={} zone_roundtrips={} dbc_ok={} dbc_rejected={} gate_ok={} gate_rejected={} pak_parsed={} log_ok={} log_rejected={} lg_valid={} lg_invalid={} lg_rendered={} ip_lists_parsed={} payload_roundtrips={}",
+        "fuzz-svc: inputs={} list_ok={} list_rejected={} serverinfo_ok={} serverinfo_rejected={} ini_parsed={} zone_ok={} zone_rejected={} zone_roundtrips={} dbc_ok={} dbc_rejected={} gate_ok={} gate_rejected={} pak_parsed={} log_ok={} log_rejected={} lg_valid={} lg_invalid={} lg_rendered={} ip_lists_parsed={} payload_roundtrips={} wzl_ok={} wzl_rejected={} pak_ok={} pak_rejected={} container_roundtrips={} sound_ok={} sound_rejected={} sound_roundtrips={} gbk_decoded={}",
         stats.inputs,
         stats.list_ok,
         stats.list_rejected,
@@ -530,7 +666,16 @@ pub fn run_main(args: &[String]) -> Result<(), String> {
         stats.lg_invalid,
         stats.lg_rendered,
         stats.ip_lists_parsed,
-        stats.payload_roundtrips
+        stats.payload_roundtrips,
+        stats.wzl_ok,
+        stats.wzl_rejected,
+        stats.pak_ok,
+        stats.pak_rejected,
+        stats.container_roundtrips,
+        stats.sound_ok,
+        stats.sound_rejected,
+        stats.sound_roundtrips,
+        stats.gbk_decoded
     );
     println!("fuzz-svc: OK（无 panic、确定性与往返一致不变量成立）");
     Ok(())
@@ -609,5 +754,18 @@ mod tests {
         assert!(parse_payload("").is_empty());
         assert_eq!(parse_payload("a\tb\t"), vec!["a", "b", ""]);
         assert_eq!(encode_payload(&["a", "b"]), "a\tb");
+        // assets 容器。
+        assert!(Wzl::from_bytes(&[]).is_err());
+        assert!(Pak::from_bytes(b"XXXX").is_err());
+        assert!(pak_optimize(b"XXXX").is_err());
+        // weapon_sound。
+        assert!(SoundTable::from_bytes(&[0u8; 3]).is_err());
+        assert!(SoundTable::from_text("1=1\n1=2").is_err()); // 同武器不同声效 → Conflict
+        assert!(SoundTable::from_text("bogus").is_err());
+        let t = SoundTable::from_text("2=20\n1=10").unwrap();
+        assert_eq!(t.entries[0].weapon, 1); // 排序
+        assert_eq!(SoundTable::from_text(&t.to_text()).unwrap(), t);
+        // decode_gbk 任意字节。
+        let _ = decode_gbk(&[0xff, 0xfe, 0x80]);
     }
 }

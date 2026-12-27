@@ -90,22 +90,28 @@ tile/walkable 语义校验 + 越界拒绝；合法流水 `to_line`→`parse_line
 `openm2_log::LogRecord::parse_line`（JSON-lines 日志记录）、
 `openm2_launchgen::{Wizard::validate, render_config_ini, render_gui_config_ini, render_config_txt, render_serverinfo, render_list, to_gbk}`（登录器配置生成）、
 `openm2_gate::IpBlocklist::parse`（反外挂 IP 精确/段前缀名单）、
-`openm2_plugin_sdk::{parse_payload, encode_payload}`（插件事件 payload 编解码）。
+`openm2_plugin_sdk::{parse_payload, encode_payload}`（插件事件 payload 编解码）、
+`openm2_assets::{Wzl::from_bytes, Pak::from_bytes, pak_optimize}`（openwzl/openpak 容器）、
+`openm2_tools::weapon_sound::SoundTable::{from_bytes, from_text}`（OWSD 声效表）、
+`openm2_tools::import_ini::decode_gbk`（GBK→UTF-8 边界转码）。
 不变量：任意输入不 panic；`parse_list`/`parse_ini`/`parse_gate_list`/`parse_pak_txt` 确定性；
 GBK 转码任意字节不 panic；`ZoneData` 经一轮 export→parse 归一化后往返幂等；
 合法日志记录 `to_line`→`parse_line` 往返一致；launchgen 合法配置的 `render_list` 产物可被 `parse_list` 接受；
-`encode_payload`→`parse_payload` 往返一致（空编码串解为空列表）。
+`encode_payload`→`parse_payload` 往返一致（空编码串解为空列表）；
+合法 Wzl/Pak/SoundTable 序列化→解析往返一致，`pak_optimize` 产物可再解析且内容不变。
 
 - **缺陷发现与修复**：`convert_dbc::parse` 在 `d.len() < hdr_sz` 时未校验即按
   `0x78 + i*2` 读字段表，样本 `len=43, index=120` 触发越界 panic。已加
   `d.len() < hdr_sz → DbcError::Truncated`（crates/tools/src/convert_dbc.rs）。
 - 单测：`fuzz_svc::tests` 2 项（确定性 + 畸形输入拒绝不 panic）绿。
-- CLI 冒烟（`--cases 20000`）：inputs=20000，list_ok=16747，list_rejected=3253，
-  serverinfo_ok=6936，serverinfo_rejected=13064，ini_parsed=20000，zone_ok=5703，
-  zone_rejected=14297，zone_roundtrips=5703，dbc_ok=0，dbc_rejected=20000，
-  gate_ok=3441，gate_rejected=16559，pak_parsed=20000，log_ok=4691，
-  log_rejected=15309，lg_valid=52，lg_invalid=19948，lg_rendered=52，
-  ip_lists_parsed=20000，payload_roundtrips=20000；无 panic。
+- CLI 冒烟（`--cases 20000`）：inputs=20000，list_ok=16852，list_rejected=3148，
+  serverinfo_ok=7072，serverinfo_rejected=12928，ini_parsed=20000，zone_ok=5650，
+  zone_rejected=14350，zone_roundtrips=5650，dbc_ok=0，dbc_rejected=20000，
+  gate_ok=3452，gate_rejected=16548，pak_parsed=20000，log_ok=4580，
+  log_rejected=15420，lg_valid=47，lg_invalid=19953，lg_rendered=47，
+  ip_lists_parsed=20000，payload_roundtrips=20000，wzl_ok=0，wzl_rejected=20000，
+  pak_ok=0，pak_rejected=20000，container_roundtrips=20000，sound_ok=4979，
+  sound_rejected=15021，sound_roundtrips=4979，gbk_decoded=20000；无 panic。
 - CI：`nightly-fuzz` 任务新增 fuzz-svc 2 万样本。
 
 ## 局限与后续
