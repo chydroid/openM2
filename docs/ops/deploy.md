@@ -16,6 +16,7 @@ cargo run -p xtask -- release-pack
 | `deploy/openm2-center.service` | Linux systemd 单元 |
 | `deploy/install.sh` | Linux 一键部署脚本 |
 | `deploy/start.sh` / `stop.sh` | POSIX 启停脚本 |
+| `deploy/upgrade.sh` / `rollback.sh` | 跨版本升级（自动备份）/ 回滚脚本（BK-07） |
 | `README.txt` / `manifest.json` | 说明与文件清单 |
 
 示例端口拓扑（单区 `z0`）：共享 LoginGate 7000 / LoginSrv 5500 / Log 10000；
@@ -75,7 +76,22 @@ cargo run -p xtask -- release-verify dist/openm2-server-<os> --sign-key <key>
 `release-verify` 返回非零。省略 `--sign-key` 时仅校验文件 SHA256。密钥应通过
 环境变量/密钥文件提供，不要写入仓库。
 
-## 6. 客户端连接
+## 6. 跨版本升级与回滚（BK-07）
+
+```bash
+# 在解包后的新版本目录内（自动备份旧版到 $DEST/backup/<时间戳>）
+bash deploy/upgrade.sh
+# 回滚到最近一次备份（或指定时间戳）
+bash deploy/rollback.sh
+bash deploy/rollback.sh 20261227_120000
+```
+
+`upgrade.sh` 流程：校验新包配置 → 备份旧版 `bin/config/manifest.json` →
+停止并安装新二进制（保留既有 `config/*.json`，缺失才带入默认）→ 重启；
+若 systemd 启动后 1s 内非 active 则自动恢复备份并重试启动。备份目录由
+`OPENM2_BACKUP_DIR` 覆盖（默认 `$DEST/backup`），`LATEST` 记录最近一次时间戳。
+
+## 7. 客户端连接
 
 客户端二进制由 `bundle` 独立分发（`dist/openm2-client-<os>/`）；
 服务端示例包启动后按 `config/topology.json` 的端口接入。实机客户端联调

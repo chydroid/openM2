@@ -8,6 +8,7 @@
 //!   deploy/openm2-center.service  Linux systemd 单元
 //!   deploy/install.sh      Linux 一键部署（安装到 /opt/openm2 + systemd）
 //!   deploy/start.sh / stop.sh     POSIX 启停脚本
+//!   deploy/upgrade.sh / rollback.sh  跨版本升级/回滚（BK-07）
 //!   manifest.json / README.txt
 
 use hmac::{Hmac, Mac};
@@ -157,12 +158,111 @@ else
 fi
 "#;
 
+pub const UPGRADE_SH: &str = r#"#!/usr/bin/env bash
+# OpenM2 跨版本升级（BK-07）：备份旧版 → 安装新版 → 重启，启动失败自动回滚。
+set -euo pipefail
+SRC="$(cd "$(dirname "$0")/.." && pwd)"
+DEST="${OPENM2_DEST:-/opt/openm2}"
+BACKUP_ROOT="${OPENM2_BACKUP_DIR:-$DEST/backup}"
+STAMP="$(date +%Y%m%d%H%M%S)"
+BACKUP="$BACKUP_ROOT/$STAMP"
+
+if [[ ! -f "$SRC/config/topology.json" || ! -f "$SRC/config/center.json" ]]; then
+  echo "缺少 config/topology.json 或 config/center.json" >&2
+  exit 1
+fi
+if [[ ! -x "$DEST/bin/openm2-center" ]]; then
+  echo "未检测到现有安装（$DEST），请先运行 install.sh" >&2
+  exit 1
+fi
+
+# 1) 备份旧版（bin + config + manifest）
+mkdir -p "$BACKUP/bin" "$BACKUP/config"
+cp -f "$DEST/bin/"* "$BACKUP/bin/"
+cp -f "$DEST/config/"*.json "$BACKUP/config/"
+if [[ -f "$DEST/manifest.json" ]]; then
+  cp -f "$DEST/manifest.json" "$BACKUP/manifest.json"
+fi
+printf '%s\n' "$STAMP" > "$BACKUP_ROOT/LATEST"
+
+# 2) 停止旧版并安装新版；保留既有 config（运维自定义），缺失才带入默认
+if command -v systemctl >/dev/null 2>&1 && systemctl is-active --quiet openm2-center; then
+  systemctl stop openm2-center
+fi
+cp -f "$SRC"/bin/* "$DEST/bin/"
+chmod +x "$DEST"/bin/*
+for f in "$SRC"/config/*.json; do
+  base="$(basename "$f")"
+  if [[ ! -f "$DEST/config/$base" ]]; then
+    cp -f "$f" "$DEST/config/$base"
+  fi
+done
+if [[ -f "$SRC/manifest.json" ]]; then
+  cp -f "$SRC/manifest.json" "$DEST/manifest.json"
+fi
+
+# 3) 重启并确认存活；失败自动回滚到本次备份
+if command -v systemctl >/dev/null 2>&1; then
+  systemctl start openm2-center
+  sleep 1
+  if ! systemctl is-active --quiet openm2-center; then
+    echo "启动失败，回滚到备份 $STAMP" >&2
+    cp -f "$BACKUP/bin/"* "$DEST/bin/"
+    cp -f "$BACKUP/config/"*.json "$DEST/config/"
+    systemctl start openm2-center || true
+    exit 1
+  fi
+  echo "升级完成（$STAMP）：systemctl status openm2-center"
+else
+  echo "无 systemd：请手动运行 $DEST/bin/openm2-center --config $DEST/config/center.json --topology $DEST/config/topology.json"
+fi
+"#;
+
+pub const ROLLBACK_SH: &str = r#"#!/usr/bin/env bash
+# OpenM2 回滚（BK-07）：从备份目录恢复 bin + config 并重启。
+set -euo pipefail
+DEST="${OPENM2_DEST:-/opt/openm2}"
+BACKUP_ROOT="${OPENM2_BACKUP_DIR:-$DEST/backup}"
+STAMP="${1:-}"
+if [[ -z "$STAMP" && -f "$BACKUP_ROOT/LATEST" ]]; then
+  STAMP="$(cat "$BACKUP_ROOT/LATEST")"
+fi
+if [[ -z "$STAMP" ]]; then
+  echo "未找到备份：请传参 <stamp> 或先运行 upgrade.sh" >&2
+  exit 1
+fi
+BACKUP="$BACKUP_ROOT/$STAMP"
+if [[ ! -d "$BACKUP/bin" ]]; then
+  echo "备份不存在：$BACKUP" >&2
+  exit 1
+fi
+if command -v systemctl >/dev/null 2>&1 && systemctl is-active --quiet openm2-center; then
+  systemctl stop openm2-center
+elif command -v pkill >/dev/null 2>&1; then
+  pkill -f 'openm2-center --config' || true
+fi
+cp -f "$BACKUP/bin/"* "$DEST/bin/"
+chmod +x "$DEST"/bin/*
+cp -f "$BACKUP/config/"*.json "$DEST/config/"
+if [[ -f "$BACKUP/manifest.json" ]]; then
+  cp -f "$BACKUP/manifest.json" "$DEST/manifest.json"
+fi
+if command -v systemctl >/dev/null 2>&1; then
+  systemctl start openm2-center
+  echo "已回滚到 $STAMP：systemctl status openm2-center"
+else
+  echo "已回滚到 $STAMP（无 systemd，请手动启动）"
+fi
+"#;
+
 const README: &str = "OpenM2 Server Example Zone Package (AGPL-3.0)\n\
 纯开源示例开区包：不含 LFM2 二进制、壳密钥、WZL/PAK 版权素材或原版脚本。\n\
 \n\
 Linux 一键部署（root）：bash deploy/install.sh\n\
 手动启动：bash deploy/start.sh\n\
 手动停止：bash deploy/stop.sh\n\
+跨版本升级：bash deploy/upgrade.sh（自动备份旧版）\n\
+回滚：bash deploy/rollback.sh [备份时间戳]\n\
 Windows/macOS：bin/openm2-center --config config/center.json --topology config/topology.json\n\
 \n\
 示例拓扑：共享 7000/5500/10000，单区 z0（SelGate 7100、RunGate 7200/7201）。\n\
@@ -246,6 +346,8 @@ pub fn package(bins: &Path, out: &Path, os: &str, arch: &str) -> Result<PathBuf,
     write("deploy/install.sh", INSTALL_SH)?;
     write("deploy/start.sh", START_SH)?;
     write("deploy/stop.sh", STOP_SH)?;
+    write("deploy/upgrade.sh", UPGRADE_SH)?;
+    write("deploy/rollback.sh", ROLLBACK_SH)?;
     write("README.txt", README)?;
     files.sort();
     // BK-07：每文件 SHA256 校验和，供 release-verify 完整性校验。
@@ -397,12 +499,14 @@ mod tests {
         assert!(dir.join("deploy/install.sh").is_file());
         assert!(dir.join("deploy/start.sh").is_file());
         assert!(dir.join("deploy/stop.sh").is_file());
+        assert!(dir.join("deploy/upgrade.sh").is_file());
+        assert!(dir.join("deploy/rollback.sh").is_file());
         assert!(dir.join("README.txt").is_file());
         let m: serde_json::Value =
             serde_json::from_str(&fs::read_to_string(dir.join("manifest.json")).unwrap()).unwrap();
         assert_eq!(m["os"], "windows");
         assert_eq!(m["license"], "AGPL-3.0-only");
-        assert_eq!(m["files"].as_array().unwrap().len(), SERVER_BINS.len() + 7);
+        assert_eq!(m["files"].as_array().unwrap().len(), SERVER_BINS.len() + 9);
         let first = fs::read(dir.join("manifest.json")).unwrap();
         package(&bins, &tmp.join("out"), "windows", "x86_64").unwrap();
         assert_eq!(first, fs::read(dir.join("manifest.json")).unwrap());
@@ -418,6 +522,10 @@ mod tests {
         assert!(INSTALL_SH.contains("systemctl enable --now openm2-center"));
         assert!(START_SH.contains("--config"));
         assert!(STOP_SH.contains("systemctl stop openm2-center"));
+        assert!(UPGRADE_SH.contains("BACKUP_ROOT"));
+        assert!(UPGRADE_SH.contains("systemctl start openm2-center"));
+        assert!(ROLLBACK_SH.contains("LATEST"));
+        assert!(ROLLBACK_SH.contains("已回滚到"));
     }
 
     #[test]
@@ -437,7 +545,7 @@ mod tests {
         let m: serde_json::Value =
             serde_json::from_str(&fs::read_to_string(dir.join("manifest.json")).unwrap()).unwrap();
         let checksums = m["checksums"].as_object().unwrap();
-        assert_eq!(checksums.len(), SERVER_BINS.len() + 7);
+        assert_eq!(checksums.len(), SERVER_BINS.len() + 9);
         for (rel, cs) in checksums {
             let cs = cs.as_str().unwrap();
             assert_eq!(cs.len(), 64, "{rel} 校验和长度");

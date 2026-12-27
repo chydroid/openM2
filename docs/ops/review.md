@@ -141,9 +141,12 @@ OpenM2 净室重写，在**跨平台、工程化、安全、可观测、自动�
   确定性 manifest；**签名校验已落地（2026-12-27）**：manifest 记录每文件 SHA256
   `checksums`，`release-pack --sign-key <key>` 对 manifest 生成 HMAC-SHA256
   `manifest.sig`，`release-verify <dir> [--sign-key <key>]` 逐文件校验和 + 签名校验
-  （篡改检出，3 组单测绿）。
-- **剩余**：跨版本升级/回滚脚本；多区批量开区。
-- **估时**：3 pd。**验收**：升级/回滚演练脚本 + 多区批量开区演练。
+  （篡改检出，3 组单测绿）。**跨版本升级/回滚脚本已落地**：包内附带
+  `deploy/upgrade.sh`（备份旧版 → 安装新版 → 重启，启动失败自动回滚）与
+  `deploy/rollback.sh [stamp]`（从备份恢复 bin/config 并重启），均由
+  `OPENM2_DEST`/`OPENM2_BACKUP_DIR` 参数化，`bash -n` 通过。
+- **剩余**：多区批量开区。
+- **估时**：2 pd。**验收**：多区批量开区演练。
 
 ### BK-08 净室资源格式解析
 
