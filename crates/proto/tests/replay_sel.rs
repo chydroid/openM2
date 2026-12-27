@@ -34,7 +34,8 @@ fn replay_selgate_querychr_diff_zero() {
                 // `%O` 建链与 `%X` 断开不是 `#…!` 帧，不产生 6-bit 帧响应；
                 // `%A<cid>/#1…!$` 为网关转发信封，解出内层帧后喂给 SelGatePeer。
                 let inner = if bytes.starts_with(b"%A") {
-                    let (_, body) = openm2_proto::gateway_unwrap(&bytes[1..bytes.len() - 1]).unwrap();
+                    let (_, body) =
+                        openm2_proto::gateway_unwrap(&bytes[1..bytes.len() - 1]).unwrap();
                     let mut framed = vec![b'#'];
                     framed.extend_from_slice(&body);
                     framed.push(b'!');
@@ -72,10 +73,7 @@ fn replay_selgate_querychr_diff_zero() {
 fn replay_selgate_gateway_envelope_roundtrip() {
     let req = SelRequest::QueryChr(vec![]);
     let wire = req.to_gateway_wire(8801);
-    assert_eq!(
-        wire,
-        b"%A8801/#1<<<<<<<<<<=`<<<<<<<<<<!$".to_vec()
-    );
+    assert_eq!(wire, b"%A8801/#1<<<<<<<<<<=`<<<<<<<<<<!$".to_vec());
     let (conn, inner) = openm2_proto::gateway_unwrap(&wire[1..wire.len() - 1]).unwrap();
     assert_eq!(conn, 8801);
     let mut framed = vec![b'#'];

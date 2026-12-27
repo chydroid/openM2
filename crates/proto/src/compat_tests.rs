@@ -2,8 +2,7 @@
 
 use super::*;
 use crate::compat::{
-    CONFIG_SYNC_LEN, W_A_CONFIG_SYNC, W_A_PASSWORD_CHECK, password_frame,
-    parse_password_frame,
+    CONFIG_SYNC_LEN, W_A_CONFIG_SYNC, W_A_PASSWORD_CHECK, parse_password_frame, password_frame,
 };
 use crate::handshake::client_password_ok;
 
@@ -24,14 +23,17 @@ fn compat_password_ok_and_reject() {
         M2Action::Accept
     );
     assert_eq!(
-        peer.on_password_frame(&gate.password_request("wrong")).unwrap(),
+        peer.on_password_frame(&gate.password_request("wrong"))
+            .unwrap(),
         M2Action::RejectPassword
     );
     // 不配置或空串口令 = 不校验；绝不内置出厂口令
     for cfg in [None, Some("")] {
         let open_pw = m2_peer(cfg);
         assert_eq!(
-            open_pw.on_password_frame(&gate.password_request("anything")).unwrap(),
+            open_pw
+                .on_password_frame(&gate.password_request("anything"))
+                .unwrap(),
             M2Action::Accept
         );
     }
@@ -68,13 +70,15 @@ fn compat_bidirectional_version_mismatch_notice() {
         gate_old.on_m2_frame(&notice_frame).unwrap(),
         GateCompatAction::UpdateRequired {
             min_version: 20100705,
-            message: "!!!!!!!网关与M2不配套，请更新网关到 20100705 及以上版本!!!!!!!"
-                .to_string(),
+            message: "!!!!!!!网关与M2不配套，请更新网关到 20100705 及以上版本!!!!!!!".to_string(),
         }
     );
 
     // 达到最低版本边界：通过
-    assert_eq!(m2.check_gate_version(gate_new.gate_version()), M2Action::Accept);
+    assert_eq!(
+        m2.check_gate_version(gate_new.gate_version()),
+        M2Action::Accept
+    );
 }
 
 #[test]

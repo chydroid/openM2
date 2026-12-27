@@ -169,6 +169,19 @@ jobs:
           grep -q 'world-screen' client_world_tree.json
           grep -q 'hero-cell' client_world_tree.json
 
+      # P7-T06：服务端示例开区包（release 二进制 + 拓扑/服务清单 + systemd 单元 + 一键部署脚本）
+      - name: Server release-pack (P7-T06)
+        run: |
+          cargo run -p xtask -- release-pack
+          test -f dist/openm2-server-*/manifest.json
+          test -f dist/openm2-server-*/config/topology.json
+          test -f dist/openm2-server-*/config/center.json
+          test -f dist/openm2-server-*/deploy/openm2-center.service
+          test -f dist/openm2-server-*/deploy/install.sh
+          bash -n dist/openm2-server-*/deploy/install.sh
+          bash -n dist/openm2-server-*/deploy/start.sh
+          bash -n dist/openm2-server-*/deploy/stop.sh
+
       - name: Upload headless artifacts
         if: always()
         uses: actions/upload-artifact@v4

@@ -1,0 +1,330 @@
+//! release-pack：服务端示例开区包（P7-T06，F12 发布工程）。
+//!
+//! 用法：cargo run -p xtask -- release-pack [--out <dir>] [--bins <dir>] [--skip-build]
+//! 产物：dist/openm2-server-<os>/（纯开源配置与脚本，不含 LFM2 二进制/版权素材）：
+//!   bin/            服务端二进制（cargo build --release --bins 产物）
+//!   config/topology.json  单区示例拓扑（与 center::Topology 契约一致）
+//!   config/center.json    受管服务清单（与 topology.service_specs 一致）
+//!   deploy/openm2-center.service  Linux systemd 单元
+//!   deploy/install.sh      Linux 一键部署（安装到 /opt/openm2 + systemd）
+//!   deploy/start.sh / stop.sh     POSIX 启停脚本
+//!   manifest.json / README.txt
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+const SERVER_BINS: &[&str] = &[
+    "openm2-center",
+    "openm2-gate",
+    "openm2-login",
+    "openm2-db",
+    "openm2-m2",
+    "openm2-log",
+    "openm2-admin-api",
+    "openm2-listsrv",
+    "openm2-update-gate",
+    "openm2-update-srv",
+    "openm2-tools",
+    "openm2-launchgen",
+];
+
+/// 示例单区拓扑：共享 7000/5500/10000，区 z0 7100/7101/7200/7201/7104/7105。
+/// 与 crates/center/src/topology.rs 的 Topology/ZoneConfig/SharedConfig 字段一致。
+pub const TOPOLOGY_JSON: &str = r#"{
+  "shared": {
+    "login_client_port": 7000,
+    "login_server_port": 5500,
+    "log_port": 10000
+  },
+  "zones": [
+    {
+      "name": "z0",
+      "index": 0,
+      "sel_client_port": 7100,
+      "sel_server_port": 7101,
+      "run_client_ports": [7200, 7201],
+      "run_server_port": 7104,
+      "db_port": 7105
+    }
+  ]
+}
+"#;
+
+/// 与 Topology::service_specs(None) 展开一致的服务清单（9 项）。
+pub const CENTER_JSON: &str = r#"[
+  {"name":"login-gate","program":"openm2-gate","args":["7000"],"health_addr":"127.0.0.1:7000"},
+  {"name":"login","program":"openm2-login","args":["5500"],"health_addr":"127.0.0.1:5500"},
+  {"name":"log","program":"openm2-log","args":["10000"],"health_addr":"127.0.0.1:10000"},
+  {"name":"z0-db","program":"openm2-db","args":["7105"],"health_addr":"127.0.0.1:7105"},
+  {"name":"z0-m2","program":"openm2-m2","args":["7104"],"health_addr":"127.0.0.1:7104"},
+  {"name":"z0-selgate","program":"openm2-gate","args":["7100"],"health_addr":"127.0.0.1:7100"},
+  {"name":"z0-rungate0","program":"openm2-gate","args":["7200"],"health_addr":"127.0.0.1:7200"},
+  {"name":"z0-rungate1","program":"openm2-gate","args":["7201"],"health_addr":"127.0.0.1:7201"}
+]
+"#;
+
+pub const SYSTEMD_UNIT: &str = r#"[Unit]
+Description=OpenM2 Server Center
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=openm2
+Group=openm2
+WorkingDirectory=/opt/openm2
+ExecStart=/opt/openm2/bin/openm2-center --config /opt/openm2/config/center.json --topology /opt/openm2/config/topology.json
+Restart=on-failure
+RestartSec=3
+LimitNOFILE=65536
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/opt/openm2/data /opt/openm2/logs
+
+[Install]
+WantedBy=multi-user.target
+"#;
+
+pub const INSTALL_SH: &str = r#"#!/usr/bin/env bash
+# OpenM2 Linux 一键部署（P7-T06）：安装示例开区包到 /opt/openm2 并注册 systemd。
+set -euo pipefail
+SRC="$(cd "$(dirname "$0")/.." && pwd)"
+DEST="${OPENM2_DEST:-/opt/openm2}"
+UNIT="${OPENM2_UNIT_DIR:-/etc/systemd/system}"
+
+if [[ ! -f "$SRC/config/topology.json" || ! -f "$SRC/config/center.json" ]]; then
+  echo "缺少 config/topology.json 或 config/center.json" >&2
+  exit 1
+fi
+if [[ "$(id -u)" -ne 0 ]]; then
+  echo "需要 root 权限安装 systemd 单元（或设置 OPENM2_DEST 到用户目录手动运行）" >&2
+  exit 1
+fi
+
+id -u openm2 >/dev/null 2>&1 || useradd --system --home-dir "$DEST" --shell /usr/sbin/nologin openm2
+mkdir -p "$DEST/bin" "$DEST/config" "$DEST/data" "$DEST/logs"
+cp -f "$SRC"/bin/* "$DEST/bin/"
+cp -f "$SRC/config/"*.json "$DEST/config/"
+chmod +x "$DEST"/bin/*
+chown -R openm2:openm2 "$DEST"
+
+if command -v systemctl >/dev/null 2>&1; then
+  cp -f "$SRC/deploy/openm2-center.service" "$UNIT/openm2-center.service"
+  systemctl daemon-reload
+  systemctl enable --now openm2-center
+  echo "OpenM2 已安装并启动：systemctl status openm2-center"
+else
+  echo "未检测到 systemd，请手动运行：$DEST/bin/openm2-center --config $DEST/config/center.json --topology $DEST/config/topology.json"
+fi
+"#;
+
+pub const START_SH: &str = r#"#!/usr/bin/env bash
+set -euo pipefail
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+exec "$ROOT/bin/openm2-center" --config "$ROOT/config/center.json" --topology "$ROOT/config/topology.json"
+"#;
+
+pub const STOP_SH: &str = r#"#!/usr/bin/env bash
+set -euo pipefail
+if command -v systemctl >/dev/null 2>&1 && systemctl is-active --quiet openm2-center; then
+  systemctl stop openm2-center
+  echo "openm2-center stopped via systemd"
+else
+  pkill -f 'openm2-center --config' || true
+  echo "openm2-center stopped"
+fi
+"#;
+
+const README: &str = "OpenM2 Server Example Zone Package (AGPL-3.0)\n\
+纯开源示例开区包：不含 LFM2 二进制、壳密钥、WZL/PAK 版权素材或原版脚本。\n\
+\n\
+Linux 一键部署（root）：bash deploy/install.sh\n\
+手动启动：bash deploy/start.sh\n\
+手动停止：bash deploy/stop.sh\n\
+Windows/macOS：bin/openm2-center --config config/center.json --topology config/topology.json\n\
+\n\
+示例拓扑：共享 7000/5500/10000，单区 z0（SelGate 7100、RunGate 7200/7201）。\n\
+管理 API 默认仅回环监听；对外暴露必须配置 --token（见 docs/ops/security-audit.md）。\n";
+
+/// 入口：构建 release 服务端二进制并打包示例开区包。
+pub fn run(root: &Path, args: &[String]) -> Result<(), String> {
+    let mut out = root.join("dist");
+    let mut bins = root.join("target").join("release");
+    let mut skip_build = false;
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--out" => {
+                i += 1;
+                out = PathBuf::from(args.get(i).ok_or("--out 缺少参数")?);
+            }
+            "--bins" => {
+                i += 1;
+                bins = PathBuf::from(args.get(i).ok_or("--bins 缺少参数")?);
+            }
+            "--skip-build" => skip_build = true,
+            other => return Err(format!("未知参数: {other}")),
+        }
+        i += 1;
+    }
+    if !skip_build {
+        let status = Command::new(env!("CARGO"))
+            .args(["build", "--release", "--bins"])
+            .current_dir(root)
+            .status()
+            .map_err(|e| format!("cargo build 启动失败: {e}"))?;
+        if !status.success() {
+            return Err("cargo build --release --bins 失败".into());
+        }
+    }
+    let dir = package(&bins, &out, std::env::consts::OS, std::env::consts::ARCH)?;
+    println!("release-pack: {}", dir.display());
+    Ok(())
+}
+
+/// 纯函数打包：复制二进制 + 写配置/脚本/manifest（确定性，无时间戳）。
+pub fn package(bins: &Path, out: &Path, os: &str, arch: &str) -> Result<PathBuf, String> {
+    let dir = out.join(format!("openm2-server-{os}"));
+    let bin_dir = dir.join("bin");
+    let cfg_dir = dir.join("config");
+    let dep_dir = dir.join("deploy");
+    for d in [&bin_dir, &cfg_dir, &dep_dir] {
+        fs::create_dir_all(d).map_err(|e| e.to_string())?;
+    }
+    let suffix = if os == "windows" { ".exe" } else { "" };
+    let mut files: Vec<String> = Vec::new();
+    for name in SERVER_BINS {
+        let src = bins.join(format!("{name}{suffix}"));
+        if !src.is_file() {
+            return Err(format!(
+                "二进制不存在: {}（先 cargo build --release --bins）",
+                src.display()
+            ));
+        }
+        let rel = format!("bin/{name}{suffix}");
+        fs::copy(&src, bin_dir.join(format!("{name}{suffix}"))).map_err(|e| e.to_string())?;
+        files.push(rel);
+    }
+    let mut write = |rel: &str, body: &str| -> Result<(), String> {
+        fs::write(dir.join(rel), body).map_err(|e| e.to_string())?;
+        files.push(rel.to_string());
+        Ok(())
+    };
+    write("config/topology.json", TOPOLOGY_JSON)?;
+    write("config/center.json", CENTER_JSON)?;
+    write("deploy/openm2-center.service", SYSTEMD_UNIT)?;
+    write("deploy/install.sh", INSTALL_SH)?;
+    write("deploy/start.sh", START_SH)?;
+    write("deploy/stop.sh", STOP_SH)?;
+    write("README.txt", README)?;
+    files.sort();
+    let manifest = serde_json::json!({
+        "name": "openm2-server-example",
+        "version": env!("CARGO_PKG_VERSION"),
+        "os": os,
+        "arch": arch,
+        "license": "AGPL-3.0-only",
+        "entry": "bin/openm2-center",
+        "files": files,
+        "assets": "none (clean-room, no copyrighted LFM2 assets)"
+    });
+    fs::write(
+        dir.join("manifest.json"),
+        serde_json::to_string_pretty(&manifest).map_err(|e| e.to_string())?,
+    )
+    .map_err(|e| e.to_string())?;
+    Ok(dir)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn dummy_bins(dir: &Path) -> PathBuf {
+        let bins = dir.join("bins");
+        fs::create_dir_all(&bins).unwrap();
+        for name in SERVER_BINS {
+            fs::write(bins.join(format!("{name}.exe")), b"dummy").unwrap();
+        }
+        bins
+    }
+
+    #[test]
+    fn topology_and_center_contract_match() {
+        let topo: serde_json::Value = serde_json::from_str(TOPOLOGY_JSON).unwrap();
+        assert_eq!(topo["shared"]["login_client_port"], 7000);
+        assert_eq!(topo["shared"]["login_server_port"], 5500);
+        assert_eq!(topo["shared"]["log_port"], 10000);
+        let z = &topo["zones"][0];
+        assert_eq!(z["name"], "z0");
+        assert_eq!(z["index"], 0);
+        assert_eq!(z["sel_client_port"], 7100);
+        assert_eq!(z["sel_server_port"], 7101);
+        assert_eq!(z["run_client_ports"], serde_json::json!([7200, 7201]));
+        assert_eq!(z["run_server_port"], 7104);
+        assert_eq!(z["db_port"], 7105);
+
+        let specs: Vec<serde_json::Value> = serde_json::from_str(CENTER_JSON).unwrap();
+        assert_eq!(specs.len(), 8);
+        let ports: Vec<u16> = specs
+            .iter()
+            .map(|s| s["args"][0].as_str().unwrap().parse::<u16>().unwrap())
+            .collect();
+        let mut expected = vec![7000, 5500, 10000, 7105, 7104, 7100, 7200, 7201];
+        expected.sort_unstable();
+        let mut got = ports.clone();
+        got.sort_unstable();
+        assert_eq!(got, expected, "center.json 端口须与 topology.json 一致");
+        for s in &specs {
+            assert_eq!(
+                s["health_addr"],
+                format!("127.0.0.1:{}", s["args"][0].as_str().unwrap())
+            );
+        }
+    }
+
+    #[test]
+    fn package_layout_and_determinism() {
+        let tmp = std::env::temp_dir().join(format!("openm2-release-pack-{}", std::process::id()));
+        fs::create_dir_all(&tmp).unwrap();
+        let bins = dummy_bins(&tmp);
+        let dir = package(&bins, &tmp.join("out"), "windows", "x86_64").unwrap();
+        assert!(dir.join("bin/openm2-center.exe").is_file());
+        assert!(dir.join("config/topology.json").is_file());
+        assert!(dir.join("config/center.json").is_file());
+        assert!(dir.join("deploy/openm2-center.service").is_file());
+        assert!(dir.join("deploy/install.sh").is_file());
+        assert!(dir.join("deploy/start.sh").is_file());
+        assert!(dir.join("deploy/stop.sh").is_file());
+        assert!(dir.join("README.txt").is_file());
+        let m: serde_json::Value =
+            serde_json::from_str(&fs::read_to_string(dir.join("manifest.json")).unwrap()).unwrap();
+        assert_eq!(m["os"], "windows");
+        assert_eq!(m["license"], "AGPL-3.0-only");
+        assert_eq!(m["files"].as_array().unwrap().len(), SERVER_BINS.len() + 7);
+        let first = fs::read(dir.join("manifest.json")).unwrap();
+        package(&bins, &tmp.join("out"), "windows", "x86_64").unwrap();
+        assert_eq!(first, fs::read(dir.join("manifest.json")).unwrap());
+        fs::remove_dir_all(&tmp).ok();
+    }
+
+    #[test]
+    fn systemd_unit_and_install_script_guard() {
+        assert!(SYSTEMD_UNIT.contains("ExecStart=/opt/openm2/bin/openm2-center"));
+        assert!(SYSTEMD_UNIT.contains("--topology /opt/openm2/config/topology.json"));
+        assert!(SYSTEMD_UNIT.contains("NoNewPrivileges=true"));
+        assert!(INSTALL_SH.contains("set -euo pipefail"));
+        assert!(INSTALL_SH.contains("systemctl enable --now openm2-center"));
+        assert!(START_SH.contains("--config"));
+        assert!(STOP_SH.contains("systemctl stop openm2-center"));
+    }
+
+    #[test]
+    fn package_rejects_missing_binary() {
+        let tmp = std::env::temp_dir().join(format!("openm2-release-err-{}", std::process::id()));
+        fs::create_dir_all(&tmp).unwrap();
+        assert!(package(&tmp.join("missing"), &tmp.join("out"), "linux", "x86_64").is_err());
+        fs::remove_dir_all(&tmp).ok();
+    }
+}

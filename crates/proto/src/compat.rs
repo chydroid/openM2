@@ -185,9 +185,8 @@ impl Lfm2CompatGatePeer {
         match hdr.w_a {
             W_A_VERSION_MISMATCH => {
                 let min_version = hdr.recog;
-                let message = format!(
-                    "!!!!!!!网关与M2不配套，请更新网关到 {min_version} 及以上版本!!!!!!!"
-                );
+                let message =
+                    format!("!!!!!!!网关与M2不配套，请更新网关到 {min_version} 及以上版本!!!!!!!");
                 Ok(GateCompatAction::UpdateRequired {
                     min_version,
                     message,

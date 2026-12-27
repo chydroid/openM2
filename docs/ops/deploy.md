@@ -1,0 +1,67 @@
+# OpenM2 部署指南（P7-T06）
+
+## 1. 示例开区包生成
+
+```bash
+cargo run -p xtask -- release-pack
+```
+
+产物位于 `dist/openm2-server-<os>/`（确定性 `manifest.json`，无时间戳）：
+
+| 路径 | 内容 |
+|---|---|
+| `bin/` | release 服务端二进制（`cargo build --release --bins`） |
+| `config/topology.json` | 单区示例拓扑，与 `center::Topology` 契约一致 |
+| `config/center.json` | 受管服务清单，与 `Topology::service_specs(None)` 端口一致 |
+| `deploy/openm2-center.service` | Linux systemd 单元 |
+| `deploy/install.sh` | Linux 一键部署脚本 |
+| `deploy/start.sh` / `stop.sh` | POSIX 启停脚本 |
+| `README.txt` / `manifest.json` | 说明与文件清单 |
+
+示例端口拓扑（单区 `z0`）：共享 LoginGate 7000 / LoginSrv 5500 / Log 10000；
+区 `z0` SelGate 客户端 7100、SelGate 后端 7101、RunGate 客户端 7200/7201、
+M2 游戏口 7104、DB 7105。修改端口时须同时更新 `topology.json` 与 `center.json`
+（两者端口一致性由 `xtask` 单测锁定）。
+
+## 2. Linux systemd 一键部署
+
+```bash
+# 以 root 执行：创建 openm2 系统用户，安装到 /opt/openm2，注册并启动服务
+bash deploy/install.sh
+systemctl status openm2-center
+```
+
+可用环境变量覆盖安装位置：`OPENM2_DEST`（默认 `/opt/openm2`）、
+`OPENM2_UNIT_DIR`（默认 `/etc/systemd/system`）。
+
+systemd 单元使用 `User=openm2`、`WorkingDirectory=/opt/openm2`、
+`NoNewPrivileges=true`、`ProtectSystem=strict`，可写路径限定
+`/opt/openm2/data` 与 `/opt/openm2/logs`。
+
+手动启停（非 systemd 环境）：
+
+```bash
+bash deploy/start.sh
+bash deploy/stop.sh
+```
+
+## 3. Windows / macOS
+
+```bash
+bin/openm2-center --config config/center.json --topology config/topology.json
+```
+
+`--topology` 在启动前执行静态拓扑自检（索引/名字唯一、端口全局唯一、非零）
+与端口占用探测；违规即拒绝启动（F1.5/F1.6）。Ctrl-C 停止全部受管子进程。
+
+## 4. 安全与净室边界
+
+- 示例包为纯开源配置与脚本：不含 LFM2 二进制、壳密钥、WZL/PAK 版权素材或原版脚本。
+- 管理 API 默认仅回环监听；对外暴露必须配置 `--token`（见 `docs/ops/security-audit.md`）。
+- 客户端三平台打包见 `cargo run -p xtask -- bundle`（C-T14 / F13.20）。
+
+## 5. 客户端连接
+
+客户端二进制由 `bundle` 独立分发（`dist/openm2-client-<os>/`）；
+服务端示例包启动后按 `config/topology.json` 的端口接入。实机客户端联调
+仍受外部窗口限制，以三 OS headless 冒烟 + 回环测试替代（P5-T11）。

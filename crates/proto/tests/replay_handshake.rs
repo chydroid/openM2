@@ -83,10 +83,20 @@ fn run_vectors(name: &str, configured_pw: Option<&str>, min_ver: i32, gate_ver: 
 
 #[test]
 fn replay_run_handshake_ok() {
-    run_vectors("handshake_ok.jsonl", Some("cfg-test-pw"), 20100705, 20100705);
+    run_vectors(
+        "handshake_ok.jsonl",
+        Some("cfg-test-pw"),
+        20100705,
+        20100705,
+    );
 }
 
 #[test]
 fn replay_run_handshake_mismatch() {
-    run_vectors("handshake_mismatch.jsonl", Some("cfg-test-pw"), 20100705, 20100000);
+    run_vectors(
+        "handshake_mismatch.jsonl",
+        Some("cfg-test-pw"),
+        20100705,
+        20100000,
+    );
 }

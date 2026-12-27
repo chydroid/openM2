@@ -27,7 +27,8 @@ Xcode Command Line Tools（`xcode-select --install`）+ rustup stable，`cargo b
 
 ### Linux
 
-gcc + rustup stable，`cargo build` 即可；正式部署平台（systemd unit 见后续 docs/ops）。
+gcc + rustup stable，`cargo build` 即可；正式部署平台见
+[docs/ops/deploy.md](docs/ops/deploy.md)（systemd 单元 + 一键部署脚本）。
 
 ## 校验（PR 门槛，三 OS CI 同套命令）
 
@@ -44,7 +45,8 @@ cargo run -p xtask -- portability-check    # Windows-only API/反斜杠路径/�
 - `crates/`：19 个 crate（依赖方向 core ← proto ← net ← 各服务 ← admin-api ← ui，见详细规划 §3.3）
 - `docs/{protocol,script,data,adr,ops}/`：协议/脚本/数据规格、ADR、运维文档
 - `tests/replay/`：黄金回放集（脱敏）；`benches/`：criterion 基准
-- `xtask/`：自动化（features-check / portability-check，后续 record/replay/打包）
+- `xtask/`：自动化（features-check / portability-check / record / replay / bundle / release-pack）
+- `docs/ops/deploy.md`：示例开区包、Linux systemd 与一键部署
 
 ## 跨平台承诺
 

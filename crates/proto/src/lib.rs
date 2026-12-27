@@ -13,24 +13,22 @@ pub mod header;
 pub mod sel;
 pub mod sixbit;
 
+pub use compat::{
+    CompatConfig, GateCompatAction, Lfm2CompatGatePeer, Lfm2CompatM2Peer, M2Action,
+    W_A_CONFIG_SYNC, W_A_PASSWORD_CHECK, W_A_VERSION_MISMATCH,
+};
 pub use error::ProtoError;
 pub use frame::{
     ClientFrame, FRAME_END, FRAME_START, FrameScanner, GREETING_BYTES, GREETING_CHARS, Greeting,
     MAX_FRAME_LEN, gateway_unwrap, gateway_wrap,
 };
-pub use compat::{
-    CompatConfig, GateCompatAction, Lfm2CompatGatePeer, Lfm2CompatM2Peer, M2Action,
-    W_A_CONFIG_SYNC, W_A_PASSWORD_CHECK, W_A_VERSION_MISMATCH,
-};
 pub use handshake::{HandshakeMode, HandshakeState, VersionCheck};
-pub use sel::{
-    CM_QUERYCHR, CM_SELCHR, SM_QUERYCHR, SM_QUERYCHR_W_B, SM_SELCHR, SM_SELCHR_W_B,
-    SelGatePeer, SelRequest, SelResponse,
-};
 pub use header::{HEADER_CHARS, HEADER_LEN, MessageHeader};
-pub use sixbit::{
-    decode_6bit, decode_header_6bit, encode_6bit, encode_header_6bit,
+pub use sel::{
+    CM_QUERYCHR, CM_SELCHR, SM_QUERYCHR, SM_QUERYCHR_W_B, SM_SELCHR, SM_SELCHR_W_B, SelGatePeer,
+    SelRequest, SelResponse,
 };
+pub use sixbit::{decode_6bit, decode_header_6bit, encode_6bit, encode_header_6bit};
 
 #[cfg(test)]
 mod compat_tests;

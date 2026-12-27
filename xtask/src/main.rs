@@ -1,12 +1,13 @@
 //! xtask：项目自动化任务入口（详细规划 §2.1/§10.1）。
 //! 子命令：features-check（FEATURES 矩阵校验）、portability-check（跨平台纪律扫描）、
-//! record / replay（P0-T05/T07 黄金回放录制与回放）。后续扩展：发布打包（P7-T06）。
+//! record / replay（P0-T05/T07 黄金回放录制与回放）、bundle / release-pack（P7-T06 发布打包）。
 
 mod bundle;
 mod features;
-mod preflight;
 mod portability;
+mod preflight;
 mod recordreplay;
+mod release_pack;
 mod replay;
 mod script_coverage;
 mod script_matrix;
@@ -28,6 +29,9 @@ fn usage() {
         "  replay              黄金回放 + 流级 diff（--session --target [--speed] [--quiet-ms]）"
     );
     eprintln!("  bundle              客户端三平台打包（C-T14；[--out <dir>] [--skip-build]）");
+    eprintln!(
+        "  release-pack        服务端示例开区包（P7-T06；[--out <dir>] [--bins <dir>] [--skip-build]）"
+    );
 }
 
 /// 定位 workspace 根：xtask 的 CARGO_MANIFEST_DIR 的上一级。
@@ -49,6 +53,7 @@ fn main() -> ExitCode {
         Some("record") => recordreplay::run_record(&args[1..]),
         Some("replay") => recordreplay::run_replay(&args[1..]),
         Some("bundle") => bundle::run(&root, &args[1..]),
+        Some("release-pack") => release_pack::run(&root, &args[1..]),
         _ => {
             usage();
             return ExitCode::from(2);

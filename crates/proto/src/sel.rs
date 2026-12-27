@@ -181,10 +181,7 @@ mod tests {
     #[test]
     fn gateway_envelope_matches_selgate_format() {
         let wire = SelRequest::QueryChr(vec![]).to_gateway_wire(8801);
-        assert_eq!(
-            wire,
-            b"%A8801/#1<<<<<<<<<<=`<<<<<<<<<<!$".to_vec()
-        );
+        assert_eq!(wire, b"%A8801/#1<<<<<<<<<<=`<<<<<<<<<<!$".to_vec());
     }
 
     #[test]
@@ -198,6 +195,9 @@ mod tests {
     #[test]
     fn response_rejects_body() {
         let bad = ClientFrame::new(MessageHeader::new(SM_QUERYCHR), b"x").to_wire();
-        assert_eq!(SelResponse::from_wire(&bad), Err(ProtoError::FrameTooShort(1)));
+        assert_eq!(
+            SelResponse::from_wire(&bad),
+            Err(ProtoError::FrameTooShort(1))
+        );
     }
 }

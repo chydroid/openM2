@@ -50,7 +50,9 @@ pub fn run(steps: &[PreflightStep], target: &str, workspace_root: &Path) -> Resu
                 let addr = override_target.as_deref().unwrap_or(target);
                 let mut stream = TcpStream::connect(addr)?;
                 stream.set_nodelay(true).ok();
-                stream.set_read_timeout(Some(Duration::from_millis(200))).ok();
+                stream
+                    .set_read_timeout(Some(Duration::from_millis(200)))
+                    .ok();
                 for hex in frames {
                     stream.write_all(&hex_decode(hex)?)?;
                     stream.flush()?;
