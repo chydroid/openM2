@@ -23,6 +23,8 @@ openm2-center = { workspace = true }
 openm2-assets = { workspace = true }
 openm2-log = { workspace = true }
 openm2-launchgen = { workspace = true }
+openm2-gate = { workspace = true }
+openm2-plugin-sdk = { workspace = true }
 # BK-07 发布工程签名校验：manifest 文件哈希 + HMAC-SHA256 签名。
 sha2 = { workspace = true }
 hmac = "0.12"

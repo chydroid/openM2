@@ -12,20 +12,25 @@
 //! - `openm2_log::LogRecord::parse_line`（JSON-lines 日志记录）
 //! - `openm2_launchgen::{Wizard::validate, render_config_ini, render_gui_config_ini,
 //!   render_config_txt, render_serverinfo, render_list, to_gbk}`（登录器配置生成）
+//! - `openm2_gate::IpBlocklist::parse`（反外挂 IP 精确/段前缀名单）
+//! - `openm2_plugin_sdk::{parse_payload, encode_payload}`（插件事件 payload 编解码）
 //!
 //! 不变量：任意输入不得 panic；`parse_ini`/`parse_list` 确定性（同输入同输出）；
 //! `ZoneData::parse` 成功时导出→再解析往返一致；GBK 转码任意字节不 panic；
-//! launchgen 合法配置的 `render_list` 产物可被 `parse_list` 接受。
+//! launchgen 合法配置的 `render_list` 产物可被 `parse_list` 接受；
+//! `parse_payload` 与 `encode_payload` 往返一致。
 //! 确定性：xorshift64 PRNG（固定种子），同 seed 输出逐位可复现。
 
 use openm2_assets::parse_pak_txt;
 use openm2_center::parse_gate_list;
+use openm2_gate::IpBlocklist;
 use openm2_launchgen::{
     Step1, Step2, Step3, Wizard, render_config_ini, render_config_txt, render_gui_config_ini,
     render_list, render_serverinfo, to_gbk,
 };
 use openm2_listsrv::{gbk_to_utf8, parse_list, parse_setup};
 use openm2_log::LogRecord;
+use openm2_plugin_sdk::{encode_payload, parse_payload};
 use openm2_tools::convert_dbc;
 use openm2_tools::import_ini::parse_ini;
 use openm2_tools::ipdb::IpDb;
@@ -215,6 +220,23 @@ const LG_URL_TOKENS: &[&str] = &[
 const LG_TEXT_TOKENS: &[&str] = &["OpenM2", "", "  ", "a|b", "http://example.invalid"];
 const LG_PAK_TOKENS: &[&str] = &["NewopUI.Pak", "", "  ", "a b", "a|b", "a=b"];
 
+const IPLIST_TOKENS: &[&str] = &[
+    "127.0.0.1",
+    "10.0.0.1",
+    "#comment",
+    "",
+    "   ",
+    "not-an-ip",
+    "::1",
+    "999.999.999.999",
+    "10.",
+    "10.0.",
+    "1.2.3.4 extra",
+];
+
+// 字段内不洒 `\t`（encode_payload 契约：字段以 `\t` 分隔）。
+const PAYLOAD_FIELD_TOKENS: &[&str] = &["", "alice", "100", "levelup", "中文字段"];
+
 fn gen_wizard(rng: &mut Rng) -> Wizard {
     let update_addr = if rng.pick(2) == 0 {
         None
@@ -296,6 +318,8 @@ struct Stats {
     lg_valid: usize,
     lg_invalid: usize,
     lg_rendered: usize,
+    ip_lists_parsed: usize,
+    payload_roundtrips: usize,
 }
 
 fn exercise(rng: &mut Rng, stats: &mut Stats) {
@@ -412,6 +436,49 @@ fn exercise(rng: &mut Rng, stats: &mut Stats) {
         }
         Err(_) => stats.lg_invalid += 1,
     }
+
+    // 11) gate 反外挂 IP 名单解析：确定性 + 任意查询不 panic。
+    let exact_txt = gen_lines(rng, IPLIST_TOKENS, 8);
+    let area_txt = gen_lines(rng, IPLIST_TOKENS, 8);
+    let bl = IpBlocklist::parse(&exact_txt, &area_txt);
+    let bl2 = IpBlocklist::parse(&exact_txt, &area_txt);
+    for probe in ["127.0.0.1", "10.0.0.1", "10.0.5.5", "192.168.1.1"] {
+        let ip: std::net::IpAddr = probe.parse().expect("probe ip");
+        assert_eq!(
+            bl.is_blocked(ip),
+            bl2.is_blocked(ip),
+            "IpBlocklist must be deterministic"
+        );
+    }
+    assert_eq!(bl.is_empty(), bl2.is_empty());
+    stats.ip_lists_parsed += 1;
+
+    // 12) plugin-sdk payload 编解码：确定性 + encode→parse 往返一致。
+    let field_n = rng.pick(5);
+    let mut fields: Vec<&str> = Vec::with_capacity(field_n);
+    for _ in 0..field_n {
+        fields.push(PAYLOAD_FIELD_TOKENS[rng.pick(PAYLOAD_FIELD_TOKENS.len())]);
+    }
+    let encoded = encode_payload(&fields);
+    let decoded = parse_payload(&encoded);
+    let decoded2 = parse_payload(&encoded);
+    assert_eq!(decoded, decoded2, "parse_payload must be deterministic");
+    if encoded.is_empty() {
+        // `parse_payload("")` 契约返回空列表（而非 [""]）。
+        assert!(decoded.is_empty(), "empty payload must decode to no fields");
+    } else {
+        assert_eq!(decoded, fields, "encode→parse payload roundtrip mismatch");
+    }
+    // 含 `\t` 的任意原串只要求不 panic + 确定性。
+    let raw = gen_lines(rng, PAYLOAD_FIELD_TOKENS, 6);
+    let raw_a = parse_payload(&raw);
+    let raw_b = parse_payload(&raw);
+    assert_eq!(
+        raw_a, raw_b,
+        "parse_payload must be deterministic on raw text"
+    );
+    let _ = parse_payload("a\tb\t\t");
+    stats.payload_roundtrips += 1;
 }
 
 fn run(cases: usize, seed: u64) -> Stats {
@@ -442,7 +509,7 @@ pub fn run_main(args: &[String]) -> Result<(), String> {
 
     println!("fuzz-svc: cases={cases} seed={seed}");
     println!(
-        "fuzz-svc: inputs={} list_ok={} list_rejected={} serverinfo_ok={} serverinfo_rejected={} ini_parsed={} zone_ok={} zone_rejected={} zone_roundtrips={} dbc_ok={} dbc_rejected={} gate_ok={} gate_rejected={} pak_parsed={} log_ok={} log_rejected={} lg_valid={} lg_invalid={} lg_rendered={}",
+        "fuzz-svc: inputs={} list_ok={} list_rejected={} serverinfo_ok={} serverinfo_rejected={} ini_parsed={} zone_ok={} zone_rejected={} zone_roundtrips={} dbc_ok={} dbc_rejected={} gate_ok={} gate_rejected={} pak_parsed={} log_ok={} log_rejected={} lg_valid={} lg_invalid={} lg_rendered={} ip_lists_parsed={} payload_roundtrips={}",
         stats.inputs,
         stats.list_ok,
         stats.list_rejected,
@@ -461,7 +528,9 @@ pub fn run_main(args: &[String]) -> Result<(), String> {
         stats.log_rejected,
         stats.lg_valid,
         stats.lg_invalid,
-        stats.lg_rendered
+        stats.lg_rendered,
+        stats.ip_lists_parsed,
+        stats.payload_roundtrips
     );
     println!("fuzz-svc: OK（无 panic、确定性与往返一致不变量成立）");
     Ok(())
@@ -530,5 +599,15 @@ mod tests {
         let mut bad2 = w.clone();
         bad2.s3.multi_open = 17;
         assert!(bad2.validate().is_err());
+        // gate IP 名单。
+        let bl = IpBlocklist::parse("127.0.0.1\nnot-an-ip", "10.0.\n");
+        assert!(bl.is_blocked("127.0.0.1".parse().unwrap()));
+        assert!(bl.is_blocked("10.0.5.5".parse().unwrap()));
+        assert!(!bl.is_blocked("192.168.1.1".parse().unwrap()));
+        assert!(IpBlocklist::parse("", "").is_empty());
+        // plugin-sdk payload 编解码。
+        assert!(parse_payload("").is_empty());
+        assert_eq!(parse_payload("a\tb\t"), vec!["a", "b", ""]);
+        assert_eq!(encode_payload(&["a", "b"]), "a\tb");
     }
 }
