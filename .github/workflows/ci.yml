@@ -268,3 +268,20 @@ jobs:
         run: rustup toolchain install stable --profile minimal && rustup default stable
       - name: MySQL backend suite (env-gated)
         run: cargo test -p openm2-db -- --nocapture
+
+  # BK-01：nightly 长跑（仅 schedule 触发；大样本 fuzz，确定性种子可复现）。
+  nightly-fuzz:
+    name: nightly-fuzz
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Rust stable
+        run: rustup toolchain install stable --profile minimal && rustup default stable
+      - name: fuzz-proto 1M cases (roundtrip)
+        run: cargo run -q -p xtask -- fuzz-proto --cases 1000000 --seed 0x5eed123456789abc --check-roundtrip
+      - name: fuzz-script 200k cases
+        run: cargo run -q -p xtask -- fuzz-script --cases 200000 --seed 0x5eed5c4170740001

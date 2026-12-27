@@ -92,9 +92,14 @@ OpenM2 净室重写，在**跨平台、工程化、安全、可观测、自动�
 - **目标**：把「正确性」从人工抽查升级为可机械验证的确定性体系。
 - **现状**：黄金回放（login/sel/run/log）、`xtask fuzz-proto`、`features-check`、
   `portability-check`、`script-coverage` 已落地。
-- **剩余**：回放语料扩展到 combat/item/castle/span 全消息族；fuzz 扩展到 net/db/
-  script 解析入口；CI 增加 nightly 长跑。
-- **估时**：6 pd。**验收**：全消息族回放 diff=0；fuzz 覆盖入口清单扩充且无 crash。
+  **BK-01 部分落地（2026-12-27）**：`xtask fuzz-script`（Mir DSL `parse`/
+  `parse_label`/`parse_var`/`Program::compile` 确定性模糊，5 万样本冒烟无 panic，
+  含确定性单测）；CI `nightly-fuzz` 任务（schedule 触发：fuzz-proto 100 万样本
+  往返校验 + fuzz-script 20 万样本）。
+- **剩余**：回放语料扩展到 combat/item/castle/span 全消息族（依赖实机录制窗口）；
+  fuzz 扩展到 net/db 解析入口。
+- **估时**：3 pd。**验收**：fuzz 覆盖入口清单扩充且无 crash（script 已达成）；
+  全消息族回放 diff=0（待实机窗口）。
 
 ### BK-02 跨平台三 OS 服务端与客户端
 

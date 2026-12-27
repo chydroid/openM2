@@ -35,6 +35,21 @@
 - 长度校验先行（`FrameTooShort/FrameTooLarge/BadHeaderLen`），越界字符拒绝（`InvalidSixbit`），正文含定界符拒绝（`BodyContainsDelimiter`），greeting 零尾/波动选择子校验（`BadGreeting`），compat 载荷长度校验（`BadCompatSyncLen`）。
 - `FrameScanner` 对超限帧丢弃到定界符防内存膨胀；`gateway_unwrap` 对非法信封返回 None。
 
+## 扩展：fuzz-script（BK-01，2026-12-27）
+
+`xtask fuzz-script [--cases N] [--seed S]`：脚本层确定性模糊，覆盖
+`openm2-script` 解析入口 `parse`（Mir DSL）、`parse_label`、`parse_var`、
+`Program::compile`。语料 = 结构化 token 组合（段入口/指令/对话/注释/畸形括号）
++ 随机字节 lossy UTF-8 扰动。不变量：任意文本不得 panic；成功解析的脚本每个
+section 可被 `Script::section` 回查；合法 AST 编译不 panic。
+
+- 单测：`fuzz_script::tests::small_run_no_panic_and_deterministic`（确定性 +
+  计数守恒）绿。
+- CLI 冒烟（`--cases 50000 --seed 42`）：inputs=50000，parsed_ok=3893，
+  rejected=46107，labels_ok=22237，vars_ok=5140，compiled_ok=3893；无 panic。
+- CI：`nightly-fuzz` 任务（schedule 触发）跑 fuzz-proto 100 万样本往返校验 +
+  fuzz-script 20 万样本；PR 矩阵仍跑 2 万样本 fuzz-proto。
+
 ## 局限与后续
 
 - 当前为确定性语料模糊（非 libFuzzer 式覆盖引导）；如需更强覆盖，可接入 `cargo-fuzz`（规划 P7-T01 后续项，依赖新增 dev 工具链）。

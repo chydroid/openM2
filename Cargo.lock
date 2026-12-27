@@ -3502,6 +3502,7 @@ version = "0.0.1"
 dependencies = [
  "hmac",
  "openm2-proto",
+ "openm2-script",
  "serde",
  "serde_json",
  "sha2",
