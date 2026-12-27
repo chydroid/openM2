@@ -1,6 +1,6 @@
 //! release-pack：服务端示例开区包（P7-T06，F12 发布工程）。
 //!
-//! 用法：cargo run -p xtask -- release-pack [--out <dir>] [--bins <dir>] [--skip-build]
+//! 用法：cargo run -p xtask -- release-pack [--out <dir>] [--bins <dir>] [--skip-build] [--zones N] [--sign-key <key>]
 //! 产物：dist/openm2-server-<os>/（纯开源配置与脚本，不含 LFM2 二进制/版权素材）：
 //!   bin/            服务端二进制（cargo build --release --bins 产物）
 //!   config/topology.json  单区示例拓扑（与 center::Topology 契约一致）
@@ -266,6 +266,7 @@ Linux 一键部署（root）：bash deploy/install.sh\n\
 Windows/macOS：bin/openm2-center --config config/center.json --topology config/topology.json\n\
 \n\
 示例拓扑：共享 7000/5500/10000，单区 z0（SelGate 7100、RunGate 7200/7201）。\n\
+多区批量开区：cargo run -p xtask -- release-pack --zones N（N=1..=9，区 i 端口偏移 i*1000）。\n\
 管理 API 默认仅回环监听；对外暴露必须配置 --token（见 docs/ops/security-audit.md）。\n";
 
 /// 入口：构建 release 服务端二进制并打包示例开区包。
@@ -274,6 +275,7 @@ pub fn run(root: &Path, args: &[String]) -> Result<(), String> {
     let mut bins = root.join("target").join("release");
     let mut skip_build = false;
     let mut sign_key: Option<String> = None;
+    let mut zones: usize = 1;
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
@@ -290,6 +292,13 @@ pub fn run(root: &Path, args: &[String]) -> Result<(), String> {
                 i += 1;
                 sign_key = Some(args.get(i).ok_or("--sign-key 缺少参数")?.clone());
             }
+            "--zones" => {
+                i += 1;
+                let v = args.get(i).ok_or("--zones 缺少参数")?;
+                zones = v
+                    .parse::<usize>()
+                    .map_err(|_| format!("--zones 非法: {v}"))?;
+            }
             other => return Err(format!("未知参数: {other}")),
         }
         i += 1;
@@ -304,7 +313,13 @@ pub fn run(root: &Path, args: &[String]) -> Result<(), String> {
             return Err("cargo build --release --bins 失败".into());
         }
     }
-    let dir = package(&bins, &out, std::env::consts::OS, std::env::consts::ARCH)?;
+    let dir = package_zones(
+        &bins,
+        &out,
+        std::env::consts::OS,
+        std::env::consts::ARCH,
+        zones,
+    )?;
     if let Some(key) = &sign_key {
         sign_manifest(&dir, key)?;
     }
@@ -312,8 +327,81 @@ pub fn run(root: &Path, args: &[String]) -> Result<(), String> {
     Ok(())
 }
 
-/// 纯函数打包：复制二进制 + 写配置/脚本/manifest（确定性，无时间戳）。
-pub fn package(bins: &Path, out: &Path, os: &str, arch: &str) -> Result<PathBuf, String> {
+/// 多区端口分配：zone i 在单区基准上偏移 i*1000（z0 与示例单区一致）。
+fn zone_ports(i: usize) -> (u16, u16, [u16; 2], u16, u16) {
+    let off = (i as u16) * 1000;
+    (
+        7100 + off,
+        7101 + off,
+        [7200 + off, 7201 + off],
+        7104 + off,
+        7105 + off,
+    )
+}
+
+/// 生成 N 区拓扑 JSON（N=1 时与 TOPOLOGY_JSON 完全一致）。
+pub fn topology_json(zones: usize) -> String {
+    if zones == 1 {
+        return TOPOLOGY_JSON.to_string();
+    }
+    let mut zs = Vec::new();
+    for i in 0..zones {
+        let (sel_c, sel_s, run_c, run_s, db) = zone_ports(i);
+        zs.push(serde_json::json!({
+            "name": format!("z{i}"),
+            "index": i,
+            "sel_client_port": sel_c,
+            "sel_server_port": sel_s,
+            "run_client_ports": [run_c[0], run_c[1]],
+            "run_server_port": run_s,
+            "db_port": db,
+        }));
+    }
+    let topo = serde_json::json!({
+        "shared": {
+            "login_client_port": 7000,
+            "login_server_port": 5500,
+            "log_port": 10000,
+        },
+        "zones": zs,
+    });
+    serde_json::to_string_pretty(&topo).unwrap_or_default()
+}
+
+/// 生成 N 区受管服务清单（与 Topology::service_specs 顺序一致；N=1 时与 CENTER_JSON 一致）。
+pub fn center_json(zones: usize) -> String {
+    if zones == 1 {
+        return CENTER_JSON.to_string();
+    }
+    let mut specs = vec![
+        serde_json::json!({"name":"login-gate","program":"openm2-gate","args":["7000"],"health_addr":"127.0.0.1:7000"}),
+        serde_json::json!({"name":"login","program":"openm2-login","args":["5500"],"health_addr":"127.0.0.1:5500"}),
+        serde_json::json!({"name":"log","program":"openm2-log","args":["10000"],"health_addr":"127.0.0.1:10000"}),
+    ];
+    for i in 0..zones {
+        let (sel_c, _sel_s, run_c, run_s, db) = zone_ports(i);
+        let name = format!("z{i}");
+        specs.push(serde_json::json!({"name": format!("{name}-db"), "program": "openm2-db", "args": [db.to_string()], "health_addr": format!("127.0.0.1:{db}")}));
+        specs.push(serde_json::json!({"name": format!("{name}-m2"), "program": "openm2-m2", "args": [run_s.to_string()], "health_addr": format!("127.0.0.1:{run_s}")}));
+        specs.push(serde_json::json!({"name": format!("{name}-selgate"), "program": "openm2-gate", "args": [sel_c.to_string()], "health_addr": format!("127.0.0.1:{sel_c}")}));
+        for (j, p) in run_c.iter().enumerate() {
+            specs.push(serde_json::json!({"name": format!("{name}-rungate{j}"), "program": "openm2-gate", "args": [p.to_string()], "health_addr": format!("127.0.0.1:{p}")}));
+        }
+    }
+    serde_json::to_string_pretty(&specs).unwrap_or_default()
+}
+
+/// 多区批量开区打包（BK-07）：zones 为区数量（1..=9，对应 LFM2 DBPort0..8）。
+pub fn package_zones(
+    bins: &Path,
+    out: &Path,
+    os: &str,
+    arch: &str,
+    zones: usize,
+) -> Result<PathBuf, String> {
+    if zones == 0 || zones > 9 {
+        return Err(format!("zones 须在 1..=9（LFM2 DBPort0..8），实际 {zones}"));
+    }
     let dir = out.join(format!("openm2-server-{os}"));
     let bin_dir = dir.join("bin");
     let cfg_dir = dir.join("config");
@@ -340,8 +428,8 @@ pub fn package(bins: &Path, out: &Path, os: &str, arch: &str) -> Result<PathBuf,
         files.push(rel.to_string());
         Ok(())
     };
-    write("config/topology.json", TOPOLOGY_JSON)?;
-    write("config/center.json", CENTER_JSON)?;
+    write("config/topology.json", &topology_json(zones))?;
+    write("config/center.json", &center_json(zones))?;
     write("deploy/openm2-center.service", SYSTEMD_UNIT)?;
     write("deploy/install.sh", INSTALL_SH)?;
     write("deploy/start.sh", START_SH)?;
@@ -363,6 +451,7 @@ pub fn package(bins: &Path, out: &Path, os: &str, arch: &str) -> Result<PathBuf,
         "arch": arch,
         "license": "AGPL-3.0-only",
         "entry": "bin/openm2-center",
+        "zones": zones,
         "files": files,
         "checksums": checksums,
         "assets": "none (clean-room, no copyrighted LFM2 assets)"
@@ -491,7 +580,7 @@ mod tests {
         let tmp = std::env::temp_dir().join(format!("openm2-release-pack-{}", std::process::id()));
         fs::create_dir_all(&tmp).unwrap();
         let bins = dummy_bins(&tmp);
-        let dir = package(&bins, &tmp.join("out"), "windows", "x86_64").unwrap();
+        let dir = package_zones(&bins, &tmp.join("out"), "windows", "x86_64", 1).unwrap();
         assert!(dir.join("bin/openm2-center.exe").is_file());
         assert!(dir.join("config/topology.json").is_file());
         assert!(dir.join("config/center.json").is_file());
@@ -508,7 +597,7 @@ mod tests {
         assert_eq!(m["license"], "AGPL-3.0-only");
         assert_eq!(m["files"].as_array().unwrap().len(), SERVER_BINS.len() + 9);
         let first = fs::read(dir.join("manifest.json")).unwrap();
-        package(&bins, &tmp.join("out"), "windows", "x86_64").unwrap();
+        package_zones(&bins, &tmp.join("out"), "windows", "x86_64", 1).unwrap();
         assert_eq!(first, fs::read(dir.join("manifest.json")).unwrap());
         fs::remove_dir_all(&tmp).ok();
     }
@@ -532,7 +621,9 @@ mod tests {
     fn package_rejects_missing_binary() {
         let tmp = std::env::temp_dir().join(format!("openm2-release-err-{}", std::process::id()));
         fs::create_dir_all(&tmp).unwrap();
-        assert!(package(&tmp.join("missing"), &tmp.join("out"), "linux", "x86_64").is_err());
+        assert!(
+            package_zones(&tmp.join("missing"), &tmp.join("out"), "linux", "x86_64", 1).is_err()
+        );
         fs::remove_dir_all(&tmp).ok();
     }
 
@@ -541,7 +632,7 @@ mod tests {
         let tmp = std::env::temp_dir().join(format!("openm2-rp-ck-{}", std::process::id()));
         fs::create_dir_all(&tmp).unwrap();
         let bins = dummy_bins(&tmp);
-        let dir = package(&bins, &tmp.join("out"), "windows", "x86_64").unwrap();
+        let dir = package_zones(&bins, &tmp.join("out"), "windows", "x86_64", 1).unwrap();
         let m: serde_json::Value =
             serde_json::from_str(&fs::read_to_string(dir.join("manifest.json")).unwrap()).unwrap();
         let checksums = m["checksums"].as_object().unwrap();
@@ -559,7 +650,7 @@ mod tests {
         let tmp = std::env::temp_dir().join(format!("openm2-rp-sign-{}", std::process::id()));
         fs::create_dir_all(&tmp).unwrap();
         let bins = dummy_bins(&tmp);
-        let dir = package(&bins, &tmp.join("out"), "windows", "x86_64").unwrap();
+        let dir = package_zones(&bins, &tmp.join("out"), "windows", "x86_64", 1).unwrap();
         // 未签名：verify 仅校验 checksums 通过
         verify_pack(&dir, None).unwrap();
         // 签名后带正确 key 校验通过
@@ -571,5 +662,74 @@ mod tests {
         fs::write(dir.join("config/topology.json"), b"tampered").unwrap();
         assert!(verify_pack(&dir, Some("s3cret")).is_err());
         fs::remove_dir_all(&tmp).ok();
+    }
+
+    #[test]
+    fn multi_zone_topology_and_center_contract() {
+        let topo: serde_json::Value = serde_json::from_str(&topology_json(3)).unwrap();
+        let zones = topo["zones"].as_array().unwrap();
+        assert_eq!(zones.len(), 3);
+        for (i, z) in zones.iter().enumerate() {
+            let off = i as u64 * 1000;
+            assert_eq!(z["name"], format!("z{i}"));
+            assert_eq!(z["index"], i as u64);
+            assert_eq!(z["sel_client_port"], 7100 + off);
+            assert_eq!(z["sel_server_port"], 7101 + off);
+            assert_eq!(
+                z["run_client_ports"],
+                serde_json::json!([7200 + off, 7201 + off])
+            );
+            assert_eq!(z["run_server_port"], 7104 + off);
+            assert_eq!(z["db_port"], 7105 + off);
+        }
+        // 端口全局唯一（含共享端口）
+        let mut ports: Vec<u64> = vec![7000, 5500, 10000];
+        for z in zones {
+            ports.push(z["sel_client_port"].as_u64().unwrap());
+            ports.push(z["sel_server_port"].as_u64().unwrap());
+            ports.push(z["run_server_port"].as_u64().unwrap());
+            ports.push(z["db_port"].as_u64().unwrap());
+            for p in z["run_client_ports"].as_array().unwrap() {
+                ports.push(p.as_u64().unwrap());
+            }
+        }
+        let mut sorted = ports.clone();
+        sorted.sort_unstable();
+        sorted.dedup();
+        assert_eq!(sorted.len(), ports.len(), "多区端口须全局唯一");
+
+        let specs: Vec<serde_json::Value> = serde_json::from_str(&center_json(3)).unwrap();
+        assert_eq!(specs.len(), 3 + 5 * 3);
+        let spec_ports: Vec<u64> = specs
+            .iter()
+            .map(|s| s["args"][0].as_str().unwrap().parse::<u64>().unwrap())
+            .collect();
+        // center.json 端口 = 共享端口 + 各区 sel_client/run_server/db/run_client（不含 sel_server）
+        let mut center_ports: Vec<u64> = vec![7000, 5500, 10000];
+        for z in zones {
+            center_ports.push(z["sel_client_port"].as_u64().unwrap());
+            center_ports.push(z["run_server_port"].as_u64().unwrap());
+            center_ports.push(z["db_port"].as_u64().unwrap());
+            for p in z["run_client_ports"].as_array().unwrap() {
+                center_ports.push(p.as_u64().unwrap());
+            }
+        }
+        let mut a = spec_ports.clone();
+        a.sort_unstable();
+        let mut b = center_ports.clone();
+        b.sort_unstable();
+        assert_eq!(a, b, "多区 center.json 端口须与 topology.json 一致");
+        for s in &specs {
+            assert_eq!(
+                s["health_addr"],
+                format!("127.0.0.1:{}", s["args"][0].as_str().unwrap())
+            );
+        }
+        // 单区输出与常量一致
+        assert_eq!(topology_json(1), TOPOLOGY_JSON);
+        assert_eq!(center_json(1), CENTER_JSON);
+        // 越界区数拒绝
+        assert!(package_zones(Path::new("x"), Path::new("y"), "linux", "x86_64", 0).is_err());
+        assert!(package_zones(Path::new("x"), Path::new("y"), "linux", "x86_64", 10).is_err());
     }
 }

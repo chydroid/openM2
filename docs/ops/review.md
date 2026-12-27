@@ -144,9 +144,11 @@ OpenM2 净室重写，在**跨平台、工程化、安全、可观测、自动�
   （篡改检出，3 组单测绿）。**跨版本升级/回滚脚本已落地**：包内附带
   `deploy/upgrade.sh`（备份旧版 → 安装新版 → 重启，启动失败自动回滚）与
   `deploy/rollback.sh [stamp]`（从备份恢复 bin/config 并重启），均由
-  `OPENM2_DEST`/`OPENM2_BACKUP_DIR` 参数化，`bash -n` 通过。
-- **剩余**：多区批量开区。
-- **估时**：2 pd。**验收**：多区批量开区演练。
+  `OPENM2_DEST`/`OPENM2_BACKUP_DIR` 参数化，`bash -n` 通过。**多区批量开区已落地**：
+  `release-pack --zones N`（N=1..=9）生成多区 `topology.json`/`center.json`（区 i 端口
+  偏移 i*1000，全局唯一，单区输出与常量一致），`manifest.json` 记录 `zones`。
+- **剩余**：无（BK-07 完成）。
+- **估时**：0 pd。**验收**：已达成（签名校验 + 升级/回滚 + 多区批量开区）。
 
 ### BK-08 净室资源格式解析
 

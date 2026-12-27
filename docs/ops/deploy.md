@@ -4,6 +4,8 @@
 
 ```bash
 cargo run -p xtask -- release-pack
+# 多区批量开区（BK-07）：N=1..=9，区 i 端口在单区基准上偏移 i*1000
+cargo run -p xtask -- release-pack --zones 3
 ```
 
 产物位于 `dist/openm2-server-<os>/`（确定性 `manifest.json`，无时间戳）：
@@ -23,6 +25,10 @@ cargo run -p xtask -- release-pack
 区 `z0` SelGate 客户端 7100、SelGate 后端 7101、RunGate 客户端 7200/7201、
 M2 游戏口 7104、DB 7105。修改端口时须同时更新 `topology.json` 与 `center.json`
 （两者端口一致性由 `xtask` 单测锁定）。
+
+多区批量开区（`--zones N`，N=1..=9 对应 LFM2 DBPort0..8）：区 `z{i}` 端口为
+单区基准 + `i*1000`（如 `z1` SelGate 8100/8101、RunGate 8200/8201、M2 8104、DB 8105），
+`topology.json` 与 `center.json` 同步生成，端口全局唯一由 `xtask` 单测锁定。
 
 ## 2. Linux systemd 一键部署
 
