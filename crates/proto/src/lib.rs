@@ -2,7 +2,7 @@
 //!
 //! 规格：docs/protocol/login.md（证据地址见各模块注释）。
 //! 模块：sixbit（6-bit 头编码）/ header（16B 消息头）/ frame（定界/扫描/greeting/网关封包）
-//! / handshake（模式与状态机）/ error。
+//! / handshake（模式与状态机）/ sel（SelGate 选角消息族）/ error。
 //! P2-T02 加 Lfm2Compat 完整兼容层与 sel/run 协议。
 
 pub mod compat;
@@ -10,6 +10,7 @@ pub mod error;
 pub mod frame;
 pub mod handshake;
 pub mod header;
+pub mod sel;
 pub mod sixbit;
 
 pub use error::ProtoError;
@@ -22,6 +23,10 @@ pub use compat::{
     W_A_CONFIG_SYNC, W_A_PASSWORD_CHECK, W_A_VERSION_MISMATCH,
 };
 pub use handshake::{HandshakeMode, HandshakeState, VersionCheck};
+pub use sel::{
+    CM_QUERYCHR, CM_SELCHR, SM_QUERYCHR, SM_QUERYCHR_W_B, SM_SELCHR, SM_SELCHR_W_B,
+    SelGatePeer, SelRequest, SelResponse,
+};
 pub use header::{HEADER_CHARS, HEADER_LEN, MessageHeader};
 pub use sixbit::{
     decode_6bit, decode_header_6bit, encode_6bit, encode_header_6bit,

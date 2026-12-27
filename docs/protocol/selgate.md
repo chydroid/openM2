@@ -74,8 +74,33 @@ OpenM2 基线（P2-T03 验收项，逐项测试）：
 
 ## 5. 未知项（待补证据）
 
-- sel 协议消息标记（SELCHR/NEWCHR/DELCHR/STARTGAME 等）未出现在
-  0..600000 字符串窗口；可能位于后续窗口或以编码常量存在。
-  待 M2Server 分析（REA 进行中）与后续字符串窗口补齐。
-- 帧封装是否与 LoginGate 相同（6-bit 头 + `#...!` 正文）待 sel 回放确证；
-  P2 先按 login.md 同族假设实现，回放 diff 验证。
+- 建角/删角/角色列表正文布局与 `STARTGAME` 进图消息尚未由实机回包差异确证；
+  M2Server `ProcessUserMessage`（VA `0xb06920`）按 `WORD PTR [rax+0x8]` 上限 `0x4e20`
+  分派，已提取 97 个常量（`0x2..0x149d`），具名映射待补。
+
+## 6. 实机确证：选角消息族与网关帧封装（2026-12-27）
+
+证据对象 `.sinocode/dump_SelGate/SelGate_unpacked.exe`（ImageBase `0x400000`，
+CODE RVA `0x1000` ↔ 文件偏移 `0x400`，VA = 文件偏移 + `0x400c00`）：
+
+| 证据 | 文件偏移 | VA | 语义 |
+|---|---|---|---|
+| `A%d/#1%s!$` | 0x83034 | 0x483c34 | 网关转发格式串（交叉引用 VA `0x483a88`） |
+| `O%d/%s/%s$` | 0x83168 | 0x484168 | 建链格式串 |
+| `X%d$` | 0x83388 | 0x484388 | 断开格式串 |
+| `Ident:` | 0x83020 | 0x483c20 | 消息号日志（交叉引用 VA `0x482d85`） |
+
+与 LoginGate 同族：16B 头 + 22 字符 MSB-first 6-bit 编码，无 on-connect greeting。
+
+**SelGate:7100 实机探针**（`tests/replay/sel/0001_selgate_querychr.jsonl`，官方
+`xtask record` 录制、`xtask replay` 连续 6 次 `ok=true, expected_len=24, masked_bytes=0`）：
+
+| C→S ident | 语义 | S→C 响应（24B `#<22字符头>!`） |
+|---|---|---|
+| 100 | `CM_QUERYCHR` 查询角色 | `ident=527` (`SM_QUERYCHR`), `w_b=1` (`<<<<<<<<<<<K<\\<<<L<<<<`) |
+| 103 | `CM_SELCHR` 选择角色 | `ident=528` (`SM_SELCHR`), `w_b=0` (`<<<<<<<<<<<L<\\<<<<<<<<`) |
+
+响应与 `recog/param/w_a` 无关；同连接发 100 后 103 不再回包（需新连接）。
+OpenM2 实现：`crates/proto/src/sel.rs`（`SelRequest`/`SelResponse`/`SelGatePeer`），
+测试 `proto::sel::tests` 与 `crates/proto/tests/replay_sel.rs`。
+正文角色名/账号字段尚未确证，故模块不臆造正文布局。

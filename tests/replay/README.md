@@ -7,6 +7,7 @@
 | `login/0001_greeting.jsonl` | LFM2 LoginSrv on-connect greeting（27 字符 6-bit 文本，s2c-only） | `{offset:0,len:22}` 每连接随机会话密钥（16B key + wave 选择子，login.md §3.4） | 2026-12-25 对 LFM2 实机回放 diff=0（masked_bytes=22，其余 5 字节逐字节一致） |
 | `login/0002_login_gate_proto.jsonl` | LoginSrv:5500 网关协议会话：%O 建链→版本 2000(recog=20100705) 回 502→2006 口令槽校验回 2012→2009 身份证校验回 2014 | `{offset:6,len:22}` 建链 greeting 随机密钥区（其余 S→C 逐字节确定） | 2026-12-27 `xtask replay` 连续 3 次 diff=0（masked_bytes=22，ok=true） |
 | `login/0003_register_login_select.jsonl` | LoginSrv:5500 完整「注册新账号→登录→选服认证」：2002 注册回 504→2001 登录回 531+529(OpenM2Test/0/)+8889→2008 选服认证回 529（10 帧，S→C 538B） | `{offset:6,len:22}` greeting 随机密钥区（其余 516B S→C 逐字节确定） | 2026-12-27 `xtask replay` 连续 4 次 diff=0（masked_bytes=22，ok=true） |
+| `sel/0001_selgate_querychr.jsonl` | SelGate:7100 选角探针：`%O` 建链→`ident=100` (`CM_QUERYCHR`) 回 `527(w_b=1)`→`%X`（4 帧，S→C 24B） | 无（逐字节确定） | 2026-12-27 `xtask replay` 连续 6 次 diff=0（masked_bytes=0，ok=true） |
 
 ## 录制环境（可复现）
 
@@ -68,3 +69,16 @@ python tests/replay/tools/probe_greet.py 7001   # 只收 greeting 不发送
   顶会话的 `2001` 找不到账号、无法清除在线标记。
 - 满足该前置后已连续 6 次验证 `ok=true, expected_len=538, actual_len=538, masked_bytes=22`。
 - 注册正文布局、2001/2009 语义更正详见 `docs/protocol/login.md` §4 分发表与 §7 Q2/Q4。
+
+## 0001 sel 复现说明（SelGate:7100 选角消息族）
+
+```bash
+./target/debug/xtask.exe replay --session tests/replay/sel/0001_selgate_querychr.jsonl \
+  --target 127.0.0.1:7100 --quiet-ms 1200
+```
+
+- SelGate 无 on-connect greeting；`%O<cid>/127.0.0.1/127.0.0.1$` 建链后发
+  `%A<cid>/#1<22字符MSB头>!$`，`ident=100` 回 24B `#<22字符头>!`（`ident=527, w_b=1`）。
+- 同连接发过 100 后 103 不再回包，故 103 (`CM_SELCHR`→`528, w_b=0`) 的黄金帧
+  固化在 `crates/proto/src/sel.rs` 单测与 `crates/proto/tests/replay_sel.rs`。
+- 证据与语义映射见 `docs/protocol/selgate.md` §6。

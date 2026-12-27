@@ -1,0 +1,5 @@
+{"type":"meta","name":"selgate_querychr_0001","target":"127.0.0.1:7100","recorded_at":"unix:1798348296","sanitized":false,"whitelist":[],"preflight":[]}
+{"type":"frame","t_ms":4337,"dir":"c2s","hex":"254f383830312f3132372e302e302e312f3132372e302e302e3124"}
+{"type":"frame","t_ms":4470,"dir":"c2s","hex":"2541383830312f23313c3c3c3c3c3c3c3c3c3c3d603c3c3c3c3c3c3c3c3c3c2124"}
+{"type":"frame","t_ms":4471,"dir":"s2c","hex":"233c3c3c3c3c3c3c3c3c3c3c4b3c5c3c3c3c4c3c3c3c3c21"}
+{"type":"frame","t_ms":4600,"dir":"c2s","hex":"25583838303124"}

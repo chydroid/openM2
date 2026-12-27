@@ -205,7 +205,12 @@ pub fn record(opts: &RecordOptions) -> Result<Session> {
         match listener.accept() {
             Ok((client, _peer)) => {
                 accepted_any = true;
+                // Windows 上 TcpListener::set_nonblocking(true) 会让 accept 出的
+                // socket 继承非阻塞标志，spawn_pipe 的阻塞 read 会遇 WouldBlock
+                // 直接退出并截断连接；此处显式恢复阻塞模式。
+                client.set_nonblocking(false)?;
                 let upstream = TcpStream::connect(&opts.target)?;
+                upstream.set_nonblocking(false)?;
                 shared.active.fetch_add(1, Ordering::SeqCst);
                 spawn_pipe(client, upstream, Arc::clone(&shared), opts.sanitize.clone());
             }
