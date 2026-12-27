@@ -3519,6 +3519,7 @@ dependencies = [
  "openm2-launchgen",
  "openm2-listsrv",
  "openm2-log",
+ "openm2-login",
  "openm2-m2",
  "openm2-net",
  "openm2-plugin-sdk",

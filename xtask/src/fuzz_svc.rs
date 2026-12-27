@@ -21,6 +21,8 @@
 //! - `openm2_tools::ipdb::{parse_version_date, IpDb::ip_from_str, decide_upgrade}`（IP 库辅助）
 //! - `openm2_assets::import_user_pak`（用户自备 openpak 展开为 Sprite 索引）
 //! - `openm2_center::Topology` JSON 解析与 `validate`（多区端口拓扑自检）
+//! - `openm2_login::LoginConfig::from_ini_str`（Logsrv.ini [Server] 开关解析）
+//! - `openm2_client::settings::Settings::from_json`（客户端设置 JSON 加载+规范化）
 //!
 //! 不变量：任意输入不得 panic；`parse_ini`/`parse_list` 确定性（同输入同输出）；
 //! `ZoneData::parse` 成功时导出→再解析往返一致；GBK 转码任意字节不 panic；
@@ -30,11 +32,15 @@
 //! `filter_edit::add` 幂等、`remove` 后词表不含该词；`import_bytes` 确定性；
 //! 合法 IP 四段串 `ip_from_str` 往返一致；`decide_upgrade` 自比对不升级；
 //! `import_user_pak` 合法 pak 展开精灵数 = 图像总数且像素尺寸一致；
-//! 合法 Topology 序列化→解析→`validate` 结果确定，同输入 `validate` 不变。
+//! 合法 Topology 序列化→解析→`validate` 结果确定，同输入 `validate` 不变；
+//! `LoginConfig::from_ini_str` 确定性且不 panic；`Settings::from_json` 规范化幂等，
+//! 规范化后序列化→再加载往返一致；合法 Settings 样本往返一致且 sanitize
+//! 钳制不变量成立（scale/音量/分辨率/键位）。
 //! 确定性：xorshift64 PRNG（固定种子），同 seed 输出逐位可复现。
 
 use openm2_assets::{Image, Pak, PakFile, Wzl, import_user_pak, pak_optimize, parse_pak_txt};
 use openm2_center::{SharedConfig, Topology, ZoneConfig, parse_gate_list};
+use openm2_client::settings::Settings;
 use openm2_gate::IpBlocklist;
 use openm2_launchgen::{
     Step1, Step2, Step3, Wizard, render_config_ini, render_config_txt, render_gui_config_ini,
@@ -42,6 +48,7 @@ use openm2_launchgen::{
 };
 use openm2_listsrv::{gbk_to_utf8, parse_list, parse_setup};
 use openm2_log::LogRecord;
+use openm2_login::LoginConfig;
 use openm2_plugin_sdk::{encode_payload, parse_payload};
 use openm2_tools::convert_dbc;
 use openm2_tools::import_ini::{IniKind, decode_gbk, import_bytes, parse_ini};
@@ -250,6 +257,28 @@ const IPLIST_TOKENS: &[&str] = &[
 
 // 字段内不洒 `\t`（encode_payload 契约：字段以 `\t` 分隔）。
 const PAYLOAD_FIELD_TOKENS: &[&str] = &["", "alice", "100", "levelup", "中文字段"];
+
+const SETTINGS_TOKENS: &[&str] = &[
+    "{",
+    "}",
+    "\"scale\":",
+    "\"resolution\":",
+    "\"master_volume\":",
+    "\"key_up\":",
+    "\"w\"",
+    "\"\"",
+    "0.1",
+    "9.5",
+    "100",
+    "255",
+    "[1280,720]",
+    "[800,600]",
+    "null",
+    "",
+    ",",
+    ":",
+    "not-json",
+];
 
 const TOPO_TOKENS: &[&str] = &[
     "{",
@@ -472,6 +501,11 @@ struct Stats {
     topology_rejected: usize,
     topology_valid: usize,
     topology_invalid: usize,
+    login_cfg_parsed: usize,
+    settings_ok: usize,
+    settings_fallback: usize,
+    settings_roundtrips: usize,
+    settings_valid: usize,
 }
 
 fn exercise(rng: &mut Rng, stats: &mut Stats) {
@@ -842,6 +876,83 @@ fn exercise(rng: &mut Rng, stats: &mut Stats) {
     // 任意乱码文本不得 panic（TopologyError 为枚举值，不是 panic）。
     let _ = serde_json::from_str::<Topology>("{\"shared\":{},\"zones\":[{}]}");
     let _ = serde_json::from_str::<Topology>("not-json");
+
+    // 22) login 配置 INI：任意文本不 panic；同输入解析结果一致。
+    let login_text = gen_lines(rng, INI_TOKENS, 10);
+    let lc1 = LoginConfig::from_ini_str(&login_text);
+    let lc2 = LoginConfig::from_ini_str(&login_text);
+    assert_eq!(lc1, lc2, "LoginConfig::from_ini_str must be deterministic");
+    stats.login_cfg_parsed += 1;
+
+    // 23) client 设置 JSON：任意文本不 panic；规范化幂等；序列化→再加载往返一致。
+    let set_text = gen_lines(rng, SETTINGS_TOKENS, 10);
+    let s1 = Settings::from_json(&set_text);
+    let mut s2 = s1.clone();
+    s2.sanitize();
+    assert_eq!(s1, s2, "Settings::from_json must return sanitized settings");
+    let s3 = Settings::from_json(&s1.to_json());
+    assert_eq!(s1, s3, "Settings json roundtrip mismatch");
+    if s1 == Settings::default() {
+        stats.settings_fallback += 1;
+    } else {
+        stats.settings_ok += 1;
+    }
+    stats.settings_roundtrips += 1;
+
+    // 24) 合法 Settings 样本：序列化→from_json 往返一致，且 sanitize 不变量成立
+    //     （scale 钳制 0.5..=4.0、音量 ≤100、分辨率在预设内、键位单字符小写）。
+    let mut raw = gen_settings(rng);
+    let wire = raw.to_json();
+    let loaded = Settings::from_json(&wire);
+    raw.sanitize();
+    assert_eq!(loaded, raw, "valid settings json roundtrip mismatch");
+    assert!((0.5..=4.0).contains(&loaded.scale), "scale clamp");
+    assert!(loaded.master_volume <= 100, "volume clamp");
+    assert!(
+        openm2_client::settings::RESOLUTIONS.contains(&loaded.resolution),
+        "resolution preset"
+    );
+    for k in [
+        &loaded.key_up,
+        &loaded.key_down,
+        &loaded.key_left,
+        &loaded.key_right,
+        &loaded.key_attack,
+        &loaded.key_items,
+        &loaded.key_social,
+    ] {
+        assert_eq!(k.chars().count(), 1, "key single char");
+        assert_eq!(k, &k.to_ascii_lowercase(), "key lowercase");
+    }
+    stats.settings_valid += 1;
+}
+
+/// 生成确定性合法 Settings 样本（覆盖越界 scale/音量/分辨率/多字符键位，验证钳制）。
+fn gen_settings(rng: &mut Rng) -> Settings {
+    let keys = ["w", "A", "UP", "", "中", " "];
+    let mut key = || keys[rng.pick(keys.len())].to_string();
+    let scales = [0.0f32, 0.1, 0.5, 1.0, 2.5, 4.0, 9.5, -1.0];
+    let resolutions = [
+        (800u32, 600u32),
+        (1280, 720),
+        (1920, 1080),
+        (0, 0),
+        (9999, 9999),
+    ];
+    Settings {
+        key_up: key(),
+        key_down: key(),
+        key_left: key(),
+        key_right: key(),
+        key_attack: key(),
+        key_items: key(),
+        key_social: key(),
+        scale: scales[rng.pick(scales.len())],
+        resolution: resolutions[rng.pick(resolutions.len())],
+        master_volume: rng.byte(),
+        sound_enabled: rng.pick(2) == 0,
+        dark: rng.pick(2) == 0,
+    }
 }
 
 /// 生成确定性 Topology 样本（端口取值覆盖 0/正常/边界，区索引 0..=9 覆盖越界）。
@@ -898,7 +1009,7 @@ pub fn run_main(args: &[String]) -> Result<(), String> {
 
     println!("fuzz-svc: cases={cases} seed={seed}");
     println!(
-        "fuzz-svc: inputs={} list_ok={} list_rejected={} serverinfo_ok={} serverinfo_rejected={} ini_parsed={} zone_ok={} zone_rejected={} zone_roundtrips={} dbc_ok={} dbc_rejected={} gate_ok={} gate_rejected={} pak_parsed={} log_ok={} log_rejected={} lg_valid={} lg_invalid={} lg_rendered={} ip_lists_parsed={} payload_roundtrips={} wzl_ok={} wzl_rejected={} pak_ok={} pak_rejected={} container_roundtrips={} sound_ok={} sound_rejected={} sound_roundtrips={} gbk_decoded={} filter_edits={} doctor_checks={} ini_imports={} ip_helpers={} user_pak_ok={} user_pak_rejected={} user_pak_sprites={} topology_ok={} topology_rejected={} topology_valid={} topology_invalid={}",
+        "fuzz-svc: inputs={} list_ok={} list_rejected={} serverinfo_ok={} serverinfo_rejected={} ini_parsed={} zone_ok={} zone_rejected={} zone_roundtrips={} dbc_ok={} dbc_rejected={} gate_ok={} gate_rejected={} pak_parsed={} log_ok={} log_rejected={} lg_valid={} lg_invalid={} lg_rendered={} ip_lists_parsed={} payload_roundtrips={} wzl_ok={} wzl_rejected={} pak_ok={} pak_rejected={} container_roundtrips={} sound_ok={} sound_rejected={} sound_roundtrips={} gbk_decoded={} filter_edits={} doctor_checks={} ini_imports={} ip_helpers={} user_pak_ok={} user_pak_rejected={} user_pak_sprites={} topology_ok={} topology_rejected={} topology_valid={} topology_invalid={} login_cfg_parsed={} settings_ok={} settings_fallback={} settings_roundtrips={} settings_valid={}",
         stats.inputs,
         stats.list_ok,
         stats.list_rejected,
@@ -939,7 +1050,12 @@ pub fn run_main(args: &[String]) -> Result<(), String> {
         stats.topology_ok,
         stats.topology_rejected,
         stats.topology_valid,
-        stats.topology_invalid
+        stats.topology_invalid,
+        stats.login_cfg_parsed,
+        stats.settings_ok,
+        stats.settings_fallback,
+        stats.settings_roundtrips,
+        stats.settings_valid
     );
     println!("fuzz-svc: OK（无 panic、确定性与往返一致不变量成立）");
     Ok(())

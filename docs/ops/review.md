@@ -107,7 +107,7 @@ OpenM2 净室重写，在**跨平台、工程化、安全、可观测、自动�
   冒烟无 panic）；`xtask fuzz-db`（NameFilter/DenyLists/Moderation/verify_password
   解析入口，5 千样本冒烟无 panic）；`xtask fuzz-m2`（`Map::parse` 地图头/行宽/瓦片
   与 `Deal::parse_line` 元宝流水，2 万样本冒烟无 panic，合法地图逐格语义校验 +
-  流水往返一致）；`xtask fuzz-svc`（listsrv/update/tools/center/assets/log/launchgen/gate/plugin-sdk 解析与配置生成入口，含 openwzl/openpak 容器、OWSD 声效表、filter_edit/doctor/import_bytes/ipdb 辅助、import_user_pak 展开与 Topology 拓扑 JSON 往返，2 万样本冒烟无
+  流水往返一致）；`xtask fuzz-svc`（listsrv/update/tools/center/assets/log/launchgen/gate/plugin-sdk 解析与配置生成入口，含 openwzl/openpak 容器、OWSD 声效表、filter_edit/doctor/import_bytes/ipdb 辅助、import_user_pak 展开、Topology 拓扑 JSON 往返、LoginConfig INI 与客户端 Settings JSON 解析，2 万样本冒烟无
   panic，**发现并修复 `convert_dbc::parse` 头截断越界 panic**）；CI `nightly-fuzz`
   任务（schedule 触发：fuzz-proto 100 万样本往返校验 + fuzz-script 20 万 +
   fuzz-net 10 万 + fuzz-db 2 万 + fuzz-m2 2 万 + fuzz-svc 2 万）。
