@@ -5,7 +5,7 @@
 //! 宿主导入 query/add_gold/give_item/send_msg/log（模块名 `openm2`）。
 //! 副作用与 Rhai 宿主同构：记录 [`Effect`] 日志，由 m2 统一应用。
 
-use openm2_plugin_sdk::{ABI_VERSION, sub_bit};
+use openm2_plugin_sdk::{ABI_VERSION, is_compatible, sub_bit};
 use wasmi::{Caller, Config, Engine, Extern, Linker, Memory, Module, Store, TypedFunc};
 
 use crate::rhai_host::{Effect, HostState};
@@ -181,7 +181,7 @@ impl WasmPlugin {
         let found = ver
             .call(&mut store, ())
             .map_err(|e| PluginError::Runtime(e.to_string()))?;
-        if found != ABI_VERSION {
+        if !is_compatible(found) {
             return Err(PluginError::AbiMismatch { found });
         }
         let subs: TypedFunc<(), i32> = instance

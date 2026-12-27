@@ -58,6 +58,7 @@ OpenM2 全部文档的索引入口。按「新手开区 → 运维 → 协议 �
 | 文档 | 内容 |
 |---|---|
 | [commands.md](script/commands.md) | Rhai 脚本命令矩阵（F9.1 全量命令） |
+| [plugins.md](script/plugins.md) | WASM 插件 ABI 版本化、热加载规范、市场索引（BK-06） |
 
 ## 架构决策记录（ADR）
 

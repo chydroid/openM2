@@ -11,7 +11,19 @@
 //! 本 crate 无第三方依赖，可直接编译到 wasm32-unknown-unknown 供插件使用。
 
 /// ABI 版本号。
+///
+/// 版本化策略：主版本号变更代表不兼容变更（导出/导入签名或 payload 格式变化），
+/// 宿主只加载 `MIN_ABI_VERSION..=ABI_VERSION` 范围内的插件；v1 内新事件类型必须
+/// 以新增导入/新增事件位的方式追加，不得改变已有语义。
 pub const ABI_VERSION: i32 = 1;
+
+/// 宿主可加载的最小 ABI 版本。
+pub const MIN_ABI_VERSION: i32 = 1;
+
+/// 插件声明的 ABI 版本是否可被当前宿主加载（v1 内兼容窗口）。
+pub const fn is_compatible(found: i32) -> bool {
+    found >= MIN_ABI_VERSION && found <= ABI_VERSION
+}
 
 /// 事件类型（F9.16：登录/升级/击杀/交易）。
 pub const EVENT_LOGIN: i32 = 1;
@@ -115,6 +127,16 @@ mod tests {
         assert_eq!(sub_bit(99), 0);
         assert_eq!(event_name(EVENT_KILL), "kill");
         assert_eq!(event_name(99), "unknown");
+    }
+
+    #[test]
+    fn abi_version_window() {
+        assert!(is_compatible(ABI_VERSION));
+        assert!(is_compatible(1));
+        assert!(!is_compatible(0));
+        assert!(!is_compatible(-1));
+        assert!(!is_compatible(ABI_VERSION + 1));
+        assert!(!is_compatible(99));
     }
 
     #[test]

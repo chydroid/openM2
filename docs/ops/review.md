@@ -137,8 +137,13 @@ OpenM2 净室重写，在**跨平台、工程化、安全、可观测、自动�
 
 - **目标**：Mir DSL + Rhai + WASM 插件三层运行时。
 - **现状**：命令矩阵 100%、DSL/VM、Rhai 限额、WASM 插件 SDK + 示例。
-- **剩余**：插件市场/热加载规范；更多官方脚本场景；插件 ABI 版本化。
-- **估时**：5 pd。**验收**：插件热加载测试 + 场景集扩充。
+  **BK-06 剩余项已落地（2026-12-27）**：插件 ABI 版本化（`MIN_ABI_VERSION`/
+  `is_compatible` 兼容窗口 + `abi_version_window`/`abi_mismatch_rejected` 测试，
+  宿主采用 `is_compatible` 校验）；`docs/script/plugins.md`（ABI v1 契约、
+  版本化流程、热加载/卸载规范、market.json 市场索引、官方脚本场景）；
+  官方脚本场景已在 `tests/scripts/` + `scenarios.rs` 锁定。
+- **剩余**：热重载/卸载运行时实现（已定契约，接入点 `WasmPlugin::new`/`dispatch`）。
+- **估时**：2 pd。**验收**：ABI 版本化与热加载/市场规范入库，ABI 兼容窗口测试绿。
 
 ### BK-07 确定性发布工程
 
