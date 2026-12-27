@@ -20,6 +20,7 @@ mod release_pack;
 mod replay;
 mod script_coverage;
 mod script_matrix;
+mod sqlite_check;
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -29,6 +30,7 @@ fn usage() {
     eprintln!("子命令:");
     eprintln!("  features-check      校验 FEATURES.md 格式与「已验收必须有测试」规则");
     eprintln!("  portability-check   扫描 crates/ 与 xtask/ 的跨平台纪律违规（§2.5）");
+    eprintln!("  sqlite-check        校验 SQLite-only 纪律与脱敏夹具完整性（BK-05）");
     eprintln!("  script-matrix-check 校验 docs/script/commands.md 命令矩阵（F9.1）");
     eprintln!("  script-coverage     命令长尾覆盖率报告 ≥95%（F9.6）");
     eprintln!(
@@ -69,6 +71,7 @@ fn main() -> ExitCode {
     let result = match args.first().map(String::as_str) {
         Some("features-check") => features::run(&root.join("FEATURES.md")),
         Some("portability-check") => portability::run(&root),
+        Some("sqlite-check") => sqlite_check::run(&root),
         Some("script-matrix-check") => script_matrix::run(&root.join("docs/script/commands.md")),
         Some("script-coverage") => script_coverage::run(&root),
         Some("record") => recordreplay::run_record(&args[1..]),

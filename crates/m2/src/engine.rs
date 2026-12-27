@@ -115,6 +115,11 @@ pub enum EngineEvent {
         id: EntityId,
         reason: &'static str,
     },
+    /// 聊天被拒（禁言/长度/私聊目标无效/不在世界）。
+    ChatRejected {
+        id: EntityId,
+        reason: &'static str,
+    },
     /// 转向生效。
     Turned {
         id: EntityId,
@@ -879,19 +884,19 @@ impl Engine {
         now_ms: u64,
     ) -> Vec<EngineEvent> {
         let Some(loc) = self.entities.get(&from).cloned() else {
-            return vec![EngineEvent::MoveRejected {
+            return vec![EngineEvent::ChatRejected {
                 id: from,
                 reason: "not-in-world",
             }];
         };
         if self.mutes.get(&from).is_some_and(|&until| until > now_ms) {
-            return vec![EngineEvent::MoveRejected {
+            return vec![EngineEvent::ChatRejected {
                 id: from,
                 reason: "muted",
             }];
         }
         if text.is_empty() || text.chars().count() > 200 {
-            return vec![EngineEvent::MoveRejected {
+            return vec![EngineEvent::ChatRejected {
                 id: from,
                 reason: "bad-chat-length",
             }];
@@ -906,13 +911,13 @@ impl Engine {
             }
             ChatChannel::Whisper => {
                 let Some(t) = target else {
-                    return vec![EngineEvent::MoveRejected {
+                    return vec![EngineEvent::ChatRejected {
                         id: from,
                         reason: "whisper-no-target",
                     }];
                 };
                 if !self.entities.contains_key(&t) {
-                    return vec![EngineEvent::MoveRejected {
+                    return vec![EngineEvent::ChatRejected {
                         id: from,
                         reason: "whisper-target-offline",
                     }];
@@ -1578,7 +1583,7 @@ mod tests {
                 target: None,
                 now_ms: 0,
             })[0],
-            EngineEvent::MoveRejected {
+            EngineEvent::ChatRejected {
                 reason: "whisper-no-target",
                 ..
             }
@@ -1591,7 +1596,7 @@ mod tests {
                 target: None,
                 now_ms: 0,
             })[0],
-            EngineEvent::MoveRejected {
+            EngineEvent::ChatRejected {
                 reason: "bad-chat-length",
                 ..
             }
@@ -1605,7 +1610,7 @@ mod tests {
                 target: None,
                 now_ms: 0,
             })[0],
-            EngineEvent::MoveRejected {
+            EngineEvent::ChatRejected {
                 reason: "not-in-world",
                 ..
             }
@@ -1634,7 +1639,7 @@ mod tests {
                 target: None,
                 now_ms: 9_999,
             })[0],
-            EngineEvent::MoveRejected {
+            EngineEvent::ChatRejected {
                 reason: "muted",
                 ..
             }

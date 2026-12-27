@@ -196,6 +196,22 @@ jobs:
           bash -n dist/openm2-server-*/deploy/install.sh
           bash -n dist/openm2-server-*/deploy/start.sh
           bash -n dist/openm2-server-*/deploy/stop.sh
+          bash -n dist/openm2-server-*/deploy/upgrade.sh
+          bash -n dist/openm2-server-*/deploy/rollback.sh
+          # BK-07：用 CI 特定签名密钥做 manifest 逐文件 SHA256 + HMAC 完整性闭环
+          # （密钥仅用于本步骤校验，不随产物上传）。
+          SIGN_KEY="openm2-ci-release-verify-key"
+          PACK="$(echo dist/openm2-server-*)"
+          cargo run -p xtask -- release-pack --zones 3 --sign-key "$SIGN_KEY"
+          test -f "$PACK/manifest.sig"
+          cargo run -p xtask -- release-verify "$PACK" --sign-key "$SIGN_KEY"
+          cargo run -p xtask -- release-verify "$PACK"
+          # 多区拓扑/服务清单契约（zones=3）
+          grep -q '"z2"' "$PACK/config/topology.json"
+          grep -q 'z2-m2' "$PACK/config/center.json"
+          # 恢复单区包供后续 runtime smoke 与产物上传
+          cargo run -p xtask -- release-pack --sign-key "$SIGN_KEY"
+          cargo run -p xtask -- release-verify "$PACK" --sign-key "$SIGN_KEY"
 
       # BK-02：三 OS 服务端运行时冒烟——打包产物 center 二进制加载真实开区配置
       # 做预检（解析 + 拓扑自检 + 端口探测），通过后退出 0，不拉活服务。
@@ -250,6 +266,7 @@ jobs:
             client_char_tree.json
             client_world_tree.json
             dist/**/manifest.json
+            dist/**/manifest.sig
           if-no-files-found: warn
 
       - name: FEATURES matrix check
@@ -257,6 +274,19 @@ jobs:
 
       - name: Portability check
         run: cargo run -p xtask -- portability-check
+
+      - name: SQLite-only & fixture check (BK-05)
+        run: cargo run -p xtask -- sqlite-check
+
+      - name: Project disk budget check (<=80 GiB)
+        run: |
+          if command -v python3 >/dev/null 2>&1; then PY=python3; else PY=python; fi
+          "$PY" scripts/clean-target-deps.py --check
+
+      - name: Script matrix & coverage check (F9.1/F9.6)
+        run: |
+          cargo run -p xtask -- script-matrix-check
+          cargo run -p xtask -- script-coverage
 
   # BK-03：依赖安全审计（cargo audit + .cargo/audit.toml 已知中危忽略清单）；
   # 高危/严重或未登记漏洞即失败。PR/push/每日 schedule 均运行。

@@ -1,7 +1,7 @@
 //! DBServer 双链路 TCP 服务（F7.5，P1-T04；协议见 docs/protocol/db.md）。
 //!
 //! 原版 DBServer 监听 M2(:6000) 与 LoginSrv(:16300) 两条链路（规划 §端口表，
-//! Dbsrc.ini/Logsrv.ini DBSPort 实测）；dump 字符串仅见 SQLite/MySQL 存储与
+//! Dbsrc.ini/Logsrv.ini DBSPort 实测）；dump 字符串仅见 SQLite 存储与
 //! 网关路由表，无命令字证据 → 净室自定 JSON-lines 请求-响应（与 log receiver
 //! 同风格）：每行一条 UTF-8 JSON 请求，回一行 JSON 响应。
 //!

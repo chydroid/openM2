@@ -30,6 +30,8 @@ openm2-login = { workspace = true }
 # BK-07 发布工程签名校验：manifest 文件哈希 + HMAC-SHA256 签名。
 sha2 = { workspace = true }
 hmac = "0.12"
+# BK-05：SQLite-only 夹具结构/脱敏/完整性机械校验（bundled 避免依赖系统 libsqlite3）。
+rusqlite = { version = "0.32", features = ["bundled"] }
 # P7-T03 性能基准：m2 引擎吞吐 + client headless 渲染帧耗时。
 openm2-core = { workspace = true }
 openm2-m2 = { workspace = true }
