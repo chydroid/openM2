@@ -1,0 +1,10 @@
+{"type": "meta", "name": "login_gate_proto_0002", "target": "127.0.0.1:5500", "recorded_at": "unix:1798202000", "sanitized": true, "whitelist": [{"offset": 6, "len": 22, "reason": "per-connection random session key (LoginSrv FUN_00561dc4 16B key+wave encoded in greeting head)"}]}
+{"type": "frame", "t_ms": 0, "dir": "c2s", "hex": "254f3737372f3132372e302e302e312f3132372e302e302e3124"}
+{"type": "frame", "t_ms": 300, "dir": "s2c", "hex": "253737372f233c3c3c3c3c3c3c3c3c3c3f543d6c3c3c3c4c403d3c3c2124"}
+{"type": "frame", "t_ms": 450, "dir": "c2s", "hex": "25413737372f23315457546e3c4c3c3c3c3c3f4c3d6c3c3c3c3c3c3c3c3c2124"}
+{"type": "frame", "t_ms": 751, "dir": "s2c", "hex": "253737372f233c3c3c3c3c3c3c3c3c3c3f723c4c3c3c3c3c3c3c3c3c2124"}
+{"type": "frame", "t_ms": 901, "dir": "c2s", "hex": "25413737372f23313c3c3c3c3c3c3c3c3c3c3f523d6c3c3c3c3c3c3c3c3c484f446f493f5072496c2f54725d755a4359702124"}
+{"type": "frame", "t_ms": 1202, "dir": "s2c", "hex": "253737372f233c3c3c3c3c3c3c3c3c3c3f583d6c403c3c3c3c3c3c3c2124"}
+{"type": "frame", "t_ms": 1352, "dir": "c2s", "hex": "25413737372f23313c3c3c3c3c3c3c3c3c3c3f553d6c3c3c3c3c3c3c3c3c484f446f493f5072496c2f54725d755a4359702124"}
+{"type": "frame", "t_ms": 1652, "dir": "s2c", "hex": "253737372f233c3c3c3c3c3c3c3c3c3c3f5a3d6c483c3c3c3c3c3c3c2124"}
+{"type": "frame", "t_ms": 1802, "dir": "c2s", "hex": "255837373724"}

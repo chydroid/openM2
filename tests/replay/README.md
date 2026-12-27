@@ -5,6 +5,8 @@
 | 文件 | 内容 | 掩码声明 | 验证结果 |
 |---|---|---|---|
 | `login/0001_greeting.jsonl` | LFM2 LoginSrv on-connect greeting（27 字符 6-bit 文本，s2c-only） | `{offset:0,len:22}` 每连接随机会话密钥（16B key + wave 选择子，login.md §3.4） | 2026-12-25 对 LFM2 实机回放 diff=0（masked_bytes=22，其余 5 字节逐字节一致） |
+| `login/0002_login_gate_proto.jsonl` | LoginSrv:5500 网关协议会话：%O 建链→版本 2000(recog=20100705) 回 502→2006 口令槽校验回 2012→2009 身份证校验回 2014 | `{offset:6,len:22}` 建链 greeting 随机密钥区（其余 S→C 逐字节确定） | 2026-12-27 `xtask replay` 连续 3 次 diff=0（masked_bytes=22，ok=true） |
+| `login/0003_register_login_select.jsonl` | LoginSrv:5500 完整「注册新账号→登录→选服认证」：2002 注册回 504→2001 登录回 531+529(OpenM2Test/0/)+8889→2008 选服认证回 529（10 帧，S→C 538B） | `{offset:6,len:22}` greeting 随机密钥区（其余 516B S→C 逐字节确定） | 2026-12-27 `xtask replay` 连续 4 次 diff=0（masked_bytes=22，ok=true） |
 
 ## 录制环境（可复现）
 
@@ -40,7 +42,28 @@ python tests/replay/tools/probe_greet.py 7001   # 只收 greeting 不发送
 
 ## 已知限制 / 后续会话
 
-- 0001 为 s2c-only greeting 会话；完整登录会话（注册/登录/选服）被 Q7 阻塞：
-  明文 `#…!` 帧在 greeting 后被服务端重置，疑似须以会话密钥编码（login.md §7 Q7，
-  D-PROTO 关注项）。解决后补 `0002_register.jsonl`、`0003_login.jsonl`。
 - 掩码纪律：仅容忍 meta.whitelist 声明的 `{offset,len,reason}` 区域；禁止无理由掩码。
+## 0002 复现说明（直连 LoginSrv 网关协议，绕过客户端侧混淆过滤）
+
+```bash
+./target/debug/xtask.exe replay --session tests/replay/login/0002_login_gate_proto.jsonl   --target 127.0.0.1:5500 --speed 2.0 --quiet-ms 1200
+```
+
+样本由直连 `127.0.0.1:5500` 的 `%O/%A/%X` 协议探针录制（LoginGate 7000 侧仅稳定转发无正文 25B 帧）。
+回放时 LoginSrv 须在运行且 127.0.0.1 在 `!serveraddr.txt` 内。掩码 offset 相对拼接后的 S→C 流。
+
+## 0003 复现说明（2002 注册→2001 登录→2008 选服认证）
+
+```bash
+./target/debug/xtask.exe replay --session tests/replay/login/0003_register_login_select.jsonl \
+  --target 127.0.0.1:5500 --speed 1.0 --quiet-ms 1500
+```
+
+- 录制时序：建连 400ms 后等待满 >3000ms（避开注册限流）发 2002，随后每步间隔约 600ms。
+- 测试账号固定为 `u770301` / `test1234`（本地虚构测试凭据，非真实用户数据）。
+- **重复回放前置条件**：LoginSrv 内存在线标记在进程内驻留，上一次会话未释放时重发 2001
+  会改回 `503(recog=-3)`（长度由 538B 变 471B）。因此连续重放前须先用另一连接对该账号发一次
+  `2001`（收到 `503` 即顶掉旧会话）并执行
+  `DELETE FROM Account WHERE Account='u770301'`（`LoginSrv/DB/ApexID.DB`）清除上次注册行；
+  满足该前置后已连续 4 次验证 `ok=true, expected_len=538, actual_len=538, masked_bytes=22`。
+- 注册正文布局、2001/2009 语义更正详见 `docs/protocol/login.md` §4 分发表与 §7 Q2/Q4。

@@ -6,7 +6,7 @@
 //! （b2&0x7F），语义固化待 Q3 残余闭环，此处按证据保留原始字。
 
 use crate::error::ProtoError;
-use crate::sixbit::{decode_6bit, encode_6bit};
+use crate::sixbit::{decode_header_6bit, encode_header_6bit};
 
 /// 头字节数（16B → 22 字符 6-bit）。
 pub const HEADER_LEN: usize = 16;
@@ -58,14 +58,14 @@ impl MessageHeader {
         })
     }
 
-    /// 编码为 22 字符 6-bit 头文本。
+    /// 编码为 22 字符 6-bit 头文本（MSB-first）。
     pub fn encode(self) -> String {
-        encode_6bit(&self.to_bytes())
+        encode_header_6bit(&self.to_bytes())
     }
 
-    /// 从 22 字符头文本解码。
+    /// 从 22 字符头文本解码（MSB-first）。
     pub fn decode(text: &str) -> Result<Self, ProtoError> {
-        let bytes = decode_6bit(text).ok_or(ProtoError::InvalidSixbit)?;
+        let bytes = decode_header_6bit(text).ok_or(ProtoError::InvalidSixbit)?;
         Self::from_bytes(&bytes)
     }
 }

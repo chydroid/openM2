@@ -18,13 +18,15 @@ pub use frame::{
 };
 pub use handshake::{HandshakeMode, HandshakeState, VersionCheck};
 pub use header::{HEADER_CHARS, HEADER_LEN, MessageHeader};
-pub use sixbit::{decode_6bit, encode_6bit};
+pub use sixbit::{
+    decode_6bit, decode_header_6bit, encode_6bit, encode_header_6bit,
+};
 
 /// 将 16 字节消息头封装为完整登录帧 `#<22字符>!`（正文另拼，login.md §3）。
 pub fn wrap_header_frame(header16: &[u8; 16]) -> Vec<u8> {
     let mut frame = Vec::with_capacity(24);
     frame.push(FRAME_START);
-    frame.extend_from_slice(encode_6bit(header16).as_bytes());
+    frame.extend_from_slice(encode_header_6bit(header16).as_bytes());
     frame.push(FRAME_END);
     frame
 }
