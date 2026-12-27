@@ -10,6 +10,7 @@ exposition，0.0.4），指标由 center 巡检刷新。
 | `openm2_service_up{service}` | gauge | 服务健康（1=健康，0=down） |
 | `openm2_service_restarts{service}` | counter | 累计重启次数 |
 | `openm2_service_pid{service}` | gauge | 当前 PID（0=未运行） |
+| `openm2_service_queue_backlog{service}` | gauge | 待处理队列积压（0=无积压） |
 
 `service` 标签与 `center.json` 服务名一致（`login-gate`、`login`、`log`、
 `z0-db`、`z0-m2`、`z0-selgate`、`z0-rungate0` …），多区由 `release-pack --zones N`
@@ -25,13 +26,16 @@ exposition，0.0.4），指标由 center 巡检刷新。
 | `OpenM2ServiceDown` | `openm2_service_up == 0` 持续 1m | critical | 服务宕机且拉活未恢复（检查端口冲突/二进制缺失） |
 | `OpenM2ServiceRestartLoop` | `increase(openm2_service_restarts[5m]) > 5` 持续 2m | warning | 重启循环（端口占用/配置错误/崩溃） |
 | `OpenM2ServicePidMissing` | `openm2_service_up == 1 and openm2_service_pid == 0` 持续 1m | warning | 探测健康但无 PID（外部进程占端口或状态陈旧） |
+| `OpenM2QueueBacklog` | `openm2_service_queue_backlog > 1000` 持续 5m | warning | 队列积压过高（处理瓶颈/下游阻塞） |
 
 **端口冲突**：center 启动前做占用探测并拒绝启动，同时服务会表现为 down /
 重启循环，由上述告警覆盖；排障时查看 center stderr 的
 `ports already in use` 输出。
 
-**队列积压**：当前未暴露独立队列指标；以 `OpenM2ServiceRestartLoop` +
-`OpenM2ServiceDown` 覆盖可观测缺口，队列指标列入后续扩展。
+**队列积压**：`openm2_service_queue_backlog{service}` 由 `ServiceStatus::queue_backlog`
+（`openm2-center`，`#[serde(default)]` 兼容旧快照）暴露为 gauge；积压超过 1000 持续 5
+分钟触发 `OpenM2QueueBacklog`，同时结合 `OpenM2ServiceRestartLoop` +
+`OpenM2ServiceDown` 综合判断可观测缺口。
 
 ## 3. Gondana 示例面板
 

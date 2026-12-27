@@ -43,6 +43,9 @@ pub struct ServiceStatus {
     pub pid: Option<u32>,
     pub restarts: u64,
     pub healthy: bool,
+    /// 服务待处理队列积压（BK-04：Prometheus gauge 数据源；0=无积压）。
+    #[serde(default)]
+    pub queue_backlog: u64,
 }
 
 /// TCP 健康探测：connect 成功即健康（超时 2s）。

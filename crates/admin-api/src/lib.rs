@@ -424,6 +424,7 @@ mod tests {
             pid: Some(42),
             restarts: 1,
             healthy: true,
+            queue_backlog: 3,
         }];
         s
     }
@@ -542,6 +543,7 @@ mod tests {
         assert!(text.contains("openm2_service_up{service=\"gate\"} 1"));
         assert!(text.contains("openm2_service_restarts{service=\"gate\"} 1"));
         assert!(text.contains("openm2_service_pid{service=\"gate\"} 42"));
+        assert!(text.contains("openm2_service_queue_backlog{service=\"gate\"} 3"));
     }
 
     /// P3-T06：/api/logs 多条件查询契约（AND/时间区间/limit）+ 503/401。

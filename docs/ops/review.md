@@ -129,7 +129,10 @@ OpenM2 净室重写，在**跨平台、工程化、安全、可观测、自动�
   （ServiceDown/RestartLoop/PidMissing）；日志保留策略 `LogStore::purge_before`
   （含 `purge_before_retention` 单测）+ `docs/ops/observability.md`（指标/告警/
   保留轮转/演练）；Grafana 示例面板 `docs/ops/grafana-dashboard.json`。
-- **剩余**：无（BK-04 完成）。队列积压独立指标列为后续扩展。
+  **队列积压独立指标已落地（2026-12-27）**：`ServiceStatus::queue_backlog`
+  （`#[serde(default)]` 兼容旧快照）+ `openm2_service_queue_backlog{service}` gauge
+  + `OpenM2QueueBacklog` 告警（>1000 持续 5m）+ Grafana 面板第 5 面板。
+- **剩余**：无（BK-04 完成）。
 - **估时**：0 pd。**验收**：已达成（告警规则 + 示例面板入库，kill 演练步骤文档化）。
 
 ### BK-05 双后端存储与迁移工具

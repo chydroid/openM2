@@ -35,6 +35,15 @@ pub fn prometheus_exposition(services: &[ServiceStatus]) -> String {
             s.pid.unwrap_or(0)
         ));
     }
+    out.push_str("# HELP openm2_service_queue_backlog Pending queue backlog for the service.\n");
+    out.push_str("# TYPE openm2_service_queue_backlog gauge\n");
+    for s in services {
+        out.push_str(&format!(
+            "openm2_service_queue_backlog{{service=\"{}\"}} {}\n",
+            escape_label(&s.name),
+            s.queue_backlog
+        ));
+    }
     out
 }
 
@@ -79,6 +88,7 @@ mod tests {
             pid,
             restarts,
             healthy,
+            queue_backlog: 0,
         }
     }
 
@@ -94,6 +104,7 @@ mod tests {
         assert!(text.contains("openm2_service_restarts{service=\"gate\"} 3\n"));
         assert!(text.contains("openm2_service_pid{service=\"gate\"} 42\n"));
         assert!(text.contains("openm2_service_pid{service=\"m2\"} 0\n"));
+        assert!(text.contains("openm2_service_queue_backlog{service=\"gate\"} 0\n"));
         // 每行合法：name{label} value
         for line in text.lines().filter(|l| !l.starts_with('#')) {
             assert!(

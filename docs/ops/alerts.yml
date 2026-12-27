@@ -3,6 +3,7 @@
 #   openm2_service_up{service}        1=健康 0=down
 #   openm2_service_restarts{service}  累计重启次数
 #   openm2_service_pid{service}       当前 PID（0=未运行）
+#   openm2_service_queue_backlog{service} 待处理队列积压（0=无积压）
 groups:
   - name: openm2
     rules:
@@ -30,3 +31,11 @@ groups:
         annotations:
           summary: "OpenM2 服务 {{ $labels.service }} 健康但无 PID"
           description: "健康探测通过但 openm2_service_pid=0，可能为外部进程占用端口或巡检状态陈旧。"
+      - alert: OpenM2QueueBacklog
+        expr: openm2_service_queue_backlog > 1000
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "OpenM2 服务 {{ $labels.service }} 队列积压过高"
+          description: "openm2_service_queue_backlog > 1000 持续 5 分钟：存在处理瓶颈/下游阻塞，检查日志与依赖服务状态。"

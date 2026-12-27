@@ -41,6 +41,15 @@
       "targets": [
         {"expr": "openm2_service_up", "legendFormat": "{{service}}"}
       ]
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "队列积压",
+      "gridPos": {"h": 8, "w": 24, "x": 0, "y": 14},
+      "targets": [
+        {"expr": "openm2_service_queue_backlog", "legendFormat": "{{service}}"}
+      ]
     }
   ]
 }
