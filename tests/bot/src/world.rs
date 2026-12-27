@@ -31,9 +31,13 @@ impl WorldFixture {
     }
 
     pub fn engine() -> Engine {
-        // 100 bot 各占一行：地图需 40 宽 × 100 高
-        let rows = ".".repeat(40);
-        let text = format!("OPENM2MAP 40 100\n{}\n", vec![rows; 100].join("\n"));
+        Self::engine_rows(100)
+    }
+
+    /// 按 bot 数量生成地图（每 bot 一行，40 宽 × rows 高）。
+    pub fn engine_rows(rows: usize) -> Engine {
+        let row = ".".repeat(40);
+        let text = format!("OPENM2MAP 40 {rows}\n{}\n", vec![row; rows].join("\n"));
         let mut maps = MapSet::default();
         maps.insert(Map::parse("0", &text).unwrap());
         Engine::new(maps)
@@ -206,10 +210,12 @@ mod tests {
         }
     }
 
-    /// F6.31：100 并发 × 30min soak 无崩溃（长测，默认 ignore）。
+    /// F6.31 / P7-T02：并发 × 30min soak 无崩溃 + 内存平稳（长测，默认 ignore）。
     /// 运行：cargo test -p openm2-bot soak_100 -- --ignored --nocapture
     /// 时长：OPENM2_SOAK_SECS 覆盖（默认 1800）；每 60s 打印进度。
+    /// bot 数：OPENM2_SOAK_BOTS 覆盖（默认 100，上限 500）。
     /// 每 bot 循环：进图→往返移动+聊天→离图→存盘；事件守恒 + 落库一致。
+    /// 内存：每 60s 采样 RSS（openm2_platform::memory_rss_kb），结束断言无持续增长。
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
     #[ignore = "long soak (30min default); run with --ignored"]
     async fn soak_100_bots_30min() {
@@ -217,13 +223,19 @@ mod tests {
             .ok()
             .and_then(|v| v.parse().ok())
             .unwrap_or(1800);
-        let deadline = tokio::time::Instant::now() + Duration::from_secs(secs);
+        let bots_n: u32 = std::env::var("OPENM2_SOAK_BOTS")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(100)
+            .clamp(1, 500);
         let fx = WorldFixture::new().await;
         let mut seeds = Vec::new();
-        for i in 0..100u32 {
+        for i in 0..bots_n {
             seeds.push(fx.seed(i).await);
         }
-        let (h, mut out, task) = spawn(WorldFixture::engine(), 4096, 65536);
+        // deadline 在 seeding 之后计算：建号/建角耗时不应计入 soak 时长
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(secs);
+        let (h, mut out, task) = spawn(WorldFixture::engine_rows(bots_n as usize), 4096, 65536);
         let drainer = tokio::spawn(async move {
             let mut counts: HashMap<&'static str, usize> = HashMap::new();
             while let Some(ev) = out.recv().await {
@@ -309,17 +321,26 @@ mod tests {
                 (cid, rounds, last_at)
             }));
         }
-        // 进度打印（每 60s）
+        // 进度打印（每 60s）+ RSS 采样（P7-T02）
+        let mem_samples: std::sync::Arc<std::sync::Mutex<Vec<u64>>> =
+            std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let samples = mem_samples.clone();
         let progress = tokio::spawn(async move {
             let t0 = tokio::time::Instant::now();
             while tokio::time::Instant::now() < deadline {
                 tokio::time::sleep(Duration::from_secs(60)).await;
+                let rss = openm2_platform::memory_rss_kb();
+                if let Some(kb) = rss {
+                    samples.lock().unwrap().push(kb);
+                }
                 eprintln!(
-                    "soak progress: {:.0}s / {secs}s elapsed",
-                    t0.elapsed().as_secs_f64()
+                    "soak progress: {:.0}s / {secs}s elapsed rss_kb={:?}",
+                    t0.elapsed().as_secs_f64(),
+                    rss
                 );
             }
         });
+        let rss_start = openm2_platform::memory_rss_kb();
         let mut results = Vec::new();
         for b in bots {
             results.push(b.await.unwrap());
@@ -348,6 +369,19 @@ mod tests {
             assert_eq!(c.id, *cid);
             assert_eq!(c.pos, *at);
             assert_eq!(c.pos, MapPoint::new(0, i as i32));
+        }
+        // P7-T02 内存平稳：末次采样相对首次增长不超过 max(2x, +128MiB)
+        let rss_end = openm2_platform::memory_rss_kb();
+        let samples = mem_samples.lock().unwrap().clone();
+        eprintln!(
+            "soak memory: bots={bots_n} start_kb={rss_start:?} end_kb={rss_end:?} samples_kb={samples:?}"
+        );
+        if let (Some(start), Some(end)) = (rss_start, rss_end) {
+            let limit = start.saturating_mul(2).max(start + 128 * 1024);
+            assert!(
+                end <= limit,
+                "memory grew: start={start}KiB end={end}KiB limit={limit}KiB"
+            );
         }
     }
 

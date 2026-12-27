@@ -1121,6 +1121,7 @@ dependencies = [
  "openm2-gate",
  "openm2-login",
  "openm2-m2",
+ "openm2-platform",
  "openm2-proto",
  "tokio",
 ]
@@ -1255,6 +1256,9 @@ dependencies = [
 [[package]]
 name = "openm2-platform"
 version = "0.0.1"
+dependencies = [
+ "windows-sys 0.61.2",
+]
 
 [[package]]
 name = "openm2-plugin-sdk"

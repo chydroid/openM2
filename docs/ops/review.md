@@ -42,6 +42,11 @@ OpenM2 是 LFM2（传奇服务端全家桶）的**净室 Rust 重写**。本轮�
 - **P7-T05 文档站**：`docs/README.md` 统一入口 + 新手开区路径 + 全量导航。
 - **P7-T06 发布工程**：`xtask release-pack` 服务端示例开区包 + systemd 单元 +
   一键部署脚本 + 确定性 manifest；部署文档 `deploy.md`。
+- **P7-T02 soak 工具**：`soak_100_bots_30min` 支持 `OPENM2_SOAK_BOTS`（默认 100，
+  上限 500）与 RSS 内存采样（`openm2_platform::memory_rss_kb`：Linux `/proc/self/status`、
+  macOS `ps`、Windows `GetProcessMemoryInfo`）；结束断言内存平稳（≤ max(2x, +128MiB)），
+  10s 冒烟（100 bot / 41800 轮 / 事件守恒 / 落库一致 / RSS 14324→15100 KiB）通过；
+  报告 `soak.md`；72h 长跑待长时窗口。
 - **P7-T08 复盘与 backlog**：本文档。
 
 ---
