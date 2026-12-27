@@ -30,8 +30,9 @@ cargo run -p xtask -- release-pack --require-ci --sign-key "$OPENM2_SIGN_KEY"
 cargo run -p xtask -- release-gate --ref <40位SHA> --from-json gate-snapshot.json
 ```
 
-`release-gate` 通过系统 `curl` 调用 GitHub REST API，不新增 Rust HTTP 依赖；私有仓库或触发
-API 速率限制时设置 `GITHUB_TOKEN`（或 `GH_TOKEN`）环境变量。`--repo` 默认从 `origin` 远程地址推断。
+`release-gate` 通过系统 `curl` 调用 GitHub REST API，不新增 Rust HTTP 依赖；token 依次读取
+`GITHUB_TOKEN`、`GH_TOKEN`，未设置时自动回退到 `git credential fill` 中的本机 GitHub 凭据，
+避免长轮询耗尽匿名限额。`--repo` 默认从 `origin` 远程地址推断。
 
 **GitHub 侧自动发布闭环（推送 tag）**：`.github/workflows/ci.yml` 支持推送 `v*` tag 触发，
 `build-test` 三平台矩阵额外上传开区包/客户端包产物；`release-publish` job 依赖

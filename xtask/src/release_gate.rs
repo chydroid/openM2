@@ -394,12 +394,43 @@ fn parse_opts(args: &[String]) -> Result<Options, String> {
 }
 
 /// 核心门禁入口（供 `xtask release-gate` 与 `release-pack --require-ci` 复用）。
+fn resolve_github_token() -> Option<String> {
+    for var in ["GITHUB_TOKEN", "GH_TOKEN"] {
+        if let Some(t) = std::env::var(var).ok().filter(|t| !t.trim().is_empty()) {
+            return Some(t);
+        }
+    }
+    // 未设置环境变量时回退到 git 凭据管理器，避免长时间 --wait 轮询耗尽匿名 IP 限额（60 次/小时）。
+    let mut child = Command::new("git")
+        .args(["credential", "fill"])
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .ok()?;
+    if let Some(mut stdin) = child.stdin.take() {
+        use std::io::Write;
+        let _ = stdin.write_all(b"protocol=https\nhost=github.com\n\n");
+    }
+    let out = child.wait_with_output().ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    for line in String::from_utf8_lossy(&out.stdout).lines() {
+        if let Some(p) = line
+            .strip_prefix("password=")
+            .filter(|p| !p.trim().is_empty())
+        {
+            return Some(p.trim().to_string());
+        }
+    }
+    None
+}
+
 pub fn check(root: &Path, args: &[String]) -> Result<(), String> {
     let o = parse_opts(args)?;
     let repo = resolve_repo(root, o.repo)?;
-    let token = std::env::var("GITHUB_TOKEN")
-        .ok()
-        .or_else(|| std::env::var("GH_TOKEN").ok());
+    let token = resolve_github_token();
 
     if let Some(path) = &o.from_json {
         let bytes = std::fs::read(path)
@@ -425,8 +456,16 @@ pub fn check(root: &Path, args: &[String]) -> Result<(), String> {
     );
     let deadline = Instant::now() + Duration::from_secs(o.timeout_secs);
     loop {
-        let bundle = fetch_bundle(&repo, &o.workflow, &sha, token.as_deref())?;
-        match evaluate(&bundle, &sha) {
+        let status = match fetch_bundle(&repo, &o.workflow, &sha, token.as_deref()) {
+            Ok(bundle) => evaluate(&bundle, &sha),
+            Err(e) => {
+                if !o.wait {
+                    return Err(e);
+                }
+                GateStatus::Pending(format!("查询 GitHub API 暂时失败（稍后重试）: {e}"))
+            }
+        };
+        match status {
             GateStatus::Green(msg) => {
                 println!("release-gate: OK — {msg}");
                 return Ok(());
