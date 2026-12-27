@@ -309,3 +309,5 @@ jobs:
         run: cargo run -q -p xtask -- fuzz-net --cases 100000 --seed 0x5eed6e6574000001
       - name: fuzz-db 20k cases
         run: cargo run -q -p xtask -- fuzz-db --cases 20000 --seed 0x5eed646200000001
+      - name: fuzz-m2 20k cases
+        run: cargo run -q -p xtask -- fuzz-m2 --cases 20000 --seed 0x5eed6d3200000001

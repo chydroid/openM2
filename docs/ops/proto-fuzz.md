@@ -67,6 +67,18 @@ section 可被 `Script::section` 回查；合法 AST 编译不 panic。
 - 单测：`fuzz_net::tests`、`fuzz_db::tests` 各 1 项（确定性 + 计数守恒）绿。
 - CI：`nightly-fuzz` 任务新增 fuzz-net 10 万样本 + fuzz-db 2 万样本。
 
+## 扩展：fuzz-m2（BK-01，2026-12-27）
+
+`xtask fuzz-m2 [--cases N] [--seed S]`：覆盖 `openm2-m2` 纯解析入口
+`Map::parse`（文本地图头/行宽/瓦片字符）与 `Deal::parse_line`（元宝流水
+`seq|who|kind|amount|order_id`）。不变量：任意文本不 panic；合法地图逐格
+tile/walkable 语义校验 + 越界拒绝；合法流水 `to_line`→`parse_line` 往返一致。
+
+- 单测：`fuzz_m2::tests` 3 项（确定性 + 畸形地图拒绝 + 畸形流水拒绝）绿。
+- CLI 冒烟（`--cases 20000`）：inputs=20000，maps_rejected=20000，deals_ok=71，
+  deals_rejected=19929，roundtrips=20071（每 case 含 1 个构造合法地图往返）；无 panic。
+- CI：`nightly-fuzz` 任务新增 fuzz-m2 2 万样本。
+
 ## 局限与后续
 
 - 当前为确定性语料模糊（非 libFuzzer 式覆盖引导）；如需更强覆盖，可接入 `cargo-fuzz`（规划 P7-T01 后续项，依赖新增 dev 工具链）。

@@ -105,8 +105,11 @@ OpenM2 净室重写，在**跨平台、工程化、安全、可观测、自动�
   `parse_label`/`parse_var`/`Program::compile` 确定性模糊，5 万样本冒烟无 panic，
   含确定性单测）；`xtask fuzz-net`（TokenBucket/IpLimiter 限流入口，2 万样本
   冒烟无 panic）；`xtask fuzz-db`（NameFilter/DenyLists/Moderation/verify_password
-  解析入口，5 千样本冒烟无 panic）；CI `nightly-fuzz` 任务（schedule 触发：
-  fuzz-proto 100 万样本往返校验 + fuzz-script 20 万 + fuzz-net 10 万 + fuzz-db 2 万）。
+  解析入口，5 千样本冒烟无 panic）；`xtask fuzz-m2`（`Map::parse` 地图头/行宽/瓦片
+  与 `Deal::parse_line` 元宝流水，2 万样本冒烟无 panic，合法地图逐格语义校验 +
+  流水往返一致）；CI `nightly-fuzz` 任务（schedule 触发：
+  fuzz-proto 100 万样本往返校验 + fuzz-script 20 万 + fuzz-net 10 万 + fuzz-db 2 万
+  + fuzz-m2 2 万）。
 - **剩余**：回放语料扩展到 combat/item/castle/span 全消息族（依赖实机录制窗口）。
 - **估时**：2 pd。**验收**：fuzz 覆盖入口清单扩充且无 crash（proto/script/net/db
   已达成）；全消息族回放 diff=0（待实机窗口）。

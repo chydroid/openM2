@@ -8,6 +8,7 @@ mod bench;
 mod bundle;
 mod features;
 mod fuzz_db;
+mod fuzz_m2;
 mod fuzz_net;
 mod fuzz_proto;
 mod fuzz_script;
@@ -46,6 +47,9 @@ fn usage() {
     eprintln!("  fuzz-script         脚本解析确定性模糊测试（BK-01；[--cases N] [--seed S]）");
     eprintln!("  fuzz-net            限流入口确定性模糊测试（BK-01；[--cases N] [--seed S]）");
     eprintln!("  fuzz-db             词表/密码解析确定性模糊测试（BK-01；[--cases N] [--seed S]）");
+    eprintln!(
+        "  fuzz-m2             地图/元宝流水解析确定性模糊测试（BK-01；[--cases N] [--seed S]）"
+    );
     eprintln!("  bench               性能基准基线（P7-T03；--json <path>）");
 }
 
@@ -74,6 +78,7 @@ fn main() -> ExitCode {
         Some("fuzz-script") => fuzz_script::run_main(&args[1..]),
         Some("fuzz-net") => fuzz_net::run_main(&args[1..]),
         Some("fuzz-db") => fuzz_db::run_main(&args[1..]),
+        Some("fuzz-m2") => fuzz_m2::run_main(&args[1..]),
         Some("bench") => bench::run_main(&args[1..]),
         _ => {
             usage();
