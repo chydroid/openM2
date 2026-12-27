@@ -56,14 +56,15 @@ python tests/replay/tools/probe_greet.py 7001   # 只收 greeting 不发送
 
 ```bash
 ./target/debug/xtask.exe replay --session tests/replay/login/0003_register_login_select.jsonl \
-  --target 127.0.0.1:5500 --speed 1.0 --quiet-ms 1500
+  --target 127.0.0.1:5500 --speed 1.0 --quiet-ms 1500 --preflight
 ```
 
 - 录制时序：建连 400ms 后等待满 >3000ms（避开注册限流）发 2002，随后每步间隔约 600ms。
 - 测试账号固定为 `u770301` / `test1234`（本地虚构测试凭据，非真实用户数据）。
-- **重复回放前置条件**：LoginSrv 内存在线标记在进程内驻留，上一次会话未释放时重发 2001
-  会改回 `503(recog=-3)`（长度由 538B 变 471B）。因此连续重放前须先用另一连接对该账号发一次
-  `2001`（收到 `503` 即顶掉旧会话）并执行
-  `DELETE FROM Account WHERE Account='u770301'`（`LoginSrv/DB/ApexID.DB`）清除上次注册行；
-  满足该前置后已连续 4 次验证 `ok=true, expected_len=538, actual_len=538, masked_bytes=22`。
+- **自动前置清理（`--preflight`）**：会话 meta 的 `preflight` 字段声明两步——先用 3 个独立连接
+  以 `2001` 冲突登录顶掉 LoginSrv 内存在线标记（否则重放回 `503(recog=-3)`，长度由 538B 变 471B），
+  再调用 `tests/replay/tools/preflight_sql_delete.py`（标准库 sqlite3，仅允许删除
+  `LoginSrv/DB/ApexID.DB` 的 `Account='u770301'` 行）。**顺序不可倒置**：先删 DB 行会导致
+  顶会话的 `2001` 找不到账号、无法清除在线标记。
+- 满足该前置后已连续 6 次验证 `ok=true, expected_len=538, actual_len=538, masked_bytes=22`。
 - 注册正文布局、2001/2009 语义更正详见 `docs/protocol/login.md` §4 分发表与 §7 Q2/Q4。

@@ -46,6 +46,9 @@ pub struct SessionMeta {
     pub recorded_at: String,
     pub sanitized: bool,
     pub whitelist: Vec<Mask>,
+    /// 可选前置清理步骤（`xtask replay --preflight` 时执行）。
+    #[serde(default)]
+    pub preflight: Vec<crate::preflight::PreflightStep>,
 }
 
 #[derive(Debug, Clone)]
@@ -239,6 +242,7 @@ pub fn record(opts: &RecordOptions) -> Result<Session> {
         recorded_at: chrono_like_now(),
         sanitized: !opts.sanitize.is_empty(),
         whitelist: opts.whitelist.clone(),
+        preflight: Vec::new(),
     };
     let session = Session { meta, frames };
     if let Some(parent) = opts.out.parent() {
@@ -549,6 +553,7 @@ mod tests {
                     len: 1,
                     reason: "counter".into(),
                 }],
+                preflight: Vec::new(),
             },
             frames: vec![
                 Frame {

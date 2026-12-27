@@ -4,6 +4,7 @@
 
 mod bundle;
 mod features;
+mod preflight;
 mod portability;
 mod recordreplay;
 mod replay;

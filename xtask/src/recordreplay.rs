@@ -91,6 +91,14 @@ pub fn run_replay(args: &[String]) -> Result<(), String> {
         PathBuf::from(flag(args, "--session").ok_or("replay 需要 --session <file>")?);
     let target = flag(args, "--target").ok_or("replay 需要 --target <addr>")?;
     let session = Session::load(&session_path).map_err(|e| e.to_string())?;
+    if args.iter().any(|a| a == "--preflight") {
+        let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .expect("xtask manifest dir must have a parent")
+            .to_path_buf();
+        crate::preflight::run(&session.meta.preflight, &target, &root)
+            .map_err(|e| format!("preflight 失败: {e}"))?;
+    }
     let opts = ReplayOptions {
         target,
         speed: num(args, "--speed", 1.0f64),
