@@ -19,7 +19,7 @@ mod scenarios;
 pub use commands::{register_batch1, register_full};
 pub use error::ScriptError;
 pub use parser::{Cmd, Flow, Script, Section, parse};
-pub use plugin_registry::PluginRegistry;
+pub use plugin_registry::{PluginRegistry, SyncReport};
 pub use remote::{RemoteClient, RemoteConfig, RemoteScriptServer, parse_switch_ini};
 pub use rhai_host::{Effect, HostState, RhaiError, RhaiHost, RhaiLimits, RhaiOutcome};
 pub use timer::TimerWheel;

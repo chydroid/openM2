@@ -8,6 +8,7 @@
 //! - `dispatch`：按名字分发；未注册返回 Ok(None)。
 
 use std::collections::HashMap;
+use std::path::Path;
 
 use crate::rhai_host::Effect;
 use crate::wasm_host::{PluginError, PluginLimits, WasmPlugin};
@@ -86,6 +87,63 @@ impl PluginRegistry {
     pub fn get_mut(&mut self, name: &str) -> Option<&mut WasmPlugin> {
         self.plugins.get_mut(name)
     }
+
+    /// 目录同步（契约 §3「重载触发」的目录侧）：扫描 `dir/*.wasm`，
+    /// 文件名为插件名（去扩展名）；未注册 → load，已注册 → reload（原子替换，
+    /// 失败保留旧实例并记入 failed）。不自动卸载已消失文件的插件
+    /// （卸载需显式 `unload`，避免误删在途副作用）。目录不存在返回 Err。
+    pub fn sync_dir(&mut self, dir: &Path) -> Result<SyncReport, PluginError> {
+        let entries = std::fs::read_dir(dir)
+            .map_err(|e| PluginError::Load(format!("插件目录不可读 {}: {e}", dir.display())))?;
+        let mut report = SyncReport::default();
+        let mut files: Vec<_> = entries
+            .filter_map(Result::ok)
+            .map(|e| e.path())
+            .filter(|p| {
+                p.extension()
+                    .is_some_and(|x| x.eq_ignore_ascii_case("wasm"))
+            })
+            .collect();
+        files.sort();
+        for path in files {
+            let name = path
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .unwrap_or_default()
+                .to_string();
+            if name.is_empty() {
+                continue;
+            }
+            let wasm = match std::fs::read(&path) {
+                Ok(b) => b,
+                Err(e) => {
+                    report.failed.push((name, format!("读取失败: {e}")));
+                    continue;
+                }
+            };
+            let existed = self.plugins.contains_key(&name);
+            match self.reload(&name, &wasm) {
+                Ok(()) => {
+                    if existed {
+                        report.reloaded.push(name);
+                    } else {
+                        report.loaded.push(name);
+                    }
+                }
+                Err(e) => report.failed.push((name, e.to_string())),
+            }
+        }
+        Ok(report)
+    }
+}
+
+/// `sync_dir` 结果报告（名字均已排序，确定性输出）。
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct SyncReport {
+    pub loaded: Vec<String>,
+    pub reloaded: Vec<String>,
+    /// (插件名, 失败原因)；失败不替换旧实例。
+    pub failed: Vec<(String, String)>,
 }
 
 #[cfg(test)]
@@ -201,5 +259,46 @@ mod tests {
         r.reload("fresh", &wasm(7)).unwrap();
         let e = r.dispatch("fresh", EVENT_LEVELUP, "x").unwrap().unwrap();
         assert_eq!(e, vec![Effect::AddGold(7)]);
+    }
+
+    fn temp_dir(tag: &str) -> std::path::PathBuf {
+        let d =
+            std::env::temp_dir().join(format!("openm2_plugin_sync_{tag}_{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    #[test]
+    fn sync_dir_load_reload_and_failure_keeps_old() {
+        let dir = temp_dir("basic");
+        std::fs::write(dir.join("bonus.wasm"), wasm(100)).unwrap();
+        std::fs::write(dir.join("note.txt"), b"ignored").unwrap();
+        let mut r = registry();
+        let rep = r.sync_dir(&dir).unwrap();
+        assert_eq!(rep.loaded, vec!["bonus".to_string()]);
+        assert!(rep.reloaded.is_empty() && rep.failed.is_empty());
+        // 更新文件 → 重载生效
+        std::fs::write(dir.join("bonus.wasm"), wasm(300)).unwrap();
+        let rep = r.sync_dir(&dir).unwrap();
+        assert_eq!(rep.reloaded, vec!["bonus".to_string()]);
+        let e = r.dispatch("bonus", EVENT_LEVELUP, "x").unwrap().unwrap();
+        assert_eq!(e, vec![Effect::AddGold(300)]);
+        // 坏文件 → failed 且旧实例保留
+        std::fs::write(dir.join("bonus.wasm"), b"broken").unwrap();
+        let rep = r.sync_dir(&dir).unwrap();
+        assert_eq!(rep.failed.len(), 1);
+        assert_eq!(rep.failed[0].0, "bonus");
+        let e = r.dispatch("bonus", EVENT_LEVELUP, "x").unwrap().unwrap();
+        assert_eq!(e, vec![Effect::AddGold(300)], "坏文件不替换旧实例");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn sync_dir_missing_dir_errors() {
+        let mut r = registry();
+        let err = r
+            .sync_dir(Path::new("Z:/definitely/not/exist/plugins"))
+            .unwrap_err();
+        assert!(matches!(err, PluginError::Load(_)));
     }
 }

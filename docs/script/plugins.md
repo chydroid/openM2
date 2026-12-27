@@ -83,12 +83,16 @@ payload 编解码见 `openm2_plugin_sdk::encode_payload` / `parse_payload`
   - `reload(name, wasm)`：原子替换——新实例完整加载并校验（含 ABI 门禁）
     通过后才替换，失败保留旧实例；未注册名字等价首次加载；
   - `unload(name)`：移除并返回旧实例，未应用 Effect 由 m2 统一应用；
-  - `dispatch(name, kind, payload)`：按名字分发，未注册/未订阅返回 Ok(None)。
+  - `dispatch(name, kind, payload)`：按名字分发，未注册/未订阅返回 Ok(None)；
+  - `sync_dir(dir)`：目录同步——扫描 `dir/*.wasm`（文件名为插件名），
+    未注册 → load、已注册 → reload（原子替换，失败保留旧实例并记入
+    `SyncReport.failed`）；不自动卸载已消失文件的插件（需显式 `unload`）。
   注册表由宿主单线程事件循环持有（与 wasmi Store 不得并发调用一致），
   「排空」语义由顺序调用保证：在途 dispatch 结束后才执行 reload/unload。
-  测试：`plugin_registry::tests` 6 项（加载/分发/卸载、重复加载拒绝、
-  新版本生效、坏插件回退、ABI 不匹配拒绝保留旧实例、未注册重载）。
-  目录监听与管理 API `reload` 下发为后续接入项（接入点即本注册表）。
+  测试：`plugin_registry::tests` 8 项（加载/分发/卸载、重复加载拒绝、
+  新版本生效、坏插件回退、ABI 不匹配拒绝保留旧实例、未注册重载、
+  目录同步加载/重载/失败回退、目录缺失报错）。
+  管理 API `reload` 下发与 m2 事件循环接入为后续接入项（接入点即本注册表）。
 
 ## 4. 插件市场索引格式（`market.json`）
 
