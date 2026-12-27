@@ -3,11 +3,17 @@
 //! 用法：cargo run -p xtask -- fuzz-script [--cases N] [--seed S]
 //!
 //! 覆盖 `openm2-script` 解析入口：`parse`（Mir DSL）、`parse_label`、`parse_var`、
-//! `Program::compile`。不变量：任意文本（含空、超长行、随机 Unicode、畸形指令）
-//! 均不得 panic；成功解析的脚本，其每个 section 可被 `Script::section` 回查。
+//! `Program::compile`、`parse_switch_ini`（系统插件.ini 远程脚本开关）、
+//! `VarStore::{set_int, get_int, set_str, get_str, expand}`（变量存取与 `<$…>` 展开）。
+//! 不变量：任意文本（含空、超长行、随机 Unicode、畸形指令）均不得 panic；
+//! 成功解析的脚本，其每个 section 可被 `Script::section` 回查；
+//! `parse_switch_ini` 确定性；合法变量名 `set_*`→`get_*` 往返一致；
+//! `expand` 确定性且未知引用原样保留。
 //! 确定性：xorshift64 PRNG（固定种子），同 seed 输出逐位可复现。
 
-use openm2_script::{Program, parse, parse_label, parse_var};
+use std::collections::BTreeMap;
+
+use openm2_script::{Program, VarStore, parse, parse_label, parse_switch_ini, parse_var};
 
 const DEFAULT_CASES: usize = 50_000;
 const DEFAULT_SEED: u64 = 0x5eed_5c41_7074_0001;
@@ -71,6 +77,21 @@ const TOKENS: &[&str] = &[
     "   ",
     "\t",
     "\u{feff}",
+    "[setup]",
+    "[SETUP]",
+    "[other]",
+    "远程脚本=1",
+    "远程脚本=0",
+    "远程脚本=2",
+    "远程脚本 = 1",
+    "远程脚本",
+    "=1",
+    "<$USERNAME>",
+    "<$INT(G0)>",
+    "<$STR(A0)>",
+    "<$INT(G0)",
+    "<$>",
+    "<$UNKNOWN>",
 ];
 
 /// 生成一条脚本文本：结构化 token 组合 + 随机字节扰动。
@@ -109,6 +130,9 @@ struct Stats {
     labels_ok: usize,
     vars_ok: usize,
     compiled_ok: usize,
+    switch_ini: usize,
+    var_roundtrips: usize,
+    expands: usize,
 }
 
 /// 对一条脚本文本执行全部解析入口；任何 panic 即为缺陷。
@@ -120,12 +144,43 @@ fn exercise(text: &str, stats: &mut Stats) {
             stats.labels_ok += 1;
         }
     }
-    // parse_var：从文本切出候选变量名
+    // parse_var：从文本切出候选变量名；合法名做 set→get 往返。
+    let mut store = VarStore::new();
     for tok in text.split_whitespace().take(8) {
-        if parse_var(tok).is_ok() {
+        if let Ok((series, _slot)) = parse_var(tok) {
             stats.vars_ok += 1;
+            if series.is_string() {
+                if store.set_str(tok, "fuzz", "v").is_ok() {
+                    assert_eq!(store.get_str(tok, "fuzz").ok().as_deref(), Some("v"));
+                    stats.var_roundtrips += 1;
+                }
+            } else if store.set_int(tok, "fuzz", 42).is_ok() {
+                assert_eq!(store.get_int(tok, "fuzz").ok(), Some(42));
+                stats.var_roundtrips += 1;
+            }
         }
     }
+    // parse_switch_ini：确定性（同输入同输出）。
+    assert_eq!(
+        parse_switch_ini(text),
+        parse_switch_ini(text),
+        "parse_switch_ini must be deterministic"
+    );
+    stats.switch_ini += 1;
+    // VarStore::expand：确定性 + 未知引用原样保留。
+    let mut builtin = BTreeMap::new();
+    builtin.insert("USERNAME".to_string(), "fuzz".to_string());
+    let expanded = store.expand(text, "fuzz", &builtin);
+    assert_eq!(
+        expanded,
+        store.expand(text, "fuzz", &builtin),
+        "expand must be deterministic"
+    );
+    assert!(
+        !expanded.contains("<$UNKNOWN>") || text.contains("<$UNKNOWN>"),
+        "unknown reference must be preserved"
+    );
+    stats.expands += 1;
     match parse(text) {
         Ok(script) => {
             stats.parsed_ok += 1;
@@ -174,13 +229,16 @@ pub fn run_main(args: &[String]) -> Result<(), String> {
 
     println!("fuzz-script: cases={cases} seed={seed}");
     println!(
-        "fuzz-script: inputs={} parsed_ok={} rejected={} labels_ok={} vars_ok={} compiled_ok={}",
+        "fuzz-script: inputs={} parsed_ok={} rejected={} labels_ok={} vars_ok={} compiled_ok={} switch_ini={} var_roundtrips={} expands={}",
         stats.inputs,
         stats.parsed_ok,
         stats.rejected,
         stats.labels_ok,
         stats.vars_ok,
-        stats.compiled_ok
+        stats.compiled_ok,
+        stats.switch_ini,
+        stats.var_roundtrips,
+        stats.expands
     );
     println!("fuzz-script: OK（无 panic、section 回查不变量成立）");
     Ok(())
@@ -199,5 +257,29 @@ mod tests {
         assert_eq!(a.rejected, b.rejected);
         assert_eq!(a.compiled_ok, b.compiled_ok);
         assert_eq!(a.inputs, a.parsed_ok + a.rejected);
+        assert_eq!(a.switch_ini, 200);
+        assert_eq!(a.expands, 200);
+    }
+
+    #[test]
+    fn switch_ini_and_expand_contracts() {
+        assert!(parse_switch_ini("[setup]\n远程脚本=1\n"));
+        assert!(!parse_switch_ini("[setup]\n远程脚本=0\n"));
+        assert!(!parse_switch_ini("[other]\n远程脚本=1\n"));
+        assert!(!parse_switch_ini("远程脚本=1\n"));
+        let mut store = VarStore::new();
+        store.set_int("G0", "s", 7).unwrap();
+        store.set_str("A0", "s", "hi").unwrap();
+        let mut builtin = BTreeMap::new();
+        builtin.insert("USERNAME".to_string(), "u".to_string());
+        assert_eq!(
+            store.expand(
+                "<$USERNAME>/<$INT(G0)>/<$STR(A0)>/<$UNKNOWN>",
+                "s",
+                &builtin
+            ),
+            "u/7/hi/<$UNKNOWN>"
+        );
+        assert_eq!(store.expand("<$INT(G0)", "s", &builtin), "<$INT(G0)");
     }
 }

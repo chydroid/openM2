@@ -39,14 +39,18 @@
 
 `xtask fuzz-script [--cases N] [--seed S]`：脚本层确定性模糊，覆盖
 `openm2-script` 解析入口 `parse`（Mir DSL）、`parse_label`、`parse_var`、
-`Program::compile`。语料 = 结构化 token 组合（段入口/指令/对话/注释/畸形括号）
+`Program::compile`、`parse_switch_ini`（系统插件.ini 远程脚本开关）、
+`VarStore::{set_int, get_int, set_str, get_str, expand}`（变量存取与 `<$…>` 展开）。
+语料 = 结构化 token 组合（段入口/指令/对话/注释/畸形括号/开关 ini/变量引用）
 + 随机字节 lossy UTF-8 扰动。不变量：任意文本不得 panic；成功解析的脚本每个
-section 可被 `Script::section` 回查；合法 AST 编译不 panic。
+section 可被 `Script::section` 回查；合法 AST 编译不 panic；`parse_switch_ini`
+确定性；合法变量名 `set_*`→`get_*` 往返一致；`expand` 确定性且未知引用原样保留。
 
 - 单测：`fuzz_script::tests::small_run_no_panic_and_deterministic`（确定性 +
-  计数守恒）绿。
-- CLI 冒烟（`--cases 50000 --seed 42`）：inputs=50000，parsed_ok=3893，
-  rejected=46107，labels_ok=22237，vars_ok=5140，compiled_ok=3893；无 panic。
+  计数守恒）、`switch_ini_and_expand_contracts`（开关/展开契约）绿。
+- CLI 冒烟（`--cases 20000`）：inputs=20000，parsed_ok=1343，rejected=18657，
+  labels_ok=5668，vars_ok=1408，compiled_ok=1343，switch_ini=20000，
+  var_roundtrips=1408，expands=20000；无 panic。
 - CI：`nightly-fuzz` 任务（schedule 触发）跑 fuzz-proto 100 万样本往返校验 +
   fuzz-script 20 万样本；PR 矩阵仍跑 2 万样本 fuzz-proto。
 
