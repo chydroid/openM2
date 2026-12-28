@@ -25,12 +25,14 @@
 //!     （`0xbf28fd`/`0xbf2905`）交 `0xbf21a0`，经 `0xb0737d` 块对应 `w_a`/`w_c`。
 //!   - `pickup_1001`（`0xbfdbd0`，`@PickUpItem`）：`0xbfdd17..0xbfddb2` 读取自身对象坐标
 //!     `TPlayObject+0x34/+0x38` 在地图上寻址地面物品，不使用消息头坐标。
+//!   - `equip_1003`（`0xbff760`，`@BeginTakeOn`）：`0xbff962..0xbff996` 读 `rec+0x18` 字节作背包槽位
+//!     （`0xbff936` 先校验该字节 `<= 0x1f`，即 32 格背包）、`rec+0x10` 的 `DWORD` 作物品序列号
+//!     （`0xbffa08` 与背包项序列号字段比较）。经 `0xb07143` 块对应 `w_a & 0xff` 与 `recog`。
 //!
 //! OpenM2 `w_a=5` 内嵌 `MessageHeader` 对应关系：走/跑 `w_a`=目标 X、`w_c`=目标 Y、`w_b` 低字节为方向
 //! （强制 `0..=7`）；卸下装备槽取 `w_a & 0xff`（低字节，且小于 `SLOT_COUNT`）；攻击 `w_a`/`w_c` 为
-//! 目标坐标交引擎 `AttackAt` 解析 `MobId`；拾取由引擎 `PickUpHere` 按玩家当前位置查找地面物品。
-//!
-//! 穿戴（`1003`）仍因载荷物品索引到本地实例 ID 的寻址未闭环而归为 [`CmOutcome::Deferred`]，不臆造映射。
+//! 目标坐标交引擎 `AttackAt` 解析 `MobId`；拾取由引擎 `PickUpHere` 按玩家当前位置查找地面物品；
+//! 穿戴以 `recog`（非负，转 `u64`）作为引擎物品实例 ID 投递 `EngineMsg::Equip`，背包槽位校验 `< 32`。
 
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -113,7 +115,16 @@ pub fn decode_engine_msg(entity: EntityId, header: &MessageHeader, now_ms: u64) 
         }),
         CM_PICK_UP => CmOutcome::Engine(EngineMsg::PickUpHere { id: entity, now_ms }),
         CM_EQUIP => {
-            CmOutcome::Deferred("CM_EQUIP payload item index -> local instance ID mapping pending")
+            // equip_1003（0xbff760）：rec+0x18 字节（w_a & 0xff）<= 0x1f 背包槽位，
+            // rec+0x10 DWORD（QWORD[hdr] 低 32 位即 recog）为物品序列号。
+            let bag_slot = header.w_a & 0xff;
+            if bag_slot > 0x1f || header.recog < 0 {
+                return CmOutcome::Rejected("bag-slot-or-item-invalid");
+            }
+            CmOutcome::Engine(EngineMsg::Equip {
+                id: entity,
+                instance: header.recog as u64,
+            })
         }
         _ => CmOutcome::Unhandled,
     }
@@ -244,12 +255,41 @@ mod tests {
     }
 
     #[test]
-    fn equip_is_deferred_and_unknown_ignored() {
+    fn equip_maps_recog_to_instance_and_checks_bag_slot() {
         let id = EntityId(1);
-        assert!(matches!(
-            decode_engine_msg(id, &hdr(CM_EQUIP, 10, 5, 10), 0),
-            CmOutcome::Deferred(_)
-        ));
+        assert_eq!(
+            decode_engine_msg(
+                id,
+                &MessageHeader {
+                    recog: 1234,
+                    ..hdr(CM_EQUIP, 0x1f, 5, 10)
+                },
+                0
+            ),
+            CmOutcome::Engine(EngineMsg::Equip { id, instance: 1234 })
+        );
+        assert_eq!(
+            decode_engine_msg(
+                id,
+                &MessageHeader {
+                    recog: 10,
+                    ..hdr(CM_EQUIP, 0x20, 0, 0)
+                },
+                0
+            ),
+            CmOutcome::Rejected("bag-slot-or-item-invalid")
+        );
+        assert_eq!(
+            decode_engine_msg(
+                id,
+                &MessageHeader {
+                    recog: -1,
+                    ..hdr(CM_EQUIP, 1, 0, 0)
+                },
+                0
+            ),
+            CmOutcome::Rejected("bag-slot-or-item-invalid")
+        );
         assert_eq!(
             decode_engine_msg(id, &hdr(2001, 0, 0, 0), 0),
             CmOutcome::Unhandled
