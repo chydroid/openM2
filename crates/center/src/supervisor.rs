@@ -87,9 +87,11 @@ pub fn supervise_with_shutdown(
 fn supervise_inner(
     spec: ServiceSpec,
     mut shutdown: tokio::sync::watch::Receiver<bool>,
-    _keepalive_tx: Option<tokio::sync::watch::Sender<bool>>,
+    keepalive_tx: Option<tokio::sync::watch::Sender<bool>>,
 ) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
+        // 必须移入 async 块内持有，否则 sender 在 spawn 返回前 drop 会让 changed() 立即就绪并空转重启。
+        let _keepalive_tx = keepalive_tx;
         let mut failures: u64 = 0;
         loop {
             if *shutdown.borrow() {
@@ -113,7 +115,7 @@ fn supervise_inner(
                             failures,
                         )) => {}
                         _ = shutdown.changed() => {
-                            if *shutdown.borrow() { break; }
+                            if *shutdown.borrow() || shutdown.is_closed() { break; }
                         }
                     }
                     continue;
@@ -138,12 +140,12 @@ fn supervise_inner(
                             failures,
                         )) => {}
                         _ = shutdown.changed() => {
-                            if *shutdown.borrow() { break; }
+                            if *shutdown.borrow() || shutdown.is_closed() { break; }
                         }
                     }
                 }
                 _ = shutdown.changed() => {
-                    if *shutdown.borrow() {
+                    if *shutdown.borrow() || shutdown.is_closed() {
                         // 子进程与 center 同处控制台/进程组时会收到同一 Ctrl-C/SIGINT；
                         // 给它最多 5 秒自行退出，超时再兜底终止。
                         match tokio::time::timeout(Duration::from_secs(5), child.wait()).await {

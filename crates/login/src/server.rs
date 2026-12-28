@@ -647,13 +647,14 @@ mod tests {
         pub fn test_config() -> crate::LoginConfig {
             crate::LoginConfig {
                 op_interval_ms: 0,
+                server_name: "OpenM2Test".to_string(),
                 ..Default::default()
             }
         }
     }
 
     fn reg_packet(cid: u32) -> Vec<u8> {
-        let mut b1 = vec![0u8; 159];
+        let mut b1 = vec![0u8; 160];
         let mut b2 = vec![0u8; 101];
         put_pascal(&mut b1, 0, 10, "u770301");
         put_pascal(&mut b1, 11, 10, "test1234");
@@ -667,12 +668,12 @@ mod tests {
         put_pascal(&mut b2, 45, 20, "19900101");
         let body = format!("{}{}", msb_encode(&b1), msb_encode(&b2));
         let hdr = MessageHeader::new(2002).encode();
-        format!("%A{cid}/#{hdr}{body}!$").into_bytes()
+        format!("%A{cid}/#1{hdr}{body}!$").into_bytes()
     }
 
     fn frame(cid: u32, ident: u16, body: &str) -> String {
         let hdr = MessageHeader::new(ident).encode();
-        format!("%{cid}/#{hdr}{}", msb_encode(body.as_bytes()))
+        format!("%{cid}/#{hdr}{}!$", msb_encode(body.as_bytes()))
     }
 
     #[tokio::test]
@@ -696,21 +697,42 @@ mod tests {
         s.write_all(&reg_packet(7703)).await.unwrap();
         let login_body = msb_encode(b"u770301/test1234");
         let hdr = MessageHeader::new(2001).encode();
-        s.write_all(format!("%A7703/#{hdr}{login_body}!$").as_bytes())
+        s.write_all(format!("%A7703/#1{hdr}{login_body}!$").as_bytes())
             .await
             .unwrap();
-        s.write_all(b"%A7703/#1").await.unwrap();
-        s.write_all(MessageHeader::new(2008).encode().as_bytes())
+        s.write_all(format!("%A7703/#1{}!$", MessageHeader::new(2008).encode()).as_bytes())
             .await
             .unwrap();
-        s.write_all(b"!$").await.unwrap();
-        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
-        let mut buf = vec![0u8; 4096];
-        let n = s.read(&mut buf).await.unwrap();
-        let text = String::from_utf8_lossy(&buf[..n]).into_owned();
+        let mut acc = Vec::new();
+        let mut chunk = vec![0u8; 4096];
+        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(5);
+        while tokio::time::Instant::now() < deadline {
+            if let Ok(Ok(n)) =
+                tokio::time::timeout(std::time::Duration::from_millis(300), s.read(&mut chunk))
+                    .await
+            {
+                if n == 0 {
+                    break;
+                }
+                acc.extend_from_slice(&chunk[..n]);
+                let cur = String::from_utf8_lossy(&acc).into_owned();
+                if cur.contains(&frame(7703, 8889, "")) && cur.contains(&frame(7703, 504, "")) {
+                    break;
+                }
+            }
+        }
+        let text = String::from_utf8_lossy(&acc).into_owned();
         assert!(text.contains(&frame(7703, 504, "")), "504 missing: {text}");
         assert!(
-            text.contains(&frame(7703, 529, "OpenM2/0/")),
+            text.contains(&format!(
+                "%7703/#{}{}!$",
+                MessageHeader {
+                    w_c: 1,
+                    ..MessageHeader::new(529)
+                }
+                .encode(),
+                msb_encode(b"OpenM2Test/0/")
+            )),
             "529 mismatch: {text}"
         );
         assert!(
