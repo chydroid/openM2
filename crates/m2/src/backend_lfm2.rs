@@ -9,8 +9,8 @@ use std::sync::{Arc, Mutex};
 
 use openm2_proto::{
     BackendFrameDecoder, CONFIG_SYNC_LEN, Lfm2CompatM2Peer, M2Action, MessageHeader,
-    SessionMessageFrame, W_A_PASSWORD_CHECK, config_sync_frame, parse_session_message_frame,
-    session_down_frame,
+    SessionMessageFrame, W_A_HEARTBEAT, W_A_PASSWORD_CHECK, config_sync_frame, heartbeat_frame,
+    parse_session_message_frame, session_down_frame,
 };
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
@@ -169,6 +169,12 @@ where
         }
         dec.push(&buf[..n]);
         while let Some(frame) = dec.next_frame().map_err(invalid_data)? {
+            if frame.get(10..12).map(|b| u16::from_le_bytes([b[0], b[1]])) == Some(W_A_HEARTBEAT) {
+                if authed {
+                    let _ = tx.send(heartbeat_frame());
+                }
+                continue;
+            }
             if let Some(sm) = parse_session_message_frame(&frame).map_err(invalid_data)? {
                 if authed {
                     let gate_slot = sm.session_slot.saturating_sub(1).clamp(0, 999) as u16;
