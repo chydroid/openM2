@@ -181,6 +181,8 @@ fn exercise_parsers(data: &[u8], check_roundtrip: bool, stats: &mut Stats) {
     let _ = Lfm2CompatM2Peer::check_config_sync(data);
     let gate = Lfm2CompatGatePeer::new(100);
     let _ = gate.on_m2_frame(data);
+    let _ = down_frame_gate_slot(data);
+    let _ = parse_session_message_frame(data);
 
     // --- 握手状态机 ---
     let mut state = openm2_proto::handshake::HandshakeState::Connected;

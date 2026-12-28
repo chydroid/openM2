@@ -3,8 +3,8 @@
 use super::*;
 use crate::compat::{
     BACKEND_HEADER_LEN, BACKEND_MAGIC, BackendFrameDecoder, CONFIG_SYNC_LEN, W_A_CONFIG_SYNC,
-    W_A_PASSWORD_CHECK, config_sync_frame, parse_password_frame, password_frame,
-    version_mismatch_frame,
+    W_A_HEARTBEAT, W_A_PASSWORD_CHECK, config_sync_frame, heartbeat_frame, parse_password_frame,
+    password_frame, version_mismatch_frame,
 };
 use crate::handshake::client_password_ok;
 use crate::{
@@ -130,6 +130,21 @@ fn compat_bidirectional_version_mismatch_notice() {
     assert_eq!(
         m2.check_gate_version(gate_new.gate_version()),
         M2Action::Accept
+    );
+}
+
+#[test]
+fn compat_heartbeat_wa7_frame_and_dispatch() {
+    let frame = heartbeat_frame();
+    assert_eq!(frame.len(), BACKEND_HEADER_LEN);
+    let hdr = BackendOuterHeader::from_bytes(&frame).unwrap();
+    assert_eq!(hdr.w_a, W_A_HEARTBEAT);
+    assert_eq!(hdr.body_len, 0);
+    assert_eq!(hdr.word1, 0);
+    let gate = Lfm2CompatGatePeer::new(20100705);
+    assert_eq!(
+        gate.on_m2_frame(&frame).unwrap(),
+        GateCompatAction::Heartbeat
     );
 }
 

@@ -186,7 +186,7 @@ async fn run_pipe(
                                 "M2 requires gate version >= {min_version}"
                             )));
                         }
-                        GateCompatAction::Heartbeat => {
+                        GateCompatAction::Heartbeat if !client_eof => {
                             uw.write_all(&heartbeat_frame()).await?;
                         }
                         _ => {}
