@@ -103,4 +103,20 @@ CODE RVA `0x1000` ↔ 文件偏移 `0x400`，VA = 文件偏移 + `0x400c00`）�
 响应与 `recog/param/w_a` 无关；同连接发 100 后 103 不再回包（需新连接）。
 OpenM2 实现：`crates/proto/src/sel.rs`（`SelRequest`/`SelResponse`/`SelGatePeer`），
 测试 `proto::sel::tests` 与 `crates/proto/tests/replay_sel.rs`。
+
+## 7. SelGate ↔ M2 后端链路封包（0x481f0c / 0x483c34 / 0x483d68 取证）
+
+网关 ↔ 后端 TCP 流以 `%` 起始、`$` 定界；上行三类（已在 `openm2-proto` 实现）：
+
+- 数据：`%A<cid>/#1<22字符6bit头+6bit正文>!$`（`0x483c34` `A%d/#1%s!$`）。
+- 建链：`%O<cid>/<ip>/<ip>$`（`0x483d68` `O%d/%s/%s$`，`0x483d15` 前缀拼接 `0x483d7c` `'%'`）。
+- 断链：`%X<cid>$`（`0x483f88` `X%d$`）。
+
+后端 → 网关由 `0x481f0c` 扫描 `%…$`，键经 `0x47b65c`（纯十进制解析）查会话表：
+
+| 形式 | 语义 | OpenM2 处理 |
+|---|---|---|
+| `%<cid>/<body>$` | 从 `'/'` 后**原样字节**写入 `<cid>` 客户端（`ebx - key_len - 1` 长度） | `GatewayDownstream::Deliver` 原样路由 |
+| `%+-<cid>$` | 找到会话后调用 `0x4772fc` 关闭对应客户端连接 | `GatewayDownstream::Kick` 关闭本地路由会话 |
+| `%+…$` | 仅刷新后端连接活跃时间（`0xc01c0 = now`） | 忽略，不转发客户端 |
 正文角色名/账号字段尚未确证，故模块不臆造正文布局。

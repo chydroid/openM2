@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use openm2_proto::gateway_unwrap;
+use openm2_proto::{GatewayDownstream, gateway_parse_downstream, gateway_unwrap};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 use tokio::sync::Mutex as AsyncMutex;
@@ -71,7 +71,23 @@ impl BackendPool {
         F: Fn(u32, Vec<u8>) + Send + Sync + 'static,
         D: Fn() + Send + Sync + 'static,
     {
+        self.start_with_kick(on_frame, |_cid| {}, on_drop).await
+    }
+
+    /// 同 [`Self::start`]，额外接收后端 `%+-<cid>$` 踢线通知（SelGate `0x481f0c`）。
+    pub async fn start_with_kick<F, K, D>(
+        &self,
+        on_frame: F,
+        on_kick: K,
+        on_drop: D,
+    ) -> std::io::Result<()>
+    where
+        F: Fn(u32, Vec<u8>) + Send + Sync + 'static,
+        K: Fn(u32) + Send + Sync + 'static,
+        D: Fn() + Send + Sync + 'static,
+    {
         let on_frame = Arc::new(on_frame);
+        let on_kick = Arc::new(on_kick);
         let on_drop = Arc::new(on_drop);
         for i in 0..self.size {
             let s = TcpStream::connect(&self.upstream).await?;
@@ -82,6 +98,7 @@ impl BackendPool {
             let stats = self.stats.clone();
             let up = self.upstream.clone();
             let f = on_frame.clone();
+            let k = on_kick.clone();
             let d = on_drop.clone();
             let (b0, bmax) = (self.backoff_ms, self.max_backoff_ms);
             tokio::spawn(async move {
@@ -96,7 +113,11 @@ impl BackendPool {
                             Ok(n) => n,
                         };
                         for wire in feed_gateway(&mut gbuf, &buf[..n]) {
-                            if let Some((conn, inner)) = gateway_unwrap(&wire) {
+                            if let Some(GatewayDownstream::Kick { conn_id }) =
+                                gateway_parse_downstream(&wire)
+                            {
+                                k(conn_id);
+                            } else if let Some((conn, inner)) = gateway_unwrap(&wire) {
                                 f(conn, inner);
                             }
                         }

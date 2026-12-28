@@ -62,9 +62,10 @@ impl ForwardGate {
         // 上游回包按 A<conn>/ 路由回客户端；断开时关闭旧会话（上游状态不可迁移），池自动重连
         {
             let routes = self.routes.clone();
+            let routes_kick = self.routes.clone();
             let routes2 = self.routes.clone();
             self.pool
-                .start(
+                .start_with_kick(
                     move |conn, payload| {
                         let h = routes.lock().unwrap().get(&conn).cloned();
                         if let Some(h) = h {
@@ -73,6 +74,11 @@ impl ForwardGate {
                             framed.extend_from_slice(&payload);
                             framed.push(b'!');
                             let _ = h.send(framed);
+                        }
+                    },
+                    move |conn_id| {
+                        if let Some(h) = routes_kick.lock().unwrap().remove(&conn_id) {
+                            h.close();
                         }
                     },
                     move || {

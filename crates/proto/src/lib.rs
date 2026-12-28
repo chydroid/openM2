@@ -23,8 +23,9 @@ pub use compat::{
 };
 pub use error::ProtoError;
 pub use frame::{
-    ClientFrame, FRAME_END, FRAME_START, FrameScanner, GREETING_BYTES, GREETING_CHARS, Greeting,
-    MAX_FRAME_LEN, gateway_close, gateway_open, gateway_unwrap, gateway_wrap,
+    ClientFrame, FRAME_END, FRAME_START, FrameScanner, GREETING_BYTES, GREETING_CHARS,
+    GatewayDownstream, Greeting, MAX_FRAME_LEN, gateway_close, gateway_open,
+    gateway_parse_downstream, gateway_unwrap, gateway_wrap,
 };
 pub use handshake::{HandshakeMode, HandshakeState, VersionCheck};
 pub use header::{HEADER_CHARS, HEADER_LEN, MessageHeader};

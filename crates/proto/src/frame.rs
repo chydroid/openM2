@@ -177,8 +177,45 @@ pub fn gateway_close(conn_id: u32) -> Vec<u8> {
     format!("%X{conn_id}$").into_bytes()
 }
 
+/// 后端→网关控制帧（SelGate 解析器 `0x481f0c` 证据）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum GatewayDownstream {
+    /// `%<cid>/<body>$`：`<body>` 为原始字节，由网关原样写入对应客户端连接。
+    Deliver { conn_id: u32, body: Vec<u8> },
+    /// `%+-<cid>$`：关闭 `<cid>` 对应的客户端会话。
+    Kick { conn_id: u32 },
+}
+
+/// 解析后端→网关帧；`%+…$`（心跳/刷新活跃时间）及畸形帧返回 None。
+pub fn gateway_parse_downstream(wire: &[u8]) -> Option<GatewayDownstream> {
+    let mut text = std::str::from_utf8(wire).ok()?.trim();
+    text = text.strip_prefix('%').unwrap_or(text);
+    text = text.strip_suffix('$').unwrap_or(text);
+    if let Some(rest) = text.strip_prefix("+-") {
+        let digits = rest.bytes().take_while(|b| b.is_ascii_digit()).count();
+        if digits == 0 {
+            return None;
+        }
+        let conn_id: u32 = rest[..digits].parse().ok()?;
+        return Some(GatewayDownstream::Kick { conn_id });
+    }
+    if text.starts_with('+') {
+        return None;
+    }
+    let (conn, body) = text.split_once('/')?;
+    let key_len = conn.bytes().take_while(|b| b.is_ascii_digit()).count();
+    if key_len == 0 {
+        return None;
+    }
+    let conn_id: u32 = conn[..key_len].parse().ok()?;
+    Some(GatewayDownstream::Deliver {
+        conn_id,
+        body: body.as_bytes().to_vec(),
+    })
+}
+
 /// 解析网关链路数据帧（`%A<cid>/#1…!$` 或后端下发 `%<cid>/#…!$`，输入可省 `%`/`$`），
-/// 返回 (conn_id, 不含 `#`/`!` 定界符的内层负载)。非数据帧（如 `%O…$`/`%X…$`）返回 None。
+/// 返回 (conn_id, 不含 `#`/`!` 定界符的内层负载)。非数据帧（如 `%O…$`/`%X…$`/踢线）返回 None。
 pub fn gateway_unwrap(wire: &[u8]) -> Option<(u32, Vec<u8>)> {
     let text = std::str::from_utf8(wire).ok()?.trim();
     let text = text.strip_prefix('%').unwrap_or(text);
@@ -186,15 +223,18 @@ pub fn gateway_unwrap(wire: &[u8]) -> Option<(u32, Vec<u8>)> {
     if let Some(rest) = text.strip_prefix('A') {
         let (conn, payload) = rest.split_once("/#1")?;
         let conn_id: u32 = conn.parse().ok()?;
-        let payload = payload.strip_prefix('#').unwrap_or(payload);
         let payload = payload.strip_suffix('!').unwrap_or(payload);
         return Some((conn_id, payload.as_bytes().to_vec()));
     }
-    let (conn, frame) = text.split_once('/')?;
-    let conn_id: u32 = conn.parse().ok()?;
-    let frame = frame.strip_prefix('#')?;
-    let frame = frame.strip_suffix('!').unwrap_or(frame);
-    Some((conn_id, frame.as_bytes().to_vec()))
+    match gateway_parse_downstream(text.as_bytes())? {
+        GatewayDownstream::Deliver { conn_id, body } => {
+            let s = std::str::from_utf8(&body).ok()?;
+            let frame = s.strip_prefix('#')?;
+            let frame = frame.strip_suffix('!').unwrap_or(frame);
+            Some((conn_id, frame.as_bytes().to_vec()))
+        }
+        GatewayDownstream::Kick { .. } => None,
+    }
 }
 
 #[cfg(test)]
@@ -307,5 +347,24 @@ mod tests {
         assert_eq!(conn, 7);
         assert_eq!(back, inner[1..inner.len() - 1].to_vec());
         assert!(gateway_unwrap(b"garbage").is_none());
+    }
+
+    #[test]
+    fn gateway_downstream_delivery_kick_and_heartbeat() {
+        // SelGate 0x481f0c：正文跳过 '/' 后原样下发给客户端（保留 '#'/'!'）。
+        assert_eq!(
+            gateway_parse_downstream(b"%12/#abc!$"),
+            Some(GatewayDownstream::Deliver {
+                conn_id: 12,
+                body: b"#abc!".to_vec(),
+            })
+        );
+        assert_eq!(gateway_parse_downstream(b"%-3$"), None);
+        assert_eq!(
+            gateway_parse_downstream(b"%+-42$"),
+            Some(GatewayDownstream::Kick { conn_id: 42 })
+        );
+        assert_eq!(gateway_unwrap(b"%+-42$"), None);
+        assert_eq!(gateway_parse_downstream(b"%+123$"), None);
     }
 }
