@@ -8,8 +8,9 @@ use std::io;
 use std::sync::{Arc, Mutex};
 
 use openm2_proto::{
-    BackendFrameDecoder, Lfm2CompatM2Peer, M2Action, MessageHeader, SessionMessageFrame,
-    W_A_PASSWORD_CHECK, parse_session_message_frame, session_down_frame,
+    BackendFrameDecoder, CONFIG_SYNC_LEN, Lfm2CompatM2Peer, M2Action, MessageHeader,
+    SessionMessageFrame, W_A_PASSWORD_CHECK, config_sync_frame, parse_session_message_frame,
+    session_down_frame,
 };
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
@@ -19,11 +20,21 @@ use tokio::sync::mpsc;
 #[derive(Debug, Clone)]
 pub struct Lfm2BackendConfig {
     pub gate_password: Option<String>,
+    /// 口令认证通过后下发给 RunGate 的可选 44 字节配置同步块（`w_a=16`）；默认关闭。
+    pub config_sync_block: Option<[u8; CONFIG_SYNC_LEN]>,
 }
 
 impl Lfm2BackendConfig {
     pub fn new(gate_password: Option<String>) -> Self {
-        Self { gate_password }
+        Self {
+            gate_password,
+            config_sync_block: None,
+        }
+    }
+
+    pub fn with_config_sync_block(mut self, block: [u8; CONFIG_SYNC_LEN]) -> Self {
+        self.config_sync_block = Some(block);
+        self
     }
 
     fn peer(&self) -> Lfm2CompatM2Peer {
@@ -87,6 +98,7 @@ where
     let listener = TcpListener::bind(bind).await?;
     let local = listener.local_addr()?;
     let peer = Arc::new(cfg.peer());
+    let sync_block = Arc::new(cfg.config_sync_block);
     let hub = BackendHub::default();
     let cb = Arc::new(on_message);
     let accept_hub = hub.clone();
@@ -95,8 +107,9 @@ where
             let p = peer.clone();
             let cb = cb.clone();
             let h = accept_hub.clone();
+            let sb = sync_block.clone();
             tokio::spawn(async move {
-                let _ = handle_conn(stream, p, h, cb).await;
+                let _ = handle_conn(stream, p, h, cb, sb).await;
             });
         }
     });
@@ -108,6 +121,7 @@ async fn handle_conn<F>(
     peer: Arc<Lfm2CompatM2Peer>,
     hub: BackendHub,
     on_message: Arc<F>,
+    sync_block: Arc<Option<[u8; CONFIG_SYNC_LEN]>>,
 ) -> io::Result<()>
 where
     F: Fn(&BackendHub, SessionMessageFrame) + Send + Sync + 'static,
@@ -123,7 +137,7 @@ where
         let _ = wr.shutdown().await;
     });
 
-    let result = run_reader(&mut rd, &tx, &peer, &hub, &on_message).await;
+    let result = run_reader(&mut rd, &tx, &peer, &hub, &on_message, &sync_block).await;
     writer.abort();
     result
 }
@@ -134,6 +148,7 @@ async fn run_reader<F>(
     peer: &Lfm2CompatM2Peer,
     hub: &BackendHub,
     on_message: &Arc<F>,
+    sync_block: &Option<[u8; CONFIG_SYNC_LEN]>,
 ) -> io::Result<()>
 where
     F: Fn(&BackendHub, SessionMessageFrame) + Send + Sync + 'static,
@@ -181,7 +196,12 @@ where
                 continue;
             }
             match peer.on_password_frame(&frame).map_err(invalid_data)? {
-                M2Action::Accept => authed = true,
+                M2Action::Accept => {
+                    if !authed && let Some(block) = sync_block {
+                        let _ = tx.send(config_sync_frame(block));
+                    }
+                    authed = true;
+                }
                 M2Action::RejectGateVersion { notice_frame } => {
                     let _ = tx.send(notice_frame);
                     // handle_conn 返回即 abort 写任务，留出短暂窗口让通知帧先发出。

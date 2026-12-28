@@ -15,12 +15,12 @@ pub mod sel_backend;
 pub mod sixbit;
 
 pub use compat::{
-    BACKEND_HEADER_LEN, BACKEND_MAGIC, BackendFrameDecoder, BackendOuterHeader, CompatConfig,
-    GateCompatAction, Lfm2CompatGatePeer, Lfm2CompatM2Peer, M2Action, SessionMessageFrame,
-    W_A_CONFIG_SYNC, W_A_PASSWORD_CHECK, W_A_SESSION_MESSAGE, W_A_VERSION_MISMATCH,
-    client_wire_to_up_frame, config_sync_frame, down_frame_gate_slot, parse_password_frame,
-    parse_session_message_frame, password_frame, session_down_frame, session_message_frame,
-    version_mismatch_frame,
+    BACKEND_HEADER_LEN, BACKEND_MAGIC, BackendFrameDecoder, BackendOuterHeader, CONFIG_SYNC_LEN,
+    CompatConfig, GateCompatAction, Lfm2CompatGatePeer, Lfm2CompatM2Peer, M2Action,
+    SessionMessageFrame, W_A_CONFIG_SYNC, W_A_PASSWORD_CHECK, W_A_SESSION_MESSAGE,
+    W_A_VERSION_MISMATCH, client_wire_to_up_frame, config_sync_frame, down_frame_gate_slot,
+    parse_password_frame, parse_session_message_frame, password_frame, session_down_frame,
+    session_message_frame, version_mismatch_frame,
 };
 pub use error::ProtoError;
 pub use frame::{
