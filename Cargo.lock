@@ -1213,6 +1213,7 @@ dependencies = [
  "openm2-core",
  "openm2-db",
  "openm2-login",
+ "openm2-m2",
  "openm2-net",
  "openm2-proto",
  "tokio",
