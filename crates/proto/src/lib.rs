@@ -16,11 +16,15 @@ pub mod sixbit;
 
 pub use compat::{
     BACKEND_HEADER_LEN, BACKEND_MAGIC, BackendFrameDecoder, BackendOuterHeader, CONFIG_SYNC_LEN,
-    CompatConfig, GateCompatAction, Lfm2CompatGatePeer, Lfm2CompatM2Peer, M2Action,
-    SessionMessageFrame, W_A_CONFIG_SYNC, W_A_HEARTBEAT, W_A_PASSWORD_CHECK, W_A_SESSION_MESSAGE,
-    W_A_VERSION_MISMATCH, client_wire_to_up_frame, config_sync_frame, down_frame_gate_slot,
-    heartbeat_frame, parse_password_frame, parse_session_message_frame, password_frame,
-    session_down_frame, session_message_frame, version_mismatch_frame,
+    CompatConfig, DELAYED_CLOSE_DELAY_MS, GateCompatAction, KICK_NOTICE_GBK, KICK_NOTICE_IDENT,
+    KICK_NOTICE_W_A, KICK_NOTICE_W_C, Lfm2CompatGatePeer, Lfm2CompatM2Peer, M2Action,
+    RUNGATE_SLOT_LIMIT, SessionMessageFrame, W_A_CONFIG_SYNC, W_A_DELAYED_CLOSE, W_A_HEARTBEAT,
+    W_A_KICK_OTHER_LOGIN, W_A_PASSWORD_CHECK, W_A_SESSION_MESSAGE, W_A_SLOT_FIELD_WRITE,
+    W_A_SYNC_FLAG_RESET, W_A_VERSION_MISMATCH, client_wire_to_up_frame, config_sync_frame,
+    delayed_close_frame, down_frame_gate_slot, heartbeat_frame, kick_notice_client_frame,
+    kick_other_login_frame, parse_password_frame, parse_session_message_frame, password_frame,
+    session_down_frame, session_message_frame, slot_field_write_frame, sync_flag_reset_frame,
+    version_mismatch_frame,
 };
 pub use error::ProtoError;
 pub use frame::{

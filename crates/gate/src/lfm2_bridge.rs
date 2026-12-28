@@ -189,6 +189,33 @@ async fn run_pipe(
                         GateCompatAction::Heartbeat if !client_eof => {
                             uw.write_all(&heartbeat_frame()).await?;
                         }
+                        GateCompatAction::DelayedClose {
+                            gate_slot: dst_slot,
+                            handle: dst_handle,
+                            ..
+                        } if dst_slot == gate_slot && dst_handle == handle => {
+                            // 桥接为单客户端-单槽模型（1:1 连接），RunGate 延迟关闭（+0x8c/+0x89）
+                            // 在此映射为关闭本客户端连接；句柄不匹配按 0x49e56d..0x49e573 忽略。
+                            return Ok(());
+                        }
+                        GateCompatAction::KickOtherLogin {
+                            gate_slot: dst_slot,
+                            handle: dst_handle,
+                            header,
+                            body,
+                            ..
+                        } if dst_slot == gate_slot => {
+                            // 提示在句柄检查前下发（0x49e4a2 先于 0x49e4f3），仅对当前槽位发送。
+                            if !client_eof {
+                                cw.write_all(&ClientFrame::new(header, body).to_wire())
+                                    .await?;
+                            }
+                            if dst_handle == handle {
+                                return Ok(());
+                            }
+                        }
+                        // SlotFieldWrite（槽 +0x10）与 SyncFlagReset 面向完整 RunGate 槽状态机；
+                        // 桥接槽位生命周期由 SlotTable 托管，解析确认后无需改动转发字段。
                         _ => {}
                     }
                     if let Some((dst_slot, client_wire)) =
@@ -239,5 +266,27 @@ mod tests {
             GateCompatAction::Heartbeat
         );
         assert_eq!(heartbeat_frame().len(), openm2_proto::BACKEND_HEADER_LEN);
+    }
+
+    #[test]
+    fn kick_other_login_frame_maps_to_client_notice_wire() {
+        let peer = Lfm2CompatGatePeer::new(0);
+        let frame = openm2_proto::kick_other_login_frame(3, 42);
+        let GateCompatAction::KickOtherLogin {
+            gate_slot,
+            handle,
+            header,
+            body,
+            ..
+        } = peer.on_m2_frame(&frame).unwrap()
+        else {
+            panic!("expected KickOtherLogin");
+        };
+        assert_eq!((gate_slot, handle), (3, 42));
+        let wire = ClientFrame::new(header, body).to_wire();
+        let parsed = ClientFrame::from_wire(&wire).unwrap();
+        assert_eq!(parsed.header.ident, openm2_proto::KICK_NOTICE_IDENT);
+        assert_eq!(parsed.header.w_a, openm2_proto::KICK_NOTICE_W_A);
+        assert_eq!(parsed.body, openm2_proto::KICK_NOTICE_GBK);
     }
 }

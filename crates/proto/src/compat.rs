@@ -38,8 +38,31 @@ pub const W_A_VERSION_MISMATCH: u16 = 15;
 pub const W_A_CONFIG_SYNC: u16 = 16;
 /// 后端心跳子类型（分派表索引 7 → VA `0x49e208`：刷新时间戳并回送 20B 空参数 `w_a=7`）。
 pub const W_A_HEARTBEAT: u16 = 7;
+/// 槽位延迟关闭子类型（分派表 `0x49e161` 索引 2 → VA `0x49e524`）。
+pub const W_A_DELAYED_CLOSE: u16 = 2;
+/// 清同步标志并刷新全局时间戳子类型（分派表索引 3 → VA `0x49e1a5`）。
+pub const W_A_SYNC_FLAG_RESET: u16 = 3;
 /// RunGate → M2 客户端业务消息上行子类型（M2 收包分派 `0xda645d..0xda6464` → `0xda6806`）。
 pub const W_A_SESSION_MESSAGE: u16 = 5;
+/// 写槽位 `+0x10` 字段子类型（分派表索引 6 → VA `0x49e1bf`）。
+pub const W_A_SLOT_FIELD_WRITE: u16 = 6;
+/// 异地登录强踢子类型（分派表索引 10 → VA `0x49e477`）。
+pub const W_A_KICK_OTHER_LOGIN: u16 = 10;
+/// RunGate 槽位索引上限（`0x49e1c6`/`0x49e535` `cmp $0x3e8`）。
+pub const RUNGATE_SLOT_LIMIT: u16 = 1000;
+/// 延迟关闭的 tick 偏移毫秒数（`0x49e57e add eax,0x64`）。
+pub const DELAYED_CLOSE_DELAY_MS: u32 = 100;
+/// 异地登录强踢提示消息头字段（`0x4a11c0` → `0x46f8b0`：ident=0x64、w_a=0xf9ff、w_c=1，其余 0）。
+pub const KICK_NOTICE_IDENT: u16 = 0x64;
+pub const KICK_NOTICE_W_A: u16 = 0xf9ff;
+pub const KICK_NOTICE_W_C: u16 = 1;
+/// 异地登录强踢提示 GBK 文案（串址 `0x49e758`，52 字节）：「当前登录帐号正在其它位置登录，本机已被强行离线！！！」
+pub const KICK_NOTICE_GBK: [u8; 52] = [
+    0xb5, 0xb1, 0xc7, 0xb0, 0xb5, 0xc7, 0xc2, 0xbc, 0xd5, 0xca, 0xba, 0xc5, 0xd5, 0xfd, 0xd4, 0xda, 0xc6,
+    0xe4, 0xcb, 0xfc, 0xce, 0xbb, 0xd6, 0xc3, 0xb5, 0xc7, 0xc2, 0xbc, 0xa3, 0xac, 0xb1, 0xbe, 0xbb, 0xfa,
+    0xd2, 0xd1, 0xb1, 0xbb, 0xc7, 0xbf, 0xd0, 0xd0, 0xc0, 0xeb, 0xcf, 0xdf, 0xa3, 0xa1, 0xa3, 0xa1, 0xa3,
+    0xa1,
+];
 /// 口令串相对正文起点的固定偏移（`0x49e5b4 add edx,0x10`）。
 pub const PASSWORD_BODY_OFFSET: i32 = 16;
 /// 配置块同步载荷最小字节数（`0x49e5f8 cmp $0x2c`）。
@@ -160,6 +183,28 @@ pub enum GateCompatAction {
     ConfigSync([u8; CONFIG_SYNC_LEN]),
     /// 收到 M2 心跳帧（`w_a=7`），调用方须回送 `heartbeat_frame()`。
     Heartbeat,
+    /// `w_a=2`：对槽位延迟关闭（RunGate 置 `+0x89=1`、`+0x8c=now+100`）。
+    DelayedClose {
+        gate_slot: u16,
+        handle: i32,
+        delay_ms: u32,
+    },
+    /// `w_a=3`：清配置同步标志 `*0x4aa0f8` 并刷新 `*0x4a9ec4` 时间戳。
+    SyncFlagReset,
+    /// `w_a=6`：把 `arg2` 写入槽位 `+0x10` 字段（须先核对槽位句柄与 `arg0` 一致）。
+    SlotFieldWrite {
+        gate_slot: u16,
+        handle: i32,
+        value: i32,
+    },
+    /// `w_a=10`：先下发顶号提示（`header`+`body`），再延迟 `delay_ms` 关闭槽位。
+    KickOtherLogin {
+        gate_slot: u16,
+        handle: i32,
+        delay_ms: u32,
+        header: MessageHeader,
+        body: Vec<u8>,
+    },
 }
 
 fn make_frame(w_a: u16, arg0: i32, body: &[u8], negative_len: bool) -> Vec<u8> {
@@ -221,6 +266,48 @@ pub fn config_sync_frame(block: &[u8; CONFIG_SYNC_LEN]) -> Vec<u8> {
 /// 构造后端心跳应答帧（`w_a=7`）：与 `0x49e23d..0x49e25f` 组包一致，仅魔数与 `w_a` 非零。
 pub fn heartbeat_frame() -> Vec<u8> {
     make_frame(W_A_HEARTBEAT, 0, &[], false)
+}
+
+/// 构造 `w_a=2` 槽位延迟关闭帧：外层 `word1 = gate_slot`、`arg0 = session_handle`，无正文。
+pub fn delayed_close_frame(gate_slot: u16, session_handle: i32) -> Vec<u8> {
+    slot_ctrl_frame(W_A_DELAYED_CLOSE, gate_slot, session_handle, 0)
+}
+
+/// 构造 `w_a=3` 清同步标志帧（参数与正文全零）。
+pub fn sync_flag_reset_frame() -> Vec<u8> {
+    make_frame(W_A_SYNC_FLAG_RESET, 0, &[], false)
+}
+
+/// 构造 `w_a=6` 写槽位 `+0x10` 字段帧：`word1 = gate_slot`、`arg0 = session_handle`、`arg2 = value`。
+pub fn slot_field_write_frame(gate_slot: u16, session_handle: i32, value: i32) -> Vec<u8> {
+    slot_ctrl_frame(W_A_SLOT_FIELD_WRITE, gate_slot, session_handle, value)
+}
+
+/// 构造 `w_a=10` 异地登录强踢帧：`word1 = gate_slot`、`arg0 = session_handle`。
+pub fn kick_other_login_frame(gate_slot: u16, session_handle: i32) -> Vec<u8> {
+    slot_ctrl_frame(W_A_KICK_OTHER_LOGIN, gate_slot, session_handle, 0)
+}
+
+/// `w_a=10` 对应的客户端顶号提示帧（消息头与 52B GBK 文案取自 `0x49e477`/`0x4a11c0`）。
+pub fn kick_notice_client_frame() -> crate::frame::ClientFrame {
+    crate::frame::ClientFrame::new(
+        MessageHeader {
+            recog: 0,
+            param: 0,
+            ident: KICK_NOTICE_IDENT,
+            w_a: KICK_NOTICE_W_A,
+            w_b: 0,
+            w_c: KICK_NOTICE_W_C,
+        },
+        KICK_NOTICE_GBK.to_vec(),
+    )
+}
+
+fn slot_ctrl_frame(w_a: u16, gate_slot: u16, session_handle: i32, arg2: i32) -> Vec<u8> {
+    let mut frame = make_frame(w_a, session_handle, &[], false);
+    frame[8..10].copy_from_slice(&gate_slot.to_le_bytes());
+    frame[12..16].copy_from_slice(&arg2.to_le_bytes());
+    frame
 }
 
 /// 从 20 字节外层帧中提取 `w_a=12` 口令：要求 `body_len > 16` 且口令区以 NUL 结尾（或到正文末尾）。
@@ -410,6 +497,33 @@ impl Lfm2CompatGatePeer {
                 Ok(GateCompatAction::ConfigSync(buf))
             }
             W_A_HEARTBEAT => Ok(GateCompatAction::Heartbeat),
+            W_A_DELAYED_CLOSE if hdr.word1 < RUNGATE_SLOT_LIMIT => {
+                Ok(GateCompatAction::DelayedClose {
+                    gate_slot: hdr.word1,
+                    handle: hdr.arg0,
+                    delay_ms: DELAYED_CLOSE_DELAY_MS,
+                })
+            }
+            W_A_SYNC_FLAG_RESET => Ok(GateCompatAction::SyncFlagReset),
+            W_A_SLOT_FIELD_WRITE if hdr.word1 < RUNGATE_SLOT_LIMIT => {
+                Ok(GateCompatAction::SlotFieldWrite {
+                    gate_slot: hdr.word1,
+                    handle: hdr.arg0,
+                    value: hdr.arg2,
+                })
+            }
+            W_A_KICK_OTHER_LOGIN if hdr.word1 < RUNGATE_SLOT_LIMIT => {
+                // 安全差异：原版 0x49e481..0x49e494 在检查 word1<1000 前即按 word1*0xb0 索引槽数组
+                // 组发提示；本实现先做槽界与句柄校验，越界槽位直接忽略，不构造提示包。
+                let notice = kick_notice_client_frame();
+                Ok(GateCompatAction::KickOtherLogin {
+                    gate_slot: hdr.word1,
+                    handle: hdr.arg0,
+                    delay_ms: DELAYED_CLOSE_DELAY_MS,
+                    header: notice.header,
+                    body: notice.body,
+                })
+            }
             _ => Ok(GateCompatAction::Ignore),
         }
     }

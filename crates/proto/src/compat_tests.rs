@@ -47,6 +47,67 @@ fn session_message_frame_layout_and_parse() {
     assert!(parse_session_message_frame(&short).is_err());
 }
 
+#[test]
+fn gate_control_subtypes_parse_and_bounds() {
+    use crate::compat::{
+        DELAYED_CLOSE_DELAY_MS, GateCompatAction, KICK_NOTICE_GBK, KICK_NOTICE_IDENT,
+        KICK_NOTICE_W_A, KICK_NOTICE_W_C, RUNGATE_SLOT_LIMIT, delayed_close_frame,
+        kick_notice_client_frame, kick_other_login_frame, slot_field_write_frame,
+        sync_flag_reset_frame,
+    };
+
+    let peer = Lfm2CompatGatePeer::new(0);
+    assert_eq!(
+        peer.on_m2_frame(&delayed_close_frame(7, 1234)).unwrap(),
+        GateCompatAction::DelayedClose {
+            gate_slot: 7,
+            handle: 1234,
+            delay_ms: DELAYED_CLOSE_DELAY_MS,
+        }
+    );
+    assert_eq!(
+        peer.on_m2_frame(&sync_flag_reset_frame()).unwrap(),
+        GateCompatAction::SyncFlagReset
+    );
+    assert_eq!(
+        peer.on_m2_frame(&slot_field_write_frame(9, 88, 0x1122_3344))
+            .unwrap(),
+        GateCompatAction::SlotFieldWrite {
+            gate_slot: 9,
+            handle: 88,
+            value: 0x1122_3344,
+        }
+    );
+    match peer.on_m2_frame(&kick_other_login_frame(10, 99)).unwrap() {
+        GateCompatAction::KickOtherLogin {
+            gate_slot,
+            handle,
+            header,
+            body,
+            delay_ms,
+        } => {
+            assert_eq!((gate_slot, handle), (10, 99));
+            assert_eq!(delay_ms, DELAYED_CLOSE_DELAY_MS);
+            assert_eq!(
+                (header.recog, header.param, header.ident, header.w_a, header.w_b, header.w_c),
+                (0, 0, KICK_NOTICE_IDENT, KICK_NOTICE_W_A, 0, KICK_NOTICE_W_C)
+            );
+            assert_eq!(body, KICK_NOTICE_GBK);
+            assert_eq!(kick_notice_client_frame().body, body);
+        }
+        other => panic!("expected KickOtherLogin, got {other:?}"),
+    }
+
+    // 槽界 >=1000 的帧按分派守卫忽略（0x49e1c6 / 0x49e535 / 0x49e4b8）
+    for f in [
+        delayed_close_frame(RUNGATE_SLOT_LIMIT, 1),
+        slot_field_write_frame(RUNGATE_SLOT_LIMIT, 1, 1),
+        kick_other_login_frame(RUNGATE_SLOT_LIMIT, 1),
+    ] {
+        assert_eq!(peer.on_m2_frame(&f).unwrap(), GateCompatAction::Ignore);
+    }
+}
+
 fn m2_peer(pw: Option<&str>) -> Lfm2CompatM2Peer {
     Lfm2CompatM2Peer::new(CompatConfig {
         min_gate_version: 20100705,
