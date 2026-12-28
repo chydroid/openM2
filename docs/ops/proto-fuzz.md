@@ -8,7 +8,7 @@
 - `header`：`MessageHeader::{to_bytes,from_bytes,encode,decode}`
 - `frame`：`ClientFrame::{to_wire,from_wire}`、`FrameScanner::feed`（增量流切分）、`Greeting::{to_wire,from_wire}`、`gateway_wrap/gateway_unwrap`
 - `sel`：`SelRequest/SelResponse::{from_wire,to_wire}`、`SelGatePeer::on_request`
-- `compat`：`parse_password_frame`、`Lfm2CompatM2Peer::on_password_frame`、`Lfm2CompatM2Peer::check_config_sync`、`Lfm2CompatGatePeer::on_m2_frame`
+- `compat`：`parse_password_frame`、`Lfm2CompatM2Peer::on_password_frame`、`Lfm2CompatM2Peer::check_config_sync`、`Lfm2CompatGatePeer::on_m2_frame`、`down_frame_gate_slot`、`parse_session_message_frame`
 - `handshake`：`HandshakeState::advance_to`
 
 ## 方法

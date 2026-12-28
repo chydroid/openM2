@@ -18,7 +18,8 @@
 use std::collections::HashMap;
 
 use openm2_proto::compat::{
-    CompatConfig, Lfm2CompatGatePeer, Lfm2CompatM2Peer, parse_password_frame,
+    CompatConfig, Lfm2CompatGatePeer, Lfm2CompatM2Peer, down_frame_gate_slot, parse_password_frame,
+    parse_session_message_frame,
 };
 use openm2_proto::frame::{ClientFrame, FrameScanner, Greeting, gateway_unwrap, gateway_wrap};
 use openm2_proto::header::MessageHeader;
