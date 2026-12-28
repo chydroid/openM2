@@ -16,6 +16,7 @@ openm2-script.workspace = true
 openm2-plugin-sdk.workspace = true
 tokio.workspace = true
 thiserror.workspace = true
+serde_json.workspace = true
 
 [dev-dependencies]
 proptest.workspace = true

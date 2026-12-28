@@ -13,6 +13,7 @@ pub mod engine;
 pub mod gold;
 pub mod guild;
 pub mod hero;
+pub mod ids_link;
 pub mod item;
 pub mod map;
 pub mod mob;

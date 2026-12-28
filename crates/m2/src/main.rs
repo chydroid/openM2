@@ -112,6 +112,30 @@ async fn main() {
         let (eng_handle, mut eng_rx, _eng_task) =
             openm2_m2::spawn(Engine::new(maps.clone()), 256, 256);
         let bridge = std::sync::Arc::new(openm2_m2::cm::CmSessionBridge::new(eng_handle));
+        // IDS 在线人数上报：--lfm2-backend --ids <addr> [--server <名>] 启用常驻周期上报与重连。
+        let ids_addr = args
+            .iter()
+            .position(|a| a == "--ids")
+            .and_then(|i| args.get(i + 1))
+            .cloned();
+        let ids_server = args
+            .iter()
+            .position(|a| a == "--server")
+            .and_then(|i| args.get(i + 1))
+            .cloned()
+            .unwrap_or_else(|| "0".to_string());
+        let online = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
+        if let Some(addr) = ids_addr {
+            // 丢弃 JoinHandle 仅分离任务，tokio 后台任务会持续运行至进程退出（Ctrl-C）。
+            drop(openm2_m2::ids_link::spawn_online_reporter(
+                addr,
+                ids_server,
+                online.clone(),
+                std::time::Duration::from_secs(10),
+                std::time::Duration::from_secs(5),
+            ));
+        }
+        let online_ev = online.clone();
         let msg_bridge = bridge.clone();
         let disc_bridge = bridge.clone();
         let (addr, hub) = openm2_m2::backend_lfm2::serve_with_disconnect(
@@ -135,8 +159,11 @@ async fn main() {
         .await
         .expect("bind lfm2 backend");
         tokio::spawn(async move {
+            let mut tracker = openm2_m2::ids_link::OnlineTracker::new();
             while let Some(ev) = eng_rx.recv().await {
                 bridge.on_engine_event(&hub, &ev);
+                let count = tracker.apply(&ev);
+                online_ev.store(count, std::sync::atomic::Ordering::Relaxed);
             }
         });
         println!("lfm2-backend listening on {addr}");
