@@ -84,6 +84,15 @@ bin/openm2-gate --lfm2 --listen 127.0.0.1:7200 --upstream 127.0.0.1:5000 \
   --gate-password '<部署口令>'
 ```
 
+> SelGate（角色网关，默认上游 `:5100`）使用 `%O/%A/%X` 网关文本封装，不走上述 `0xaa55aa55` 二进制桥：
+
+```bash
+# OpenM2 作为后端承接原版 SelGate（监听 :5100，协议证据见 docs/protocol/selgate.md §8）
+bin/openm2-m2 --sel-backend 0.0.0.0:5100
+# OpenM2 SelGate 转发到上游角色后端（--mode sel 始终走 %…$ ForwardGate，--lfm2 不会切换为 RunGate 桥）
+bin/openm2-gate --mode sel --lfm2 --listen 0.0.0.0:7100 --upstream 127.0.0.1:5100
+```
+
 > 边界：M2 兼容监听当前只做拆包、口令裁决与按 `session_handle` 回写路由（`BackendHub`），
 > 具体 `CM_/SM_` `ident` 业务语义尚未实机互证，不应直接挂生产流量。原版加密 PAK 解密不在
 > 净室范围内。
