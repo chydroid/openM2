@@ -50,3 +50,47 @@ async fn bridge_roundtrip_with_password() {
     assert_eq!(reply.header.ident, 2010);
     assert_eq!(reply.body, b"ping:ack");
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn bridge_replies_to_backend_wa7_heartbeat() {
+    use openm2_proto::{BACKEND_HEADER_LEN, BackendFrameDecoder, heartbeat_frame};
+    use tokio::net::TcpListener;
+
+    let upstream_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let upstream_addr = upstream_listener.local_addr().unwrap();
+    let up_task = tokio::spawn(async move {
+        let (conn, _) = upstream_listener.accept().await.unwrap();
+        let (mut rd, mut wr) = conn.into_split();
+        wr.write_all(&heartbeat_frame()).await.unwrap();
+        let mut dec = BackendFrameDecoder::default();
+        let mut buf = [0u8; 256];
+        loop {
+            let n = rd.read(&mut buf).await.unwrap();
+            assert!(n > 0, "gate closed without replying to w_a=7");
+            dec.push(&buf[..n]);
+            if let Some(frame) = dec.next_frame().unwrap() {
+                assert_eq!(frame.len(), BACKEND_HEADER_LEN);
+                assert_eq!(frame[10..12], openm2_proto::W_A_HEARTBEAT.to_le_bytes());
+                assert!(frame[4..10].iter().all(|b| *b == 0));
+                break;
+            }
+        }
+    });
+
+    let gate_addr = serve_gate(
+        Lfm2BridgeConfig {
+            listen: "127.0.0.1:0".into(),
+            upstream: upstream_addr.to_string(),
+            gate_password: None,
+        },
+        std::sync::Arc::new(std::sync::Mutex::new(SlotTable::new())),
+    )
+    .await
+    .expect("start gate bridge");
+
+    let _client = TcpStream::connect(gate_addr).await.unwrap();
+    tokio::time::timeout(Duration::from_secs(3), up_task)
+        .await
+        .expect("heartbeat reply timeout")
+        .expect("upstream task ok");
+}

@@ -124,3 +124,30 @@ async fn wrong_password_closes_connection_without_dispatch() {
     assert_eq!(calls.load(Ordering::SeqCst), 0);
     assert_eq!(hub.session_count(), 0);
 }
+
+#[tokio::test]
+async fn wa7_heartbeat_answered_only_after_auth() {
+    let cfg = Lfm2BackendConfig::new(Some("hb-pw".into()));
+    let (addr, _hub) = serve(cfg, "127.0.0.1:0", |_hub, _sm| {}).await.unwrap();
+
+    let mut stream = TcpStream::connect(addr).await.unwrap();
+    stream
+        .write_all(&openm2_proto::heartbeat_frame())
+        .await
+        .unwrap();
+    let mut probe = [0u8; 64];
+    let pre = time::timeout(Duration::from_millis(80), stream.read(&mut probe)).await;
+    assert!(pre.is_err(), "pre-auth w_a=7 must not be answered");
+
+    stream.write_all(&password_frame("hb-pw")).await.unwrap();
+    stream
+        .write_all(&openm2_proto::heartbeat_frame())
+        .await
+        .unwrap();
+    let n = time::timeout(Duration::from_secs(2), stream.read(&mut probe))
+        .await
+        .expect("heartbeat reply timeout")
+        .expect("read heartbeat reply");
+    assert_eq!(n, openm2_proto::BACKEND_HEADER_LEN);
+    assert_eq!(probe[10..12], openm2_proto::W_A_HEARTBEAT.to_le_bytes());
+}
