@@ -1272,6 +1272,7 @@ dependencies = [
  "openm2-proto",
  "openm2-script",
  "proptest",
+ "serde_json",
  "thiserror",
  "tokio",
  "wat",
