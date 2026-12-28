@@ -416,8 +416,11 @@ mod tests {
         let mut dec = ProbeReplyDecoder::default();
         dec.push(&rep[..5]);
         assert!(dec.next_reply().is_none());
-        dec.push(&[0xff, 0x00]);
         dec.push(&rep[5..]);
+        assert!(dec.next_reply().unwrap().advertise_port == 7009);
+        // 完整包前的前缀噪声可在缓冲足够后重同步跳过
+        dec.push(&[0xff, 0x00]);
+        dec.push(&rep);
         assert!(dec.next_reply().unwrap().advertise_port == 7009);
     }
 
@@ -491,8 +494,8 @@ mod tests {
 
     #[test]
     fn high_defense_trigger_and_expiry() {
-        // 3 条线路：2 条普通，1 条高防（关键字均含电信）
-        let txt = "10.0.0.1:7009 电信\t0\n10.0.0.2:7009 电信\t0\n10.0.0.3:7009 高防电信\t1\n";
+        // 3 条线路：2 条普通，1 条高防（关键字均为「电信」，由类型位区分高防）
+        let txt = "10.0.0.1:7009 电信\t0\n10.0.0.2:7009 电信\t0\n10.0.0.3:7009 电信\t1\n";
         let mut e = GateEngine::new(parse_serverinfo_text(txt), 0, 99);
         for i in 0..3 {
             e.on_probe_connected(i);
