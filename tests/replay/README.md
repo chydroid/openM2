@@ -56,6 +56,15 @@ python tests/replay/tools/probe_greet.py 7001   # 只收 greeting 不发送
 样本由直连 `127.0.0.1:5500` 的 `%O/%A/%X` 协议探针录制（LoginGate 7000 侧仅稳定转发无正文 25B 帧）。
 回放时 LoginSrv 须在运行且 127.0.0.1 在 `!serveraddr.txt` 内。掩码 offset 相对拼接后的 S→C 流。
 
+OpenM2 自带 `openm2-login` 二进制复现（已实测 `xtask replay` `ok=true`、`diff=0`）：
+
+```bash
+# 0002（带建链 2008(w_b=257) 通知，120B S→C；INI 配置 [Server] ServerName=OpenM2Test、EnableMakingID=1）
+./target/debug/openm2-login.exe serve --db sqlite:///tmp/login-replay.db --ini Lsrv.ini --port 5500 --ids-port 0 --open-notice
+# 0003（默认不发建链 2008 通知，538B S→C；同一干净 DB 依次各跑一次）
+./target/debug/openm2-login.exe serve --db sqlite:///tmp/login-replay.db --ini Lsrv.ini --port 5500 --ids-port 0
+```
+
 ## 0003 复现说明（2002 注册→2001 登录→2008 选服认证）
 
 ```bash

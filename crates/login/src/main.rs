@@ -2,7 +2,7 @@
 //!
 //! 用法：
 //!   openm2-login [--ini <Logsrv.ini>] [--db <URL>]   自检（账号数/开关摘要）
-//!   openm2-login serve [--ini <Logsrv.ini>] [--db <URL>] [--addr 127.0.0.1] [--port 5500] [--ids-port 5600]
+//!   openm2-login serve [--ini <Logsrv.ini>] [--db <URL>] [--addr 127.0.0.1] [--port 5500] [--ids-port 5600] [--open-notice]
 //!   openm2-login <port>   center 拓扑位置端口风格：登录服务监听 <port>（IDS 仍用 --ids-port，默认 5600）
 //!
 //! IDS 链路（LoginSrv :5600 ↔ M2）协议见 crates/login/src/ids.rs 与
@@ -123,6 +123,8 @@ async fn serve_main(
     let login_server = LoginServer::new(
         LoginServerConfig {
             listen: format!("{addr}:{login_port}"),
+            // 0002 录制形态在 `%O` 后下发 2008(w_b=257) 建链通知；默认关闭以与 0003 一致。
+            send_open_notice: args.iter().any(|a| a == "--open-notice"),
             ..Default::default()
         },
         Arc::new(LoginService::new(store, cfg)),
