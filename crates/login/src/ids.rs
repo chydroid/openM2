@@ -458,4 +458,53 @@ mod tests {
         assert_eq!(r["data"]["pong"], true);
         task.abort();
     }
+
+    async fn assert_jsonl_replay(svc: &IdsService, jsonl: &str) {
+        let mut pending_req: Option<String> = None;
+        for line in jsonl.lines().filter(|l| !l.trim().is_empty()) {
+            let rec: Value = serde_json::from_str(line).unwrap();
+            if rec["type"] != "frame" {
+                continue;
+            }
+            let hex = rec["hex"].as_str().unwrap();
+            let mut bytes = Vec::with_capacity(hex.len() / 2);
+            let b = hex.as_bytes();
+            for i in (0..b.len()).step_by(2) {
+                bytes.push(
+                    u8::from_str_radix(std::str::from_utf8(&b[i..i + 2]).unwrap(), 16).unwrap(),
+                );
+            }
+            let text = String::from_utf8(bytes).unwrap();
+            let text = text.trim_end_matches('\n').to_string();
+            match rec["dir"].as_str().unwrap() {
+                "c2s" => pending_req = Some(text),
+                "s2c" => {
+                    let req = pending_req.take().expect("s2c without preceding c2s");
+                    let (actual, _ok) = svc.handle_line(&req).await;
+                    assert_eq!(actual.as_bytes(), text.as_bytes());
+                }
+                other => panic!("unexpected direction {other}"),
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn ids_golden_0001_certify_online_replay_matches_byte_for_byte() {
+        let svc = svc_with_account("hero").await;
+        assert_jsonl_replay(
+            &svc,
+            include_str!("../../../tests/replay/login/ids_0001_certify_online.jsonl"),
+        )
+        .await;
+    }
+
+    #[tokio::test]
+    async fn ids_golden_0002_errors_replay_matches_byte_for_byte() {
+        let svc = svc_with_account("hero").await;
+        assert_jsonl_replay(
+            &svc,
+            include_str!("../../../tests/replay/login/ids_0002_errors.jsonl"),
+        )
+        .await;
+    }
 }
