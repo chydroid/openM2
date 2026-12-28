@@ -622,7 +622,10 @@ mod tests {
                 })
             })
             .collect();
-        assert_eq!(specs, expected_specs, "CENTER_JSON 必须与 service_specs(None) 一致");
+        assert_eq!(
+            specs, expected_specs,
+            "CENTER_JSON 必须与 service_specs(None) 一致"
+        );
     }
 
     #[test]
