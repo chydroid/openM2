@@ -8,6 +8,7 @@ pub mod backend;
 pub mod config;
 pub mod forward;
 pub mod guard;
+pub mod lfm2_bridge;
 pub mod login;
 
 pub use backend::{BackendPool, PoolStats};

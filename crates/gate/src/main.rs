@@ -75,6 +75,38 @@ async fn main() {
         );
         std::process::exit(2);
     }
+    if args.iter().any(|a| a == "--lfm2") {
+        let up = match upstream {
+            Some(u) => u,
+            None => {
+                eprintln!("openm2-gate --lfm2 requires --upstream");
+                std::process::exit(2);
+            }
+        };
+        let bridge_cfg = openm2_gate::lfm2_bridge::Lfm2BridgeConfig {
+            listen: cfg.listen.clone(),
+            upstream: up,
+            gate_password: arg("--gate-password"),
+        };
+        match openm2_gate::lfm2_bridge::serve(
+            bridge_cfg,
+            std::sync::Arc::new(std::sync::Mutex::new(
+                openm2_gate::lfm2_bridge::SlotTable::new(),
+            )),
+        )
+        .await
+        {
+            Ok(addr) => {
+                println!("openm2-gate[lfm2] listening on {addr}");
+                tokio::signal::ctrl_c().await.ok();
+            }
+            Err(e) => {
+                eprintln!("openm2-gate --lfm2 start failed: {e}");
+                std::process::exit(1);
+            }
+        }
+        return;
+    }
     let result = match upstream {
         Some(up) => {
             let read_opt = |p: Option<String>| -> String {

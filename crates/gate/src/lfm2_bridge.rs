@@ -1,0 +1,207 @@
+//! RunGate ↔ LFM2 M2 兼容桥接（`0xaa55aa55` 外层 + `w_a=12` 口令 + `w_a=5` 业务帧）。
+//!
+//! 线格式证据见 `docs/protocol/m2.md` §5：
+//! - 上行外层 `arg0(+4)` = 会话句柄，`arg2(+0xc)` = 1-based 槽号，正文 = 16B 原始小端
+//!   `MessageHeader` + 负载；RunGate 下行侧使用外层 `word1(+8)` 作为 `<1000` 的网关会话槽索引
+//!   （`0x49f1c2`/`0x49f214..0x49f234`）。
+//! - 客户端侧仍沿用 `#` + 22 字符 6-bit 头 + 负载 + `!`（`ClientFrame`）。未做实机互通前，
+//!   本模块只负责透明字节桥接，不臆造 `ident` 业务语义。
+
+use std::collections::HashMap;
+use std::io;
+use std::sync::{Arc, Mutex};
+
+use openm2_proto::{
+    BackendFrameDecoder, ClientFrame, FrameScanner, client_wire_to_up_frame, down_frame_gate_slot,
+    parse_session_message_frame, password_frame,
+};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::{TcpListener, TcpStream};
+
+/// RunGate 侧槽索引上限（`0x49f21c cmp $0x3e8`）。
+pub const GATE_SLOT_CAP: u16 = 1000;
+
+/// 多客户端共享的槽号/句柄分配表；纯内存、无 I/O，便于独立验证。
+#[derive(Debug, Default)]
+pub struct SlotTable {
+    next_handle: i32,
+    by_slot: HashMap<u16, i32>,
+}
+
+impl SlotTable {
+    pub fn new() -> Self {
+        Self {
+            next_handle: 1,
+            by_slot: HashMap::new(),
+        }
+    }
+
+    pub fn allocate(&mut self) -> Option<(u16, i32)> {
+        let slot = (0..GATE_SLOT_CAP).find(|s| !self.by_slot.contains_key(s))?;
+        let handle = self.next_handle;
+        self.next_handle = self.next_handle.saturating_add(1);
+        self.by_slot.insert(slot, handle);
+        Some((slot, handle))
+    }
+
+    pub fn release(&mut self, slot: u16) {
+        self.by_slot.remove(&slot);
+    }
+
+    pub fn handle_of(&self, slot: u16) -> Option<i32> {
+        self.by_slot.get(&slot).copied()
+    }
+}
+
+/// 校验并构造上行 `w_a=5` 帧；槽号超出 RunGate 范围时返回 `None`。
+pub fn build_upstream(
+    gate_slot: u16,
+    session_handle: i32,
+    client_wire: &[u8],
+) -> Result<Option<Vec<u8>>, openm2_proto::ProtoError> {
+    if gate_slot >= GATE_SLOT_CAP {
+        return Ok(None);
+    }
+    Ok(Some(client_wire_to_up_frame(
+        session_handle,
+        i32::from(gate_slot) + 1,
+        client_wire,
+    )?))
+}
+
+/// 将下行后端帧还原为发往客户端的 `#…!` 字节；非 `w_a=5` 或槽号越界时返回 `Ok(None)`。
+pub fn build_downstream_client_wire(
+    backend_frame: &[u8],
+) -> Result<Option<(u16, Vec<u8>)>, openm2_proto::ProtoError> {
+    let Some(slot) = down_frame_gate_slot(backend_frame)? else {
+        return Ok(None);
+    };
+    if slot >= GATE_SLOT_CAP {
+        return Ok(None);
+    }
+    let Some(msg) = parse_session_message_frame(backend_frame)? else {
+        return Ok(None);
+    };
+    let wire = ClientFrame::new(msg.header, msg.payload).to_wire();
+    Ok(Some((slot, wire)))
+}
+
+fn invalid_data(e: impl std::fmt::Display) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, e.to_string())
+}
+
+/// LFM2 桥接服务配置。
+#[derive(Debug, Clone)]
+pub struct Lfm2BridgeConfig {
+    pub listen: String,
+    pub upstream: String,
+    pub gate_password: Option<String>,
+}
+
+/// 启动桥接服务，返回监听地址；每个客户端连接对应一条到 M2 上游的连接。
+pub async fn serve(
+    config: Lfm2BridgeConfig,
+    slots: Arc<Mutex<SlotTable>>,
+) -> io::Result<std::net::SocketAddr> {
+    let listener = TcpListener::bind(&config.listen).await?;
+    let local = listener.local_addr()?;
+    tokio::spawn(async move {
+        while let Ok((stream, _)) = listener.accept().await {
+            let cfg = config.clone();
+            let slots = slots.clone();
+            tokio::spawn(async move {
+                let _ = handle_client(stream, &cfg, &slots).await;
+            });
+        }
+    });
+    Ok(local)
+}
+
+async fn handle_client(
+    stream: TcpStream,
+    cfg: &Lfm2BridgeConfig,
+    slots: &Arc<Mutex<SlotTable>>,
+) -> io::Result<()> {
+    let up = TcpStream::connect(&cfg.upstream).await?;
+    let (slot, handle) = slots
+        .lock()
+        .unwrap()
+        .allocate()
+        .ok_or_else(|| io::Error::new(io::ErrorKind::ResourceBusy, "no free gate slot"))?;
+    let result = run_pipe(stream, up, slot, handle, cfg.gate_password.as_deref()).await;
+    slots.lock().unwrap().release(slot);
+    result
+}
+
+async fn run_pipe(
+    stream: TcpStream,
+    up: TcpStream,
+    gate_slot: u16,
+    handle: i32,
+    password: Option<&str>,
+) -> io::Result<()> {
+    let (mut cr, mut cw) = stream.into_split();
+    let (mut ur, mut uw) = up.into_split();
+    if let Some(pw) = password.filter(|p| !p.is_empty()) {
+        uw.write_all(&password_frame(pw)).await?;
+    }
+    let mut cbuf = [0u8; 8192];
+    let mut ubuf = [0u8; 8192];
+    let mut scanner = FrameScanner::new();
+    let mut decoder = BackendFrameDecoder::default();
+    loop {
+        tokio::select! {
+            n = cr.read(&mut cbuf) => {
+                let n = n?;
+                if n == 0 { return Ok(()); }
+                for wire in scanner.feed(&cbuf[..n]) {
+                    if let Some(up_frame) = build_upstream(gate_slot, handle, &wire).map_err(invalid_data)? {
+                        uw.write_all(&up_frame).await?;
+                    }
+                }
+            }
+            n = ur.read(&mut ubuf) => {
+                let n = n?;
+                if n == 0 { return Ok(()); }
+                decoder.push(&ubuf[..n]);
+                while let Some(frame) = decoder.next_frame().map_err(invalid_data)? {
+                    if let Some((dst_slot, client_wire)) =
+                        build_downstream_client_wire(&frame).map_err(invalid_data)?
+                        && dst_slot == gate_slot
+                    {
+                        cw.write_all(&client_wire).await?;
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use openm2_proto::{MessageHeader, session_down_frame};
+
+    #[test]
+    fn slot_table_and_bridge_roundtrip() {
+        let mut t = SlotTable::new();
+        let (s0, h0) = t.allocate().unwrap();
+        let (s1, h1) = t.allocate().unwrap();
+        assert_eq!((s0, s1), (0, 1));
+        assert_ne!(h0, h1);
+
+        let wire = ClientFrame::new(MessageHeader::new(2005), b"hi").to_wire();
+        let up = build_upstream(s0, h0, &wire).unwrap().unwrap();
+        assert!(build_upstream(GATE_SLOT_CAP, h0, &wire).unwrap().is_none());
+
+        let parsed = parse_session_message_frame(&up).unwrap().unwrap();
+        assert_eq!(parsed.session_handle, h0);
+        assert_eq!(parsed.session_slot, i32::from(s0) + 1);
+        let down = session_down_frame(s0, h0, &parsed.header, &parsed.payload);
+        let (dst, client_wire) = build_downstream_client_wire(&down).unwrap().unwrap();
+        assert_eq!(dst, s0);
+        assert_eq!(client_wire, wire);
+        t.release(s0);
+        assert_eq!(t.allocate().unwrap().0, s0);
+    }
+}
