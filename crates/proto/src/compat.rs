@@ -273,6 +273,47 @@ pub fn parse_session_message_frame(
     }))
 }
 
+/// 构造 M2 → RunGate 下行 `w_a=5` 帧：外层 `word1` 为网关侧 0-based 会话槽索引（`< 1000`，
+/// RunGate `0x49f214..0x49f22b`），`arg0` 为会话句柄（与槽 `+0x34` 校验同源），正文同上为
+/// 16B `MessageHeader` + 负载（RunGate `0x49e427..0x49e445` 与 `0x49f25e..0x49f39f`）。
+pub fn session_down_frame(
+    gate_slot: u16,
+    session_handle: i32,
+    header: &MessageHeader,
+    payload: &[u8],
+) -> Vec<u8> {
+    let mut body = Vec::with_capacity(HEADER_LEN + payload.len());
+    body.extend_from_slice(&header.to_bytes());
+    body.extend_from_slice(payload);
+    let mut frame = make_frame(W_A_SESSION_MESSAGE, session_handle, &body, false);
+    frame[8..10].copy_from_slice(&gate_slot.to_le_bytes());
+    frame
+}
+
+/// 从 `w_a=5` 下行帧提取网关侧 0-based 会话槽索引（`word1`）；非 `w_a=5` 返回 `Ok(None)`。
+pub fn down_frame_gate_slot(frame: &[u8]) -> Result<Option<u16>, ProtoError> {
+    let hdr = BackendOuterHeader::from_bytes(frame)?;
+    if hdr.w_a != W_A_SESSION_MESSAGE {
+        return Ok(None);
+    }
+    Ok(Some(hdr.word1))
+}
+
+/// 将客户端 `#`+22字符6-bit头+负载+`!` 帧转为 RunGate → M2 上行 `w_a=5` 帧。
+pub fn client_wire_to_up_frame(
+    session_handle: i32,
+    session_slot: i32,
+    client_wire: &[u8],
+) -> Result<Vec<u8>, ProtoError> {
+    let cf = crate::frame::ClientFrame::from_wire(client_wire)?;
+    Ok(session_message_frame(
+        session_handle,
+        session_slot,
+        &cf.header,
+        &cf.body,
+    ))
+}
+
 /// M2 侧握手裁决器：同时负责口令校验与网关最低版本校验（双向「不配套」口径）。
 #[derive(Debug, Clone)]
 pub struct Lfm2CompatM2Peer {
