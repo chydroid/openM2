@@ -227,7 +227,14 @@ async fn run_pipe(
     let mut client_eof = false;
     let mut up_eof = false;
     loop {
-        if client_eof && up_eof {
+        if client_eof {
+            // 单客户端-单上游连接模型：客户端断开后上游 M2 只移除会话、不关闭共享/独立 TCP（`0xda65ca`），
+            // 因此必须在此主动结束 run_pipe，由 handle_client 释放 gate_slot 并 drop `up` 关闭上游连接，
+            // 否则 up_eof 永不到达会导致槽位与 TCP 永久挂起。
+            if !up_eof {
+                uw.write_all(&session_close_frame(handle)).await?;
+                uw.shutdown().await?;
+            }
             return Ok(());
         }
         tokio::select! {
@@ -238,11 +245,6 @@ async fn run_pipe(
                 let n = n?;
                 if n == 0 {
                     client_eof = true;
-                    // 原版 RunGate `0x49d765..0x49d77c`：客户端断开且已发 `w_a=1` 时上报 `w_a=2`。
-                    if !up_eof {
-                        uw.write_all(&session_close_frame(handle)).await?;
-                        uw.shutdown().await?;
-                    }
                     continue;
                 }
                 for wire in scanner.feed(&cbuf[..n]) {

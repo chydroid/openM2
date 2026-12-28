@@ -195,9 +195,10 @@ async fn bridge_session_lifecycle_open_ack_business_and_close() {
         .expect("w_a=2 close report timeout");
     });
 
+    let slots = std::sync::Arc::new(std::sync::Mutex::new(SlotTable::new()));
     let gate_addr = serve_gate(
         Lfm2BridgeConfig::new("127.0.0.1:0".into(), upstream_addr.to_string(), None),
-        std::sync::Arc::new(std::sync::Mutex::new(SlotTable::new())),
+        slots.clone(),
     )
     .await
     .expect("start gate bridge");
@@ -215,6 +216,19 @@ async fn bridge_session_lifecycle_open_ack_business_and_close() {
         .await
         .expect("lifecycle upstream timeout")
         .expect("lifecycle upstream ok");
+
+    // 上游未主动关闭 TCP 时，桥接也应在客户端断开后回收槽位并关闭上游连接。
+    let mut slot_released = false;
+    tokio::time::timeout(Duration::from_secs(3), async {
+        while !slot_released {
+            slot_released = slots.lock().unwrap().handle_of(0).is_none();
+            if !slot_released {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        }
+    })
+    .await
+    .expect("gate slot not released after client EOF");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
