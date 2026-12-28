@@ -13,7 +13,8 @@ use std::sync::{Arc, Mutex};
 
 use openm2_proto::{
     BackendFrameDecoder, ClientFrame, FrameScanner, GateCompatAction, Lfm2CompatGatePeer,
-    client_wire_to_up_frame, down_frame_gate_slot, parse_session_message_frame, password_frame,
+    client_wire_to_up_frame, down_frame_gate_slot, heartbeat_frame, parse_session_message_frame,
+    password_frame,
 };
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
@@ -166,12 +167,16 @@ async fn run_pipe(
                 if n == 0 { return Ok(()); }
                 decoder.push(&ubuf[..n]);
                 while let Some(frame) = decoder.next_frame().map_err(invalid_data)? {
-                    if let GateCompatAction::UpdateRequired { min_version, .. } =
-                        compat_peer.on_m2_frame(&frame).map_err(invalid_data)?
-                    {
-                        return Err(invalid_data(format!(
-                            "M2 requires gate version >= {min_version}"
-                        )));
+                    match compat_peer.on_m2_frame(&frame).map_err(invalid_data)? {
+                        GateCompatAction::UpdateRequired { min_version, .. } => {
+                            return Err(invalid_data(format!(
+                                "M2 requires gate version >= {min_version}"
+                            )));
+                        }
+                        GateCompatAction::Heartbeat => {
+                            uw.write_all(&heartbeat_frame()).await?;
+                        }
+                        _ => {}
                     }
                     if let Some((dst_slot, client_wire)) =
                         build_downstream_client_wire(&frame).map_err(invalid_data)?
@@ -211,5 +216,15 @@ mod tests {
         assert_eq!(client_wire, wire);
         t.release(s0);
         assert_eq!(t.allocate().unwrap().0, s0);
+    }
+
+    #[test]
+    fn m2_heartbeat_produces_gate_heartbeat_reply() {
+        let peer = Lfm2CompatGatePeer::new(0);
+        assert_eq!(
+            peer.on_m2_frame(&heartbeat_frame()).unwrap(),
+            GateCompatAction::Heartbeat
+        );
+        assert_eq!(heartbeat_frame().len(), openm2_proto::BACKEND_HEADER_LEN);
     }
 }

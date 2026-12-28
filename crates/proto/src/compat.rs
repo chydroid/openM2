@@ -36,6 +36,8 @@ pub const W_A_PASSWORD_CHECK: u16 = 12;
 pub const W_A_VERSION_MISMATCH: u16 = 15;
 /// 配置块同步子类型（索引 16 → VA `0x49e5e0`）。
 pub const W_A_CONFIG_SYNC: u16 = 16;
+/// 后端心跳子类型（分派表索引 7 → VA `0x49e208`：刷新时间戳并回送 20B 空参数 `w_a=7`）。
+pub const W_A_HEARTBEAT: u16 = 7;
 /// RunGate → M2 客户端业务消息上行子类型（M2 收包分派 `0xda645d..0xda6464` → `0xda6806`）。
 pub const W_A_SESSION_MESSAGE: u16 = 5;
 /// 口令串相对正文起点的固定偏移（`0x49e5b4 add edx,0x10`）。
@@ -156,6 +158,8 @@ pub enum GateCompatAction {
     UpdateRequired { min_version: i32, message: String },
     /// 收到合法 44 字节配置同步块（`w_a=16`）。
     ConfigSync([u8; CONFIG_SYNC_LEN]),
+    /// 收到 M2 心跳帧（`w_a=7`），调用方须回送 `heartbeat_frame()`。
+    Heartbeat,
 }
 
 fn make_frame(w_a: u16, arg0: i32, body: &[u8], negative_len: bool) -> Vec<u8> {
@@ -212,6 +216,11 @@ pub fn version_mismatch_frame(min_gate_version: i32) -> Vec<u8> {
 /// 构造配置块同步帧（`w_a=16`）：`body_len = -44`（满足 `0x49e5e3` 负长度要求与 `0x49e5f8` 阈值）。
 pub fn config_sync_frame(block: &[u8; CONFIG_SYNC_LEN]) -> Vec<u8> {
     make_frame(W_A_CONFIG_SYNC, 0, block, true)
+}
+
+/// 构造后端心跳应答帧（`w_a=7`）：与 `0x49e23d..0x49e25f` 组包一致，仅魔数与 `w_a` 非零。
+pub fn heartbeat_frame() -> Vec<u8> {
+    make_frame(W_A_HEARTBEAT, 0, &[], false)
 }
 
 /// 从 20 字节外层帧中提取 `w_a=12` 口令：要求 `body_len > 16` 且口令区以 NUL 结尾（或到正文末尾）。
@@ -400,6 +409,7 @@ impl Lfm2CompatGatePeer {
                 buf.copy_from_slice(&body[..CONFIG_SYNC_LEN]);
                 Ok(GateCompatAction::ConfigSync(buf))
             }
+            W_A_HEARTBEAT => Ok(GateCompatAction::Heartbeat),
             _ => Ok(GateCompatAction::Ignore),
         }
     }
