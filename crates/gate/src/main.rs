@@ -75,7 +75,9 @@ async fn main() {
         );
         std::process::exit(2);
     }
-    if args.iter().any(|a| a == "--lfm2") {
+    // --mode sel 的 LFM2 网关↔后端封包为 `%O/%A/%X`（`ForwardGate` 原生格式）；
+    // `lfm2_bridge` 是 RunGate↔M2 的 `0xaa55aa55` 二进制桥，不能用于 sel。
+    if mode != "sel" && args.iter().any(|a| a == "--lfm2") {
         let up = match upstream {
             Some(u) => u,
             None => {
