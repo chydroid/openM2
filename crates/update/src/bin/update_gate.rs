@@ -6,6 +6,8 @@
 //! - 每条线路后台探活线程每 30s 发 12 字节 `0xad62c1c3`/`cmd=100` 探活帧并接收 `cmd=500`；
 //! - 登录器裸 TCP 连上即分配，回 `host|advertised_port`（无换行）后立即主动关闭；无线路可分配时不发字节直接断开。
 //! 附加参数：`--region <地区关键字>`（或环境变量 `OPENM2_GATE_REGION`，默认 `默认`）、`--probe-interval-ms <ms>`。
+//! 也可传 `--config <微端网关Config.ini>`：按 GBK 解析 `[Setup]` 的 `GateAddr`/`GatePort` 作为监听地址，
+//! 默认线路文件取该 `Config.ini` 同目录下的 `!serverinfo.txt`（位置参数显式指定 `serverinfo`/`listen` 时优先）。
 
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -18,10 +20,18 @@ use openm2_update::gate_lfm2::{
 };
 use openm2_update::{Allocator, DefaultRegion, parse_serverinfo};
 
-fn run_probe_worker(index: usize, engine: Arc<Mutex<GateEngine>>, interval_ms: u64, epoch: Instant) {
+fn run_probe_worker(
+    index: usize,
+    engine: Arc<Mutex<GateEngine>>,
+    interval_ms: u64,
+    epoch: Instant,
+) {
     let (host, port) = {
         let g = engine.lock().unwrap();
-        (g.lines[index].line.host.clone(), g.lines[index].line.probe_port)
+        (
+            g.lines[index].line.host.clone(),
+            g.lines[index].line.probe_port,
+        )
     };
     let addr = format!("{host}:{port}");
     let req = build_probe_request();
@@ -71,7 +81,12 @@ fn probe_session(
             last_send = Instant::now();
         }
         match sock.read(&mut buf) {
-            Ok(0) => return Err(std::io::Error::new(std::io::ErrorKind::UnexpectedEof, "closed")),
+            Ok(0) => {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::UnexpectedEof,
+                    "closed",
+                ));
+            }
             Ok(n) => {
                 dec.push(&buf[..n]);
                 while let Some(reply) = dec.next_reply() {
@@ -88,17 +103,40 @@ fn probe_session(
     }
 }
 
+fn read_config_listen(path: &str) -> Option<String> {
+    let bytes = std::fs::read(path).ok()?;
+    let (text, _, _) = encoding_rs::GBK.decode(&bytes);
+    let mut in_setup = false;
+    let mut addr = String::from("0.0.0.0");
+    let mut port: u16 = 7008;
+    for raw in text.lines() {
+        let line = raw.trim();
+        if line.starts_with('[') {
+            in_setup = line.eq_ignore_ascii_case("[Setup]");
+            continue;
+        }
+        if !in_setup || line.starts_with(';') || line.starts_with('#') {
+            continue;
+        }
+        if let Some((k, v)) = line.split_once('=') {
+            let key = k.trim();
+            let val = v.trim();
+            if key.eq_ignore_ascii_case("GateAddr") && !val.is_empty() {
+                addr = val.to_string();
+            } else if key.eq_ignore_ascii_case("GatePort") {
+                if let Ok(p) = val.parse::<u16>() {
+                    port = p;
+                }
+            }
+        }
+    }
+    Some(format!("{addr}:{port}"))
+}
+
 fn run_lfm2(args: &[String], positional: Vec<String>) {
-    let info_path = positional
-        .first()
-        .map(String::as_str)
-        .unwrap_or("!serverinfo.txt");
-    let listen = positional
-        .get(1)
-        .map(String::as_str)
-        .unwrap_or("0.0.0.0:7008");
     let mut region = std::env::var("OPENM2_GATE_REGION").unwrap_or_else(|_| "默认".to_string());
     let mut probe_interval_ms = PROBE_INTERVAL_MS;
+    let mut config_path: Option<String> = None;
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
@@ -114,11 +152,34 @@ fn run_lfm2(args: &[String], positional: Vec<String>) {
                 }
                 i += 1;
             }
+            "--config" => {
+                if let Some(v) = args.get(i + 1) {
+                    config_path = Some(v.clone());
+                }
+                i += 1;
+            }
             _ => {}
         }
         i += 1;
     }
-    let raw = std::fs::read(info_path).unwrap_or_else(|e| {
+    let default_info = config_path
+        .as_deref()
+        .and_then(|p| {
+            std::path::Path::new(p)
+                .parent()
+                .map(|d| d.join("!serverinfo.txt"))
+        })
+        .map(|p| p.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "!serverinfo.txt".to_string());
+    let info_path = positional.first().cloned().unwrap_or(default_info);
+    let cfg_listen = config_path.as_deref().and_then(read_config_listen);
+    let listen_owned = positional
+        .get(1)
+        .cloned()
+        .or(cfg_listen)
+        .unwrap_or_else(|| "0.0.0.0:7008".to_string());
+    let listen = listen_owned.as_str();
+    let raw = std::fs::read(&info_path).unwrap_or_else(|e| {
         eprintln!("read {info_path}: {e}");
         std::process::exit(1);
     });
@@ -138,10 +199,12 @@ fn run_lfm2(args: &[String], positional: Vec<String>) {
         std::thread::spawn(move || run_probe_worker(idx, e2, probe_interval_ms, epoch));
     }
     let ticker = Arc::clone(&engine);
-    std::thread::spawn(move || loop {
-        std::thread::sleep(Duration::from_millis(250));
-        let now = epoch.elapsed().as_millis() as u64;
-        ticker.lock().unwrap().tick(now);
+    std::thread::spawn(move || {
+        loop {
+            std::thread::sleep(Duration::from_millis(250));
+            let now = epoch.elapsed().as_millis() as u64;
+            ticker.lock().unwrap().tick(now);
+        }
     });
 
     let listener = TcpListener::bind(listen).unwrap_or_else(|e| {
@@ -173,7 +236,7 @@ fn main() {
     while i < args.len() {
         match args[i].as_str() {
             "--lfm2" => {}
-            "--region" | "--probe-interval-ms" => {
+            "--region" | "--probe-interval-ms" | "--config" => {
                 if lfm2_mode {
                     i += 1;
                     continue;
@@ -187,9 +250,18 @@ fn main() {
         run_lfm2(&args, positional);
         return;
     }
-    let info_path = positional.first().map(String::as_str).unwrap_or("serverinfo.txt");
-    let listen = positional.get(1).map(String::as_str).unwrap_or("0.0.0.0:7008");
-    let hd_window_ms: u64 = positional.get(2).and_then(|s| s.parse().ok()).unwrap_or(300_000);
+    let info_path = positional
+        .first()
+        .map(String::as_str)
+        .unwrap_or("serverinfo.txt");
+    let listen = positional
+        .get(1)
+        .map(String::as_str)
+        .unwrap_or("0.0.0.0:7008");
+    let hd_window_ms: u64 = positional
+        .get(2)
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(300_000);
     let text = std::fs::read_to_string(info_path).unwrap_or_else(|e| {
         eprintln!("read {info_path}: {e}");
         std::process::exit(1);

@@ -143,7 +143,9 @@ pub fn parse_serverinfo_text(text: &str) -> Vec<GateLine> {
         if line.is_empty() || line.starts_with(';') {
             continue;
         }
-        let Some(colon) = line.find(':') else { continue };
+        let Some(colon) = line.find(':') else {
+            continue;
+        };
         let after_colon = &line[colon + 1..];
         let Some(sp_rel) = after_colon.find(' ') else {
             continue;
@@ -160,7 +162,9 @@ pub fn parse_serverinfo_text(text: &str) -> Vec<GateLine> {
             Some(tp) => (&tail[..tp], &tail[tp + 1..]),
             None => (tail, "0"),
         };
-        let keyword = kw_raw.trim_matches(|c: char| (c as u32) <= 0x20).to_string();
+        let keyword = kw_raw
+            .trim_matches(|c: char| (c as u32) <= 0x20)
+            .to_string();
         // 原版 StrToIntDef(type_str, 0)，仅当显式给出时取整数值。
         let line_type = ty_str.trim().parse::<i32>().unwrap_or(0);
         out.push(GateLine {
@@ -251,7 +255,11 @@ impl GateEngine {
             hd_started_ms: 0,
             cycle_started_ms: now_ms,
             offline_fault_count: 0,
-            rng: if seed == 0 { 0x9e37_79b9_7f4a_7c15 } else { seed },
+            rng: if seed == 0 {
+                0x9e37_79b9_7f4a_7c15
+            } else {
+                seed
+            },
         }
     }
 
@@ -320,8 +328,7 @@ impl GateEngine {
             .iter()
             .filter(|e| {
                 !e.status.online
-                    && e
-                        .status
+                    && e.status
                         .offline_since_ms
                         .is_some_and(|since| now_ms.saturating_sub(since) >= HD_OFFLINE_MIN_MS)
             })
@@ -391,7 +398,10 @@ mod tests {
     fn probe_frame_roundtrip() {
         let req = build_probe_request();
         assert_eq!(req.len(), 12);
-        assert_eq!(u32::from_le_bytes(req[0..4].try_into().unwrap()), 0xad62_c1c3);
+        assert_eq!(
+            u32::from_le_bytes(req[0..4].try_into().unwrap()),
+            0xad62_c1c3
+        );
         assert_eq!(u16::from_le_bytes(req[4..6].try_into().unwrap()), 100);
         let rep = build_probe_reply(0x1234, 7009);
         assert_eq!(
@@ -450,11 +460,7 @@ mod tests {
     #[test]
     fn allocate_tiers_and_reply() {
         // 未学到端口前不可分配
-        let mut cold = GateEngine::new(
-            parse_serverinfo_text("10.0.0.1:7009 电信\n"),
-            0,
-            7,
-        );
+        let mut cold = GateEngine::new(parse_serverinfo_text("10.0.0.1:7009 电信\n"), 0, 7);
         cold.on_probe_connected(0);
         assert_eq!(cold.assign("广东电信", 0), None);
         cold.on_probe_reply(

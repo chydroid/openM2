@@ -181,8 +181,7 @@ impl FrameDecoder {
         if self.buf.len() < crate::gate_lfm2::PROBE_LEN {
             return Some(false);
         }
-        if u16::from_le_bytes(self.buf[4..6].try_into().ok()?) != crate::gate_lfm2::PROBE_CMD_REQ
-        {
+        if u16::from_le_bytes(self.buf[4..6].try_into().ok()?) != crate::gate_lfm2::PROBE_CMD_REQ {
             return None;
         }
         self.buf.drain(..crate::gate_lfm2::PROBE_LEN);
@@ -369,15 +368,22 @@ impl Lfm2Session {
         out.bytes.extend_from_slice(&frame.to_bytes());
     }
 
-    pub fn feed_with_tick(&mut self, bytes: &[u8], now_ms: u64, now_tick: u32, out: &mut SessionOutput) {
+    pub fn feed_with_tick(
+        &mut self,
+        bytes: &[u8],
+        now_ms: u64,
+        now_tick: u32,
+        out: &mut SessionOutput,
+    ) {
         self.decoder.push(bytes);
         loop {
             match self.decoder.consume_probe_request() {
                 Some(true) => {
-                    out.bytes.extend_from_slice(&crate::gate_lfm2::build_probe_reply(
-                        now_tick as u16,
-                        self.cfg.advertise_port,
-                    ));
+                    out.bytes
+                        .extend_from_slice(&crate::gate_lfm2::build_probe_reply(
+                            now_tick as u16,
+                            self.cfg.advertise_port,
+                        ));
                     continue;
                 }
                 Some(false) => break,

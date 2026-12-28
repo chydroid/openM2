@@ -158,9 +158,10 @@ OpenM2 行为规格（默认自研文本模式）：
   - `openm2-update-srv` 新增 `--advertise-port <port>`：显式指定探活应答 `+8` 回报给网关的下发端口（默认取监听地址端口）。
 - 网关 CLI：
   ```text
-  openm2-update-gate <serverinfo.txt> <listen_addr> --lfm2 [--region <地区关键字>] [--probe-interval-ms <ms>]
+  openm2-update-gate [serverinfo.txt] [listen_addr] --lfm2 [--config <Config.ini>] [--region <地区关键字>] [--probe-interval-ms <ms>]
   ```
   - `--lfm2` 开启原版兼容模式（`serverinfo.txt` 默认 `!serverinfo.txt`，GBK 解码），默认监听 `0.0.0.0:7008`；
+  - `--config <微端网关Config.ini>` 按 GBK 解析 `[Setup]` 的 `GateAddr`/`GatePort` 作为监听地址，未显式给出 `serverinfo` 位置参数时默认读取 `Config.ini` 同目录的 `!serverinfo.txt`；
   - 后台每线路探活线程（断线 2s 重连，默认每 30s 发探活帧）+ 250ms 高防定时器；客户端连上即发 `host|advertised_port` 并关闭。
   - 不传 `--lfm2` 时保持原有 `openm2` 自有文本协议行为不变。
 - **边界说明**：未内置 QQWry 库（避免版权数据入库）；未与原版登录器做实机联调，`F11.7` 继续保持未勾选。待集中测试阶段统一运行单测与回环联测。
