@@ -151,3 +151,34 @@ async fn wa7_heartbeat_answered_only_after_auth() {
     assert_eq!(n, openm2_proto::BACKEND_HEADER_LEN);
     assert_eq!(probe[10..12], openm2_proto::W_A_HEARTBEAT.to_le_bytes());
 }
+
+#[tokio::test]
+async fn stale_disconnect_keeps_rebound_route() {
+    let cfg = Lfm2BackendConfig::new(None);
+    let (addr, hub) = serve(cfg, "127.0.0.1:0", |_hub, _sm| {}).await.unwrap();
+
+    let mut s1 = TcpStream::connect(addr).await.unwrap();
+    s1.write_all(&session_message_frame(42, 1, &sample_header(), b"a"))
+        .await
+        .unwrap();
+    tokio::time::sleep(Duration::from_millis(80)).await;
+    assert_eq!(hub.session_count(), 1);
+
+    let mut s2 = TcpStream::connect(addr).await.unwrap();
+    s2.write_all(&session_message_frame(42, 2, &sample_header(), b"b"))
+        .await
+        .unwrap();
+    tokio::time::sleep(Duration::from_millis(80)).await;
+
+    drop(s1);
+    tokio::time::sleep(Duration::from_millis(120)).await;
+    assert_eq!(
+        hub.session_count(),
+        1,
+        "old connection removed rebound route"
+    );
+    assert!(
+        hub.send_to_session(42, &sample_header(), b"ping"),
+        "rebound route should still deliver via second connection"
+    );
+}

@@ -49,6 +49,16 @@ fn invalid_data(e: openm2_proto::ProtoError) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, e.to_string())
 }
 
+fn remove_owned_route(
+    routes: &mut HashMap<i32, SessionRoute>,
+    handle: i32,
+    tx: &mpsc::UnboundedSender<Vec<u8>>,
+) {
+    if routes.get(&handle).is_some_and(|r| r.tx.same_channel(tx)) {
+        routes.remove(&handle);
+    }
+}
+
 struct SessionRoute {
     gate_slot: u16,
     tx: mpsc::UnboundedSender<Vec<u8>>,
@@ -212,14 +222,16 @@ where
                     let _ = tx.send(notice_frame);
                     // handle_conn 返回即 abort 写任务，留出短暂窗口让通知帧先发出。
                     tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+                    let mut routes = hub.routes.lock().unwrap();
                     for h in &bound_handles {
-                        hub.routes.lock().unwrap().remove(h);
+                        remove_owned_route(&mut routes, *h, tx);
                     }
                     return Ok(());
                 }
                 M2Action::RejectPassword => {
+                    let mut routes = hub.routes.lock().unwrap();
                     for h in &bound_handles {
-                        hub.routes.lock().unwrap().remove(h);
+                        remove_owned_route(&mut routes, *h, tx);
                     }
                     return Ok(());
                 }
@@ -228,7 +240,7 @@ where
     }
     let mut routes = hub.routes.lock().unwrap();
     for h in bound_handles {
-        routes.remove(&h);
+        remove_owned_route(&mut routes, h, tx);
     }
     Ok(())
 }
