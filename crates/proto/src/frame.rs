@@ -177,8 +177,8 @@ pub fn gateway_close(conn_id: u32) -> Vec<u8> {
     format!("%X{conn_id}$").into_bytes()
 }
 
-/// 解析网关链路数据帧（`%A<cid>/#1…!$` 或后端下发 `%<cid>/#…!$`），返回 (conn_id, `#…!` 内层帧)。
-/// 非数据帧（如 `%O…$`/`%X…$`）返回 None。
+/// 解析网关链路数据帧（`%A<cid>/#1…!$` 或后端下发 `%<cid>/#…!$`，输入可省 `%`/`$`），
+/// 返回 (conn_id, 不含 `#`/`!` 定界符的内层负载)。非数据帧（如 `%O…$`/`%X…$`）返回 None。
 pub fn gateway_unwrap(wire: &[u8]) -> Option<(u32, Vec<u8>)> {
     let text = std::str::from_utf8(wire).ok()?.trim();
     let text = text.strip_prefix('%').unwrap_or(text);
@@ -186,23 +186,15 @@ pub fn gateway_unwrap(wire: &[u8]) -> Option<(u32, Vec<u8>)> {
     if let Some(rest) = text.strip_prefix('A') {
         let (conn, payload) = rest.split_once("/#1")?;
         let conn_id: u32 = conn.parse().ok()?;
+        let payload = payload.strip_prefix('#').unwrap_or(payload);
         let payload = payload.strip_suffix('!').unwrap_or(payload);
-        let mut inner = Vec::with_capacity(payload.len() + 2);
-        inner.push(FRAME_START);
-        inner.extend_from_slice(payload.as_bytes());
-        inner.push(FRAME_END);
-        return Some((conn_id, inner));
+        return Some((conn_id, payload.as_bytes().to_vec()));
     }
     let (conn, frame) = text.split_once('/')?;
     let conn_id: u32 = conn.parse().ok()?;
-    if !frame.starts_with('#') {
-        return None;
-    }
-    let mut inner = frame.as_bytes().to_vec();
-    if inner.last() != Some(&FRAME_END) {
-        inner.push(FRAME_END);
-    }
-    Some((conn_id, inner))
+    let frame = frame.strip_prefix('#')?;
+    let frame = frame.strip_suffix('!').unwrap_or(frame);
+    Some((conn_id, frame.as_bytes().to_vec()))
 }
 
 #[cfg(test)]
@@ -313,7 +305,7 @@ mod tests {
         assert!(text.ends_with("!$"));
         let (conn, back) = gateway_unwrap(&wrapped).unwrap();
         assert_eq!(conn, 7);
-        assert_eq!(back, inner);
+        assert_eq!(back, inner[1..inner.len() - 1].to_vec());
         assert!(gateway_unwrap(b"garbage").is_none());
     }
 }

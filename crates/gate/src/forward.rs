@@ -65,10 +65,14 @@ impl ForwardGate {
             let routes2 = self.routes.clone();
             self.pool
                 .start(
-                    move |conn, inner| {
+                    move |conn, payload| {
                         let h = routes.lock().unwrap().get(&conn).cloned();
                         if let Some(h) = h {
-                            let _ = h.send(inner);
+                            let mut framed = Vec::with_capacity(payload.len() + 2);
+                            framed.push(b'#');
+                            framed.extend_from_slice(&payload);
+                            framed.push(b'!');
+                            let _ = h.send(framed);
                         }
                     },
                     move || {

@@ -69,14 +69,9 @@ impl SelRequest {
     }
 
     /// 封装为 SelGate 网关转发帧 `%A<cid>/#1<22字符头><正文>!$`
-    /// （`gateway_wrap` 产出 `A<cid>/#1…!`，此处补齐 `%` 前缀与 `$` 后缀，
-    /// 并剥去内层帧定界符）。
+    /// （与 `gateway_wrap` 输出完全一致）。
     pub fn to_gateway_wire(&self, conn_id: u32) -> Vec<u8> {
-        let wire = self.to_wire();
-        let mut out = vec![b'%'];
-        out.extend_from_slice(&gateway_wrap(conn_id, &wire[1..wire.len() - 1]));
-        out.push(b'$');
-        out
+        gateway_wrap(conn_id, &self.to_wire())
     }
 }
 
