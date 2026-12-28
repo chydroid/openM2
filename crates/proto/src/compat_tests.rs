@@ -89,7 +89,14 @@ fn gate_control_subtypes_parse_and_bounds() {
             assert_eq!((gate_slot, handle), (10, 99));
             assert_eq!(delay_ms, DELAYED_CLOSE_DELAY_MS);
             assert_eq!(
-                (header.recog, header.param, header.ident, header.w_a, header.w_b, header.w_c),
+                (
+                    header.recog,
+                    header.param,
+                    header.ident,
+                    header.w_a,
+                    header.w_b,
+                    header.w_c
+                ),
                 (0, 0, KICK_NOTICE_IDENT, KICK_NOTICE_W_A, 0, KICK_NOTICE_W_C)
             );
             assert_eq!(body, KICK_NOTICE_GBK);
