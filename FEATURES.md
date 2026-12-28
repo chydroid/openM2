@@ -128,7 +128,7 @@
 
 ## F8 日志服务（LogDataServer → openm2-log）
 
-- [x] F8.1 :10000 接收（原生 JSON-lines 链路；`.nlf` 落盘二进制解析/编码/流式解码/入库已实现，原 LogDataServer 在线网络直连仍延后，log.md §1.2） | tests: replay/log/0001_ingest.jsonl（实机回放 ok=true+查库 3 条）, log::receiver::tests, log::nlf::tests | P3-T04
+- [x] F8.1 :10000 接收（原生 JSON-lines TCP 链路；`.nlf` 落盘二进制解析/编码/流式解码/入库已实现；原版在线 UDP `:10000` tab 分隔 GBK 报文解析与接收兼容由 `lfm2_udp` 实现，未做实机 M2 发包联调，log.md §1.2/§1.3） | tests: replay/log/0001_ingest.jsonl（实机回放 ok=true+查库 3 条）, log::receiver::tests, log::nlf::tests, log::lfm2_udp::tests | P3-T04
 - [x] F8.2 日志分类存储（登录/交易/聊天/物品流转/元宝） | tests: log::store::tests（insert_roundtrip/file_db_migration_replayable） | P3-T04
 - [x] F8.3 多条件查询 API + 契约测试 | tests: log::store::tests::query_contract_multi_condition_and_time_range, limit_default_and_cap | P3-T04
 - [x] F8.4 ServerList.txt 远程查询兼容（listsrv :1923 等价服务；原工具实连延后） | tests: listsrv::tests::tcp_serve_roundtrip, listsrv::tests::parse_entries_and_group_header, listsrv::tests::listdir_hot_reload | P3-T04

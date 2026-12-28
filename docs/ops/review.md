@@ -18,7 +18,7 @@ OpenM2 是 LFM2（传奇服务端全家桶）的**净室 Rust 重写**。本轮�
 | P0 | 地基与验证门 | done-with-deferrals | workspace 脚手架、三 OS CI 矩阵、Gate-0 冒烟、回放器 | 远端 CI 实跑、ADR/login.md 评审 |
 | P1 | 垂直切片：登录到库 | done-with-deferrals | proto/net/db/login/gate/center 雏形、bot v1 | P1-T09 实机验收（bot 替代） |
 | P2 | 进入游戏世界 | done-with-deferrals | m2 actor、选角/移动/聊天、bot v2、UI 两页 | M2 ident 表、T02/T10 混合互通、T12 实机 |
-| P3 | 数据与日志完备 | done-with-deferrals | SQLite 单后端、moderation、离线挂机、log 服务、center v1 | `.nlf` 落盘解析/导入已支持（`log::nlf`）；原 LogDataServer 在线网络直连与远程查询仍延后 |
+| P3 | 数据与日志完备 | done-with-deferrals | SQLite 单后端、moderation、离线挂机、log 服务、center v1 | `.nlf` 落盘解析/导入（`log::nlf`）与原版在线 UDP 报文解析/接收（`log::lfm2_udp`）已实现；实机 M2 联调与远程查询（F8.4）仍延后 |
 | P4 | 脚本引擎与 NPC | done-with-deferrals | 命令矩阵 100%、DSL/VM、Rhai、WASM 插件 | 脚本生态实机验收 |
 | P5 | 战斗与周边服务 | done-with-deferrals | 战斗/物品/社交/行会、update/listsrv/launchgen | 微端/登录器实机联调 |
 | P6 | 高级功能与工具链 | 基本完成 | 城堡/跨服/英雄/元宝/合区/convert-dbc、FEATURES 冲刺 | F13 客户端 C 轨已 20/20 验收（实机冒烟待用户窗口） |
