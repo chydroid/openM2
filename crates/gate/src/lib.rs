@@ -14,5 +14,5 @@ pub mod login;
 pub use backend::{BackendPool, PoolStats};
 pub use config::GateConfig;
 pub use forward::ForwardGate;
-pub use guard::IpBlocklist;
+pub use guard::{IpBlocklist, NewIdRateLimiter};
 pub use login::LoginGate;

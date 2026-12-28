@@ -282,8 +282,8 @@ LoginSrv 内嵌 SQLite 账号库（`SqliteAccountDB.pas` 路径串@0x4f5eb8/0x4f
 认证标记/在线数为进程内态（重启清零，与原版内存态一致；持久化待后续证据）。
 
 接线：`openm2-login serve --ids-port 5600`（兼容 center 位置端口风格）；
-`openm2-m2 --ids <addr> --server <名>` 上报后退出（连不上仅告警，自检模式）；
-`openm2-m2 --lfm2-backend <addr> --ids <ids_addr> [--server <名>]` 进入常驻 IDS 在线人数上报
+`openm2-m2 --ids <addr> [--server <名>]` 上报后退出（`server` 默认 `"z0"`，连不上仅告警，自检模式）；
+`openm2-m2 --lfm2-backend <addr> --ids <ids_addr> [--server <名>]` 进入常驻 IDS 在线人数上报（`server` 默认 `"z0"`，与区服默认名一致）
 （`crates/m2/src/ids_link.rs`：`OnlineTracker` 从 `EngineEvent::Entered/Left/Kicked` 统计去重在线实体数，
 `spawn_online_reporter` 连接建立即上报一次并按周期（10s）上报，断线后每 5s 自动重连 LoginSrv）；
 库侧另提供 `check_account` / `certified_from_check_response` 供进图前查询账号认证标记。

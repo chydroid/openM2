@@ -71,6 +71,10 @@ OpenM2 基线（P2-T03 验收项，逐项测试）：
 4. 每 IP 连接数：超 MaxConnectOfIP 拒绝 accept。
 5. 空会话：握手超时断开。
 6. 黑名单：BlockIPList 精确匹配 + AreaList 前缀匹配，命中即拒。
+7. 新建会话速率（CheckNewIDOfIP）：`GateIniConfig::to_gate_config` 在开关开启时把
+   `new_id_rate_per_ip` 映射到 `GateConfig::new_id_rate_per_ip`（关闭或值为 0 时不限制），
+   `ForwardGate` 接入时用 `NewIdRateLimiter` 按 IP 统计 10s 滑动窗口内的连接尝试，超阈值直接拒绝接入。
+   注：10s 窗口长度为 OpenM2 取值，原版窗口时长未由字符串直接确证；断开连接不扣减窗口记录以防快速重连绕过。
 
 ## 5. 未知项（待补证据）
 

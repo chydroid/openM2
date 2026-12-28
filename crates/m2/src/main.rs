@@ -123,7 +123,7 @@ async fn main() {
             .position(|a| a == "--server")
             .and_then(|i| args.get(i + 1))
             .cloned()
-            .unwrap_or_else(|| "0".to_string());
+            .unwrap_or_else(|| "z0".to_string());
         let online = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
         if let Some(addr) = ids_addr {
             // 丢弃 JoinHandle 仅分离任务，tokio 后台任务会持续运行至进程退出（Ctrl-C）。

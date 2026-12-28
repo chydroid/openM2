@@ -160,7 +160,8 @@ mod tests {
                 .unwrap();
             assert!(n > 0, "connection closed before kick frame");
             acc.extend_from_slice(&tmp[..n]);
-            if acc.windows(7).any(|w| w == b"%+-42$") {
+            let kick = b"%+-42$";
+            if acc.windows(kick.len()).any(|w| w == kick) {
                 server.abort();
                 return;
             }

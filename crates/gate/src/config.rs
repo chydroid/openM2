@@ -20,6 +20,8 @@ pub struct GateConfig {
     pub max_packet_size: usize,
     /// 空会话超时毫秒（CheckNullSession；0=不检测）。
     pub null_session_ms: u64,
+    /// 每 IP 在 10s 窗口内允许的新建会话数上限（CheckNewIDOfIP；0=不检测）。
+    pub new_id_rate_per_ip: usize,
 }
 
 impl Default for GateConfig {
@@ -34,6 +36,7 @@ impl Default for GateConfig {
             min_client_version: 0,
             max_packet_size: 0,
             null_session_ms: 0,
+            new_id_rate_per_ip: 0,
         }
     }
 }
@@ -243,6 +246,11 @@ impl GateIniConfig {
         } else {
             0
         };
+        cfg.new_id_rate_per_ip = if self.switches.check_new_id_of_ip {
+            self.new_id_rate_per_ip
+        } else {
+            0
+        };
         cfg
     }
 }
@@ -372,12 +380,14 @@ GatePort1=7001
         assert_eq!(run.cc_burst, 20); // DefenceCCPacket=1 → MaxClientPacketCount 生效
         assert_eq!(run.max_packet_size, 0); // KickOverPacketSize=0 → 不限尺寸
         assert_eq!(run.null_session_ms, 0); // CheckNullSession=0 → 不检测
+        assert_eq!(run.new_id_rate_per_ip, 0); // CheckNewIDOfIP=0 → 不限制新会话
         // 逐开关独立性：只开 CC，其余保持出厂
         let cc_only = SEL_SAMPLE.replace("DefenceCCPacket=0", "DefenceCCPacket=1");
         let run = GateIniConfig::from_ini_str(&cc_only).to_gate_config();
         assert_eq!(run.cc_burst, 20);
         assert_eq!(run.max_packet_size, 700);
         assert_eq!(run.null_session_ms, 180000);
+        assert_eq!(run.new_id_rate_per_ip, 5); // CheckNewIDOfIP=1 → 5/10s
         // RunGate 节同构（[RunGate] 替代 [SelGate]）
         let run_ini = SEL_SAMPLE.replace("[SelGate]", "[RunGate]");
         let cfg = GateIniConfig::from_ini_str(&run_ini);

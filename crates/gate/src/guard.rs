@@ -3,7 +3,9 @@
 //! 频率（CC）由 net::TokenBucket 承担；本模块补：封包尺寸、空会话超时、
 //! IP 黑名单（精确 + 段前缀）。判定为纯函数/纯数据结构，便于逐项单测。
 
+use std::collections::HashMap;
 use std::net::IpAddr;
+use std::time::{Duration, Instant};
 
 /// 封包尺寸判定（KickOverPacketSize，selgate.md §2）。
 /// 返回 true = 超限应踢。limit=0 表示不限。
@@ -50,6 +52,42 @@ impl IpBlocklist {
     }
 }
 
+/// 每 IP 新建会话速率限制（`CheckNewIDOfIP`，selgate.md §2）。
+///
+/// 采用 10 秒滑动窗口（OpenM2 窗口取值，原版窗口长度未由字符串直接确证）；
+/// `limit == 0` 表示不限制。断开连接不扣减窗口记录（防止快速重连绕过）。
+#[derive(Debug)]
+pub struct NewIdRateLimiter {
+    limit: usize,
+    window: Duration,
+    hits: HashMap<IpAddr, Vec<Instant>>,
+}
+
+impl NewIdRateLimiter {
+    pub fn new(limit: usize, window: Duration) -> Self {
+        Self {
+            limit,
+            window,
+            hits: HashMap::new(),
+        }
+    }
+
+    /// 记录一次来自 `ip` 的新建会话尝试；返回 true 表示未超阈值允许接入。
+    pub fn allow(&mut self, ip: IpAddr, now: Instant) -> bool {
+        if self.limit == 0 {
+            return true;
+        }
+        let entries = self.hits.entry(ip).or_default();
+        let cutoff = now.checked_sub(self.window).unwrap_or(now);
+        entries.retain(|t| *t > cutoff);
+        if entries.len() >= self.limit {
+            return false;
+        }
+        entries.push(now);
+        true
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -70,5 +108,24 @@ mod tests {
         assert!(bl.is_blocked("192.168.1.77".parse().unwrap()));
         assert!(!bl.is_blocked("192.168.2.77".parse().unwrap()));
         assert!(IpBlocklist::default().is_empty());
+    }
+
+    #[test]
+    fn new_id_rate_limiter_enforces_window_per_ip() {
+        let mut lim = NewIdRateLimiter::new(2, Duration::from_secs(10));
+        let t0 = Instant::now();
+        let a: IpAddr = "10.0.0.1".parse().unwrap();
+        let b: IpAddr = "10.0.0.2".parse().unwrap();
+        assert!(lim.allow(a, t0));
+        assert!(lim.allow(a, t0 + Duration::from_secs(1)));
+        assert!(!lim.allow(a, t0 + Duration::from_secs(2)));
+        // 不影响其它 IP；窗口滑动后恢复
+        assert!(lim.allow(b, t0 + Duration::from_secs(2)));
+        assert!(lim.allow(a, t0 + Duration::from_secs(10)));
+        // limit=0 永不限制
+        let mut unlimited = NewIdRateLimiter::new(0, Duration::from_secs(10));
+        for _ in 0..100 {
+            assert!(unlimited.allow(a, t0));
+        }
     }
 }

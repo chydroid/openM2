@@ -16,7 +16,7 @@ use tokio::net::TcpStream;
 
 use crate::backend::BackendPool;
 use crate::config::GateConfig;
-use crate::guard::{IpBlocklist, over_packet_size};
+use crate::guard::{IpBlocklist, NewIdRateLimiter, over_packet_size};
 
 /// 网关链路扫描：网关↔后端封包（`%O…$`/`%A…!$`/`%X…$`）统一以 `$` 收尾，
 /// 故按 `$` 切包；不能用 FrameScanner（会在内层 `!` 处截断）。
@@ -38,16 +38,22 @@ pub struct ForwardGate {
     next_conn: AtomicU32,
     routes: Arc<Mutex<HashMap<u32, SessionHandle>>>,
     blocklist: IpBlocklist,
+    new_id_limiter: Mutex<NewIdRateLimiter>,
 }
 
 impl ForwardGate {
     pub fn new(cfg: GateConfig, upstream: String) -> Self {
+        let new_id_rate = cfg.new_id_rate_per_ip;
         Self {
             cfg,
             pool: Arc::new(BackendPool::new(upstream, 1)),
             next_conn: AtomicU32::new(1),
             routes: Arc::new(Mutex::new(HashMap::new())),
             blocklist: IpBlocklist::default(),
+            new_id_limiter: Mutex::new(NewIdRateLimiter::new(
+                new_id_rate,
+                std::time::Duration::from_secs(10),
+            )),
         }
     }
 
@@ -119,6 +125,16 @@ impl ForwardGate {
         // 黑名单：命中即拒（BlockIPMethod=disconnect 语义）
         if let Ok(peer) = stream.peer_addr()
             && self.blocklist.is_blocked(peer.ip())
+        {
+            return;
+        }
+        // CheckNewIDOfIP：每 IP 单位窗口内新建会话数超限即拒绝接入
+        if let Ok(peer) = stream.peer_addr()
+            && !self
+                .new_id_limiter
+                .lock()
+                .unwrap()
+                .allow(peer.ip(), Instant::now())
         {
             return;
         }
@@ -355,5 +371,42 @@ mod tests {
         let _ = client.write_all(&frame).await;
         let got = read_to_end(&mut client).await;
         assert!(got.is_empty(), "blocked ip must get no echo");
+    }
+
+    #[tokio::test]
+    async fn new_id_rate_limits_rapid_new_connections() {
+        let up = mock_upstream().await;
+        let cfg = GateConfig {
+            listen: "127.0.0.1:0".to_string(),
+            cc_burst: 0,
+            new_id_rate_per_ip: 1,
+            ..Default::default()
+        };
+        let gate = Arc::new(ForwardGate::new(cfg, up.to_string()));
+        let addr = gate.start().await.unwrap();
+
+        // 第 1 个连接在窗口内允许建立并收到 echo
+        let mut first = TcpStream::connect(addr).await.unwrap();
+        let frame = ClientFrame::new(MessageHeader::new(2000), b"").to_wire();
+        first.write_all(&frame).await.unwrap();
+        let mut sc = FrameScanner::new();
+        let mut buf = [0u8; 4096];
+        let first_ok = loop {
+            let n = tokio::time::timeout(std::time::Duration::from_secs(5), first.read(&mut buf))
+                .await
+                .unwrap()
+                .unwrap();
+            assert!(n > 0);
+            if let Some(f) = sc.feed(&buf[..n]).into_iter().next() {
+                break f == frame;
+            }
+        };
+        assert!(first_ok);
+
+        // 第 2 个同 IP 连接立即被拒绝（无 echo 直接 EOF）
+        let mut second = TcpStream::connect(addr).await.unwrap();
+        let _ = second.write_all(&frame).await;
+        let got = read_to_end(&mut second).await;
+        assert!(got.is_empty(), "rate-limited connection must get no echo");
     }
 }
