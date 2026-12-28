@@ -8,6 +8,9 @@
 | `login/0002_login_gate_proto.jsonl` | LoginSrv:5500 网关协议会话：%O 建链→版本 2000(recog=20100705) 回 502→2006 口令槽校验回 2012→2009 身份证校验回 2014 | `{offset:6,len:22}` 建链 greeting 随机密钥区（其余 S→C 逐字节确定） | 2026-12-27 `xtask replay` 连续 3 次 diff=0（masked_bytes=22，ok=true） |
 | `login/0003_register_login_select.jsonl` | LoginSrv:5500 完整「注册新账号→登录→选服认证」：2002 注册回 504→2001 登录回 531+529(OpenM2Test/0/)+8889→2008 选服认证回 529（10 帧，S→C 538B） | `{offset:6,len:22}` greeting 随机密钥区（其余 516B S→C 逐字节确定） | 2026-12-27 `xtask replay` 连续 4 次 diff=0（masked_bytes=22，ok=true） |
 | `sel/0001_selgate_querychr.jsonl` | SelGate:7100 选角探针：`%O` 建链→`ident=100` (`CM_QUERYCHR`) 回 `527(w_b=1)`→`%X`（4 帧，S→C 24B） | 无（逐字节确定） | 2026-12-27 `xtask replay` 连续 6 次 diff=0（masked_bytes=0，ok=true） |
+| `run/handshake_ok.jsonl` | 合成 RunGate↔M2 `w_a=12/16` 口令接受与配置同步握手向量（由 `proto/tests/replay_handshake.rs` 直接喂给兼容状态机，非 `xtask replay` 网络目标） | 无（合成固定口令槽 24B） | 2026-12-27 状态机回放测试 |
+| `run/handshake_mismatch.jsonl` | 合成 RunGate↔M2 版本不配套握手向量（回 `w_a=15` 通知帧） | 无 | 2026-12-27 状态机回放测试 |
+| `run/session_business.jsonl` | 合成 RunGate↔M2 `w_a=12/16/5/7` 认证、配置同步、上下行业务帧与双向心跳向量（`proto/tests/replay_session_business.rs`） | 无 | 2026-12-28 编译通过（`--no-run`），测试窗口统一执行 |
 
 ## 录制环境（可复现）
 

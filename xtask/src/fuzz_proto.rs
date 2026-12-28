@@ -18,8 +18,8 @@
 use std::collections::HashMap;
 
 use openm2_proto::compat::{
-    CompatConfig, Lfm2CompatGatePeer, Lfm2CompatM2Peer, down_frame_gate_slot, parse_password_frame,
-    parse_session_message_frame,
+    BackendFrameDecoder, CompatConfig, Lfm2CompatGatePeer, Lfm2CompatM2Peer, down_frame_gate_slot,
+    parse_password_frame, parse_session_message_frame,
 };
 use openm2_proto::frame::{ClientFrame, FrameScanner, Greeting, gateway_unwrap, gateway_wrap};
 use openm2_proto::header::MessageHeader;
@@ -183,6 +183,27 @@ fn exercise_parsers(data: &[u8], check_roundtrip: bool, stats: &mut Stats) {
     let _ = gate.on_m2_frame(data);
     let _ = down_frame_gate_slot(data);
     let _ = parse_session_message_frame(data);
+
+    // 流式后端帧解码器：按输入首字节派生的切点分片喂入，驱动垃圾字节重同步与负长度分支。
+    let mut dec = BackendFrameDecoder::default();
+    let c1 = data.first().copied().unwrap_or(0) as usize % (data.len() + 1);
+    let c2 = c1 + (data.get(1).copied().unwrap_or(0) as usize % (data.len() - c1 + 1));
+    for chunk in [&data[..c1], &data[c1..c2], &data[c2..]] {
+        dec.push(chunk);
+        while let Ok(Some(frame)) = dec.next_frame() {
+            if let Ok(Some(sm)) = parse_session_message_frame(&frame) {
+                let re = openm2_proto::session_message_frame(
+                    sm.session_handle,
+                    sm.session_slot,
+                    &sm.header,
+                    &sm.payload,
+                );
+                if check_roundtrip && re != frame {
+                    stats.handshake_err += 1;
+                }
+            }
+        }
+    }
 
     // --- 握手状态机 ---
     let mut state = openm2_proto::handshake::HandshakeState::Connected;
