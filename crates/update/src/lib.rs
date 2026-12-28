@@ -7,6 +7,8 @@
 use std::collections::HashMap;
 use std::path::{Component, Path, PathBuf};
 
+pub mod lfm2;
+
 /// 线路分组（update.md §2）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum LineGroup {

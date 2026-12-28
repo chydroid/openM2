@@ -172,7 +172,7 @@
 ## F11 微端更新（MirUpdateGate + UpdateServer → openm2-update）
 
 - [x] F11.1 update-gate :7008 接入（bin 实机验收延后） | tests: update::tests::parse_lines, update::tests::hd_window_then_region, update::tests::sticky_and_reassign | P5-T06
-- [x] F11.2 update-srv :7009 资源服务（bin 实机验收延后） | tests: update::tests::cache_modes, update::tests::path_guard | P5-T06
+- [x] F11.2 update-srv :7009 资源服务（bin 实机验收延后） | tests: update::tests::cache_modes, update::tests::path_guard, update::lfm2::tests::file_request_requires_login_and_streams_chunks, update::lfm2::tests::login_handshake_and_check_code_flow | P5-T06
 - [x] F11.3 线路智能分配（电信/联通/默认） | tests: update::tests::parse_lines, update::tests::hd_window_then_region | P5-T06
 - [x] F11.4 掉线重分配 | tests: update::tests::sticky_and_reassign | P5-T06
 - [x] F11.5 缓存/无缓存双模式 | tests: update::tests::cache_modes | P5-T06
