@@ -185,22 +185,26 @@ where
                 }
                 continue;
             }
-            if let Some(sm) = parse_session_message_frame(&frame).map_err(invalid_data)? {
-                if authed {
-                    let gate_slot = sm.session_slot.saturating_sub(1).clamp(0, 999) as u16;
-                    hub.routes.lock().unwrap().insert(
-                        sm.session_handle,
-                        SessionRoute {
-                            gate_slot,
-                            tx: tx.clone(),
-                        },
-                    );
-                    if !bound_handles.contains(&sm.session_handle) {
-                        bound_handles.push(sm.session_handle);
+            match parse_session_message_frame(&frame) {
+                Ok(Some(sm)) => {
+                    if authed {
+                        let gate_slot = sm.session_slot.saturating_sub(1).clamp(0, 999) as u16;
+                        hub.routes.lock().unwrap().insert(
+                            sm.session_handle,
+                            SessionRoute {
+                                gate_slot,
+                                tx: tx.clone(),
+                            },
+                        );
+                        if !bound_handles.contains(&sm.session_handle) {
+                            bound_handles.push(sm.session_handle);
+                        }
+                        on_message(hub, sm);
                     }
-                    on_message(hub, sm);
+                    continue;
                 }
-                continue;
+                Ok(None) => {}
+                Err(_) => continue,
             }
             // on_password_frame 对非 w_a=12 帧返回 Accept（表示「非口令帧忽略」），
             // 此处必须先按 w_a 过滤，避免无关帧绕过口令认证。
@@ -211,7 +215,10 @@ where
             if !is_password {
                 continue;
             }
-            match peer.on_password_frame(&frame).map_err(invalid_data)? {
+            let Ok(action) = peer.on_password_frame(&frame) else {
+                continue;
+            };
+            match action {
                 M2Action::Accept => {
                     if !authed && let Some(block) = sync_block {
                         let _ = tx.send(config_sync_frame(block));

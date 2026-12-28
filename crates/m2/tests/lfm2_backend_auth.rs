@@ -182,3 +182,41 @@ async fn stale_disconnect_keeps_rebound_route() {
         "rebound route should still deliver via second connection"
     );
 }
+
+#[tokio::test]
+async fn malformed_frames_do_not_drop_shared_connection() {
+    let calls = Arc::new(AtomicUsize::new(0));
+    let cb_calls = calls.clone();
+    let cfg = Lfm2BackendConfig::new(Some("pw-ok".into()));
+    let (addr, hub) = serve(cfg, "127.0.0.1:0", move |_hub, _sm| {
+        cb_calls.fetch_add(1, Ordering::SeqCst);
+    })
+    .await
+    .unwrap();
+
+    let mut s = TcpStream::connect(addr).await.unwrap();
+    // 畸形口令帧（w_a=12 但 body_len=4，无口令区）后紧跟正确口令。
+    let mut bad_pw = openm2_proto::BackendOuterHeader {
+        w_a: openm2_proto::W_A_PASSWORD_CHECK,
+        body_len: 4,
+        ..Default::default()
+    }
+    .to_bytes()
+    .to_vec();
+    bad_pw.extend_from_slice(&[0u8; 4]);
+
+    // 畸形 w_a=5 帧（正文不足 16B 头）：先构造再手动改小外层长度。
+    let mut bad_up = session_message_frame(7, 1, &sample_header(), b"x");
+    bad_up[16..20].copy_from_slice(&4i32.to_le_bytes());
+    bad_up.truncate(24);
+
+    let mut batch = bad_pw;
+    batch.extend_from_slice(&bad_up);
+    batch.extend_from_slice(&password_frame("pw-ok"));
+    batch.extend_from_slice(&session_message_frame(7, 1, &sample_header(), b"good"));
+    s.write_all(&batch).await.unwrap();
+
+    tokio::time::sleep(Duration::from_millis(120)).await;
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+    assert_eq!(hub.session_count(), 1);
+}
