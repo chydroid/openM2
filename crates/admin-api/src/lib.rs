@@ -11,7 +11,7 @@ pub mod legacy;
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, post};
+use axum::routing::{delete, get, post};
 use axum::{Json, Router};
 use openm2_db::{AccountStore, DbError};
 use serde::Serialize;
@@ -30,6 +30,16 @@ pub struct ApiState {
     pub services: Vec<openm2_center::ServiceStatus>,
     /// 插件目录（BK-06；None 时 /api/plugins* 返 503）。
     pub plugins_dir: Option<PathBuf>,
+    /// 网关黑名单文件路径（selgate.md §3；None 时 /api/blocklist* 返 503）。
+    /// 写入 txt 后由网关 `ForwardGate::with_blocklist_files` 的 mtime 监视器自动热加载。
+    pub blocklist_files: Option<BlocklistFiles>,
+}
+
+/// 黑名单持久化文件路径（永久名单 `BlockIPList.txt` 与段名单 `BlockIPAreaList.txt`）。
+#[derive(Debug, Clone)]
+pub struct BlocklistFiles {
+    pub exact: PathBuf,
+    pub area: PathBuf,
 }
 
 /// 账号脱敏视图（契约 schema：AccountView；键集由契约测试锁定）。
@@ -89,6 +99,11 @@ pub fn router(state: ApiState) -> Router {
         .route("/api/logs", get(get_logs))
         .route("/api/plugins", get(list_plugins))
         .route("/api/plugins/reload", post(request_reload))
+        .route(
+            "/api/blocklist",
+            get(get_blocklist).post(add_blocklist_entry),
+        )
+        .route("/api/blocklist/{entry}", delete(remove_blocklist_entry))
         .with_state(shared)
 }
 
@@ -202,6 +217,35 @@ pub fn openapi_doc() -> serde_json::Value {
                     "401": {"description": "missing/invalid bearer token"},
                     "503": {"description": "plugins dir not configured", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
                 }
+            }},
+            "/api/blocklist": {
+                "get": {
+                    "operationId": "getBlocklist",
+                    "responses": {
+                        "200": {"description": "blocklist entries (exact and area prefixes)", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/BlocklistView"}}}},
+                        "401": {"description": "missing/invalid bearer token"},
+                        "503": {"description": "blocklist files not configured", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
+                    }
+                },
+                "post": {
+                    "operationId": "addBlocklistEntry",
+                    "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/BlocklistAddRequest"}}}},
+                    "responses": {
+                        "200": {"description": "entry persisted to BlockIPList.txt or BlockIPAreaList.txt (gateway hot-reloads by mtime)", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/BlocklistMutationView"}}}},
+                        "400": {"description": "invalid ip/prefix or ambiguous body", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+                        "401": {"description": "missing/invalid bearer token"},
+                        "503": {"description": "blocklist files not configured", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
+                    }
+                }
+            },
+            "/api/blocklist/{entry}": {"delete": {
+                "operationId": "removeBlocklistEntry",
+                "parameters": [{"name": "entry", "in": "path", "required": true, "schema": {"type": "string"}}],
+                "responses": {
+                    "200": {"description": "entry removal result from both blocklist files", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/BlocklistMutationView"}}}},
+                    "401": {"description": "missing/invalid bearer token"},
+                    "503": {"description": "blocklist files not configured", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
+                }
             }}
         },
         "components": {
@@ -229,6 +273,29 @@ pub fn openapi_doc() -> serde_json::Value {
                     "type": "object",
                     "required": ["error"],
                     "properties": {"error": {"type": "string"}}
+                },
+                "BlocklistView": {
+                    "type": "object",
+                    "required": ["exact", "prefixes"],
+                    "properties": {
+                        "exact": {"type": "array", "items": {"type": "string"}},
+                        "prefixes": {"type": "array", "items": {"type": "string"}}
+                    }
+                },
+                "BlocklistAddRequest": {
+                    "type": "object",
+                    "properties": {
+                        "ip": {"type": "string"},
+                        "prefix": {"type": "string"}
+                    }
+                },
+                "BlocklistMutationView": {
+                    "type": "object",
+                    "required": ["entry", "changed"],
+                    "properties": {
+                        "entry": {"type": "string"},
+                        "changed": {"type": "boolean"}
+                    }
                 }
             }
         }
@@ -367,6 +434,224 @@ async fn request_reload(State(state): State<Arc<ApiState>>, headers: HeaderMap) 
     .into_response()
 }
 
+/// 黑名单视图（契约 schema：BlocklistView）。
+#[derive(Debug, Serialize)]
+pub struct BlocklistView {
+    pub exact: Vec<String>,
+    pub prefixes: Vec<String>,
+}
+
+/// 黑名单变更响应（契约 schema：BlocklistMutationView）。
+#[derive(Debug, Serialize)]
+pub struct BlocklistMutationView {
+    pub entry: String,
+    pub changed: bool,
+}
+
+#[derive(Debug, serde::Deserialize)]
+pub struct BlocklistAddRequest {
+    pub ip: Option<String>,
+    pub prefix: Option<String>,
+}
+
+/// 读取名单文件的非注释非空条目（保留原文件其它行以便写回时保留注释）。
+fn read_list_entries(path: &std::path::Path) -> std::io::Result<Vec<String>> {
+    match std::fs::read_to_string(path) {
+        Ok(text) => Ok(text
+            .lines()
+            .map(str::trim)
+            .filter(|l| !l.is_empty() && !l.starts_with('#') && !l.starts_with(';'))
+            .map(str::to_string)
+            .collect()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
+        Err(e) => Err(e),
+    }
+}
+
+fn validate_entry(raw: &str) -> Option<(bool, String)> {
+    let s = raw.trim();
+    if s.is_empty() || s.starts_with('#') || s.starts_with(';') || s.contains(char::is_whitespace) {
+        return None;
+    }
+    if let Ok(ip) = s.parse::<std::net::IpAddr>() {
+        return Some((true, ip.to_string()));
+    }
+    // 段前缀：合法点分八位组序列且以 '.' 结尾（如 "10.0."），防止任意字符串注入。
+    if s.ends_with('.') && s.len() >= 3 {
+        let body = &s[..s.len() - 1];
+        let parts: Vec<&str> = body.split('.').collect();
+        if (1..=3).contains(&parts.len())
+            && parts.iter().all(|p| {
+                !p.is_empty()
+                    && p.len() <= 3
+                    && p.bytes().all(|b| b.is_ascii_digit())
+                    && p.parse::<u8>().is_ok()
+            })
+        {
+            return Some((false, s.to_string()));
+        }
+    }
+    None
+}
+
+/// 向名单文件追加一条持久化记录；已存在时不重复写入。返回是否发生变更。
+fn append_entry_file(path: &std::path::Path, entry: &str) -> std::io::Result<bool> {
+    let entries = read_list_entries(path)?;
+    if entries.iter().any(|e| e == entry) {
+        return Ok(false);
+    }
+    let mut text = std::fs::read_to_string(path).unwrap_or_default();
+    if !text.is_empty() && !text.ends_with('\n') {
+        text.push('\n');
+    }
+    text.push_str(entry);
+    text.push('\n');
+    std::fs::write(path, text)?;
+    Ok(true)
+}
+
+/// 从名单文件移除指定条目（仅删精确匹配的非注释行，保留注释与空行）。返回是否发生变更。
+fn remove_entry_file(path: &std::path::Path, entry: &str) -> std::io::Result<bool> {
+    let Ok(text) = std::fs::read_to_string(path) else {
+        return match std::fs::metadata(path) {
+            Ok(_) => Ok(false),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
+            Err(e) => Err(e),
+        };
+    };
+    let mut changed = false;
+    let mut kept = Vec::new();
+    for line in text.lines() {
+        if line.trim() == entry {
+            changed = true;
+        } else {
+            kept.push(line);
+        }
+    }
+    if changed {
+        let mut out = kept.join("\n");
+        if !out.is_empty() {
+            out.push('\n');
+        }
+        std::fs::write(path, out)?;
+    }
+    Ok(changed)
+}
+
+/// GET /api/blocklist：读取永久精确名单与段前缀名单（selgate.md §3）。
+async fn get_blocklist(State(state): State<Arc<ApiState>>, headers: HeaderMap) -> Response {
+    if !authorized(&state, &headers) {
+        return err(StatusCode::UNAUTHORIZED, "invalid bearer token");
+    }
+    let Some(files) = &state.blocklist_files else {
+        return err(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "blocklist files not configured",
+        );
+    };
+    match (
+        read_list_entries(&files.exact),
+        read_list_entries(&files.area),
+    ) {
+        (Ok(exact), Ok(prefixes)) => Json(BlocklistView { exact, prefixes }).into_response(),
+        (Err(e), _) | (_, Err(e)) => err(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("read blocklist failed: {e}"),
+        ),
+    }
+}
+
+/// POST /api/blocklist：持久化新增精确 IP（`{"ip": ...}`）或段前缀（`{"prefix": ...}`）。
+async fn add_blocklist_entry(
+    State(state): State<Arc<ApiState>>,
+    headers: HeaderMap,
+    body: Result<Json<BlocklistAddRequest>, axum::extract::rejection::JsonRejection>,
+) -> Response {
+    if !authorized(&state, &headers) {
+        return err(StatusCode::UNAUTHORIZED, "invalid bearer token");
+    }
+    let Some(files) = &state.blocklist_files else {
+        return err(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "blocklist files not configured",
+        );
+    };
+    let Ok(Json(req)) = body else {
+        return err(StatusCode::BAD_REQUEST, "invalid JSON body");
+    };
+    let (target, entry) = match (&req.ip, &req.prefix) {
+        (Some(raw), None) => match validate_entry(raw) {
+            Some((true, ip)) => (None, ip),
+            _ => {
+                return err(
+                    StatusCode::BAD_REQUEST,
+                    "ip must be a valid IPv4/IPv6 address",
+                );
+            }
+        },
+        (None, Some(raw)) => match validate_entry(raw) {
+            Some((false, p)) => (Some(()), p),
+            _ => {
+                return err(
+                    StatusCode::BAD_REQUEST,
+                    "prefix must be dotted octets ending with '.' (e.g. 10.0.)",
+                );
+            }
+        },
+        _ => {
+            return err(
+                StatusCode::BAD_REQUEST,
+                "provide exactly one of ip or prefix",
+            );
+        }
+    };
+    let path = if target.is_some() {
+        &files.area
+    } else {
+        &files.exact
+    };
+    match append_entry_file(path, &entry) {
+        Ok(changed) => Json(BlocklistMutationView { entry, changed }).into_response(),
+        Err(e) => err(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("write blocklist failed: {e}"),
+        ),
+    }
+}
+
+/// DELETE /api/blocklist/{entry}：从精确名单与段名单中移除匹配条目。
+async fn remove_blocklist_entry(
+    State(state): State<Arc<ApiState>>,
+    headers: HeaderMap,
+    Path(entry): Path<String>,
+) -> Response {
+    if !authorized(&state, &headers) {
+        return err(StatusCode::UNAUTHORIZED, "invalid bearer token");
+    }
+    let Some(files) = &state.blocklist_files else {
+        return err(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "blocklist files not configured",
+        );
+    };
+    let entry = entry.trim().to_string();
+    if let Some((is_exact, normalized)) = validate_entry(&entry) {
+        let target = if is_exact { &files.exact } else { &files.area };
+        return match remove_entry_file(target, &normalized) {
+            Ok(changed) => Json(BlocklistMutationView {
+                entry: normalized,
+                changed,
+            })
+            .into_response(),
+            Err(e) => err(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                format!("write blocklist failed: {e}"),
+            ),
+        };
+    }
+    err(StatusCode::BAD_REQUEST, "invalid blocklist entry")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -397,7 +682,142 @@ mod tests {
             logs: None,
             services: Vec::new(),
             plugins_dir: None,
+            blocklist_files: None,
         }
+    }
+
+    fn temp_blocklist_files(tag: &str) -> (BlocklistFiles, std::path::PathBuf) {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let dir = std::env::temp_dir().join(format!(
+            "openm2-admin-bl-{tag}-{}-{nanos}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let exact = dir.join("BlockIPList.txt");
+        let area = dir.join("BlockIPAreaList.txt");
+        std::fs::write(&exact, "# comment\n1.2.3.4\n").unwrap();
+        std::fs::write(&area, "10.0.\n").unwrap();
+        (BlocklistFiles { exact, area }, dir)
+    }
+
+    #[tokio::test]
+    async fn blocklist_crud_persists_files_and_requires_auth() {
+        let (files, dir) = temp_blocklist_files("crud");
+        let mut st = test_state(Some("secret-token")).await;
+        st.blocklist_files = Some(files.clone());
+        let app = router(st);
+
+        // 未带 token 拒绝
+        let (status, _) = send(
+            app.clone(),
+            Request::get("/api/blocklist").body(Body::empty()).unwrap(),
+        )
+        .await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
+
+        let auth = |req: axum::http::request::Builder| {
+            req.header("authorization", "Bearer secret-token")
+                .header("content-type", "application/json")
+        };
+        let (status, body) = send(
+            app.clone(),
+            auth(Request::get("/api/blocklist"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body["exact"], serde_json::json!(["1.2.3.4"]));
+        assert_eq!(body["prefixes"], serde_json::json!(["10.0."]));
+
+        // 新增精确 IP（持久化后重复添加 changed=false）
+        let (status, body) = send(
+            app.clone(),
+            auth(Request::post("/api/blocklist"))
+                .body(Body::from(r#"{"ip":"5.6.7.8"}"#))
+                .unwrap(),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body["changed"], true);
+        let (status, body) = send(
+            app.clone(),
+            auth(Request::post("/api/blocklist"))
+                .body(Body::from(r#"{"ip":"5.6.7.8"}"#))
+                .unwrap(),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body["changed"], false);
+
+        // 新增段前缀
+        let (status, _) = send(
+            app.clone(),
+            auth(Request::post("/api/blocklist"))
+                .body(Body::from(r#"{"prefix":"192.168.1."}"#))
+                .unwrap(),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+
+        // 非法参数返回 400
+        for bad in [
+            r#"{"ip":"not-an-ip"}"#,
+            r#"{"ip":"1.1.1.1","prefix":"10."}"#,
+            r#"{}"#,
+        ] {
+            let (status, _) = send(
+                app.clone(),
+                auth(Request::post("/api/blocklist"))
+                    .body(Body::from(bad))
+                    .unwrap(),
+            )
+            .await;
+            assert_eq!(status, StatusCode::BAD_REQUEST, "body={bad}");
+        }
+
+        // 删除精确 IP 与段前缀，保留原有注释
+        let (status, body) = send(
+            app.clone(),
+            auth(Request::delete("/api/blocklist/5.6.7.8"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body["changed"], true);
+        let (status, _) = send(
+            app,
+            auth(Request::delete("/api/blocklist/10.0."))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+
+        let exact_txt = std::fs::read_to_string(&files.exact).unwrap();
+        assert!(exact_txt.contains("# comment"));
+        assert!(exact_txt.contains("1.2.3.4"));
+        assert!(!exact_txt.contains("5.6.7.8"));
+        let area_txt = std::fs::read_to_string(&files.area).unwrap();
+        assert!(!area_txt.contains("10.0.\n"));
+        assert!(area_txt.contains("192.168.1."));
+
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn blocklist_unconfigured_returns_503() {
+        let app = router(test_state(None).await);
+        let (status, _) = send(
+            app,
+            Request::get("/api/blocklist").body(Body::empty()).unwrap(),
+        )
+        .await;
+        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
     }
 
     async fn test_state_with_logs() -> ApiState {
@@ -620,6 +1040,8 @@ mod tests {
             "/api/logs",
             "/api/plugins",
             "/api/plugins/reload",
+            "/api/blocklist",
+            "/api/blocklist/{entry}",
         ] {
             assert!(doc["paths"].get(p).is_some(), "missing path {p}");
         }

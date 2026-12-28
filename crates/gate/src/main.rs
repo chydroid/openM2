@@ -10,7 +10,7 @@
 use std::sync::Arc;
 
 use openm2_db::AccountStore;
-use openm2_gate::{ForwardGate, GateConfig, IpBlocklist, LoginGate};
+use openm2_gate::{ForwardGate, GateConfig, LoginGate};
 use openm2_login::{LoginConfig, LoginService};
 
 #[tokio::main]
@@ -118,25 +118,25 @@ async fn main() {
     let result = match upstream {
         Some(up) => {
             // sel/run 模式未显式传 --blocklist/--blockarea 时，默认读取 --ini 同目录的
-            // BlockIPList.txt / BlockIPAreaList.txt（对齐原版 `.\BlockIPList.txt` 约定）。
-            let read_list = |flag: &str, fname: &str| -> String {
+            // BlockIPList.txt / BlockIPAreaList.txt（对齐原版 `.\BlockIPList.txt` 约定），并支持热加载。
+            let resolve_list = |flag: &str, fname: &str| -> std::path::PathBuf {
                 if let Some(p) = arg(flag) {
-                    return std::fs::read_to_string(p).unwrap_or_default();
+                    return std::path::PathBuf::from(p);
                 }
                 if mode != "login"
                     && let Some(dir) = arg("--ini")
                         .as_deref()
                         .and_then(|p| std::path::Path::new(p).parent())
                 {
-                    return std::fs::read_to_string(dir.join(fname)).unwrap_or_default();
+                    return dir.join(fname);
                 }
-                String::new()
+                std::path::PathBuf::from(fname)
             };
-            let bl = IpBlocklist::parse(
-                &read_list("--blocklist", "BlockIPList.txt"),
-                &read_list("--blockarea", "BlockIPAreaList.txt"),
+            let exact_file = resolve_list("--blocklist", "BlockIPList.txt");
+            let area_file = resolve_list("--blockarea", "BlockIPAreaList.txt");
+            let gate = Arc::new(
+                ForwardGate::new(cfg, up.clone()).with_blocklist_files(exact_file, area_file),
             );
-            let gate = Arc::new(ForwardGate::new(cfg, up.clone()).with_blocklist(bl));
             gate.start()
                 .await
                 .map(|addr| format!("forward upstream={up} listen={addr}"))

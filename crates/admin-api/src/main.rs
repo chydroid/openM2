@@ -5,7 +5,7 @@
 //!        [--legacy-listen 127.0.0.1:3000]（P3-T08：远程账号管理兼容层，remote-admin.md）
 //! 默认仅绑定回环地址；对外暴露必须配 --token。
 
-use openm2_admin_api::{ApiState, router};
+use openm2_admin_api::{ApiState, BlocklistFiles, router};
 use openm2_db::AccountStore;
 
 #[tokio::main]
@@ -17,6 +17,8 @@ async fn main() {
     let mut log_db: Option<String> = None;
     let mut legacy_listen: Option<String> = None;
     let mut plugins_dir: Option<String> = None;
+    let mut blocklist_file: Option<String> = None;
+    let mut blockarea_file: Option<String> = None;
     let mut i = 1;
     while i < args.len() {
         match args[i].as_str() {
@@ -45,6 +47,14 @@ async fn main() {
             "--plugins-dir" => {
                 i += 1;
                 plugins_dir = args.get(i).cloned();
+            }
+            "--blocklist" => {
+                i += 1;
+                blocklist_file = args.get(i).cloned();
+            }
+            "--blockarea" => {
+                i += 1;
+                blockarea_file = args.get(i).cloned();
             }
             other => {
                 eprintln!("unknown arg: {other}");
@@ -86,6 +96,23 @@ async fn main() {
         logs,
         services: Vec::new(), // center 巡检接入后刷新（P3 后续）
         plugins_dir: plugins_dir.map(std::path::PathBuf::from),
+        blocklist_files: match (blocklist_file, blockarea_file) {
+            (Some(exact), Some(area)) => Some(BlocklistFiles {
+                exact: exact.into(),
+                area: area.into(),
+            }),
+            (Some(exact), None) => {
+                let area = std::path::Path::new(&exact)
+                    .parent()
+                    .unwrap_or_else(|| std::path::Path::new("."))
+                    .join("BlockIPAreaList.txt");
+                Some(BlocklistFiles {
+                    exact: exact.into(),
+                    area,
+                })
+            }
+            _ => None,
+        },
     });
     // P3-T08：兼容层独立监听（同库同 token；非回环同样要求 token）。
     if let Some(addr) = legacy_listen {

@@ -38,7 +38,11 @@ pub struct ForwardGate {
     pool: Arc<BackendPool>,
     next_conn: AtomicU32,
     routes: Arc<Mutex<HashMap<u32, SessionHandle>>>,
-    blocklist: Arc<Mutex<IpBlocklist>>,
+    /// 文件黑名单（BlockIPList.txt + BlockIPAreaList.txt，可按 mtime 热加载）。
+    file_blocklist: Arc<Mutex<IpBlocklist>>,
+    /// 运行期动态封禁（BlockIPMethod=1 违规封入，独立于文件热加载不被覆盖）。
+    dynamic_blocklist: Arc<Mutex<IpBlocklist>>,
+    blocklist_files: Option<(std::path::PathBuf, std::path::PathBuf)>,
     new_id_limiter: Mutex<NewIdRateLimiter>,
 }
 
@@ -50,7 +54,9 @@ impl ForwardGate {
             pool: Arc::new(BackendPool::new(upstream, 1)),
             next_conn: AtomicU32::new(1),
             routes: Arc::new(Mutex::new(HashMap::new())),
-            blocklist: Arc::new(Mutex::new(IpBlocklist::default())),
+            file_blocklist: Arc::new(Mutex::new(IpBlocklist::default())),
+            dynamic_blocklist: Arc::new(Mutex::new(IpBlocklist::default())),
+            blocklist_files: None,
             new_id_limiter: Mutex::new(NewIdRateLimiter::new(
                 new_id_rate,
                 std::time::Duration::from_secs(10),
@@ -59,19 +65,79 @@ impl ForwardGate {
     }
 
     /// 设置 IP 黑名单（selgate.md §3）。
-    pub fn with_blocklist(mut self, bl: IpBlocklist) -> Self {
-        self.blocklist = Arc::new(Mutex::new(bl));
+    pub fn with_blocklist(self, bl: IpBlocklist) -> Self {
+        self.with_static_blocklist(bl)
+    }
+
+    fn with_static_blocklist(mut self, bl: IpBlocklist) -> Self {
+        self.file_blocklist = Arc::new(Mutex::new(bl));
         self
+    }
+
+    /// 设置黑名单文件路径并立即加载；运行中文件 mtime 变化时自动热加载（不覆盖动态封禁）。
+    pub fn with_blocklist_files(
+        mut self,
+        exact_file: std::path::PathBuf,
+        area_file: std::path::PathBuf,
+    ) -> Self {
+        let bl = Self::read_blocklist_files(&exact_file, &area_file);
+        self.file_blocklist = Arc::new(Mutex::new(bl));
+        self.blocklist_files = Some((exact_file, area_file));
+        self
+    }
+
+    fn read_blocklist_files(
+        exact_file: &std::path::Path,
+        area_file: &std::path::Path,
+    ) -> IpBlocklist {
+        let exact = std::fs::read_to_string(exact_file).unwrap_or_default();
+        let area = std::fs::read_to_string(area_file).unwrap_or_default();
+        IpBlocklist::parse(&exact, &area)
+    }
+
+    /// 立即从磁盘重读文件黑名单（替换文件黑名单表，保留动态封禁）。
+    pub fn reload_blocklist_files(&self) -> bool {
+        let Some((exact_file, area_file)) = &self.blocklist_files else {
+            return false;
+        };
+        let next = Self::read_blocklist_files(exact_file, area_file);
+        if let Ok(mut cur) = self.file_blocklist.lock() {
+            *cur = next;
+            return true;
+        }
+        false
+    }
+
+    fn blocklist_mtimes(
+        &self,
+    ) -> Option<(Option<std::time::SystemTime>, Option<std::time::SystemTime>)> {
+        let (exact_file, area_file) = self.blocklist_files.as_ref()?;
+        let mtime = |p: &std::path::Path| std::fs::metadata(p).and_then(|m| m.modified()).ok();
+        Some((mtime(exact_file), mtime(area_file)))
     }
 
     /// 违规踢线处置：按 BlockIPMethod 决定是否先把来源 IP 封入黑名单，再关闭会话。
     fn punish_violation(&self, handle: &SessionHandle, peer_ip: IpAddr) {
         if self.cfg.block_ip_method == BlockIpMethod::Blocklist
-            && let Ok(mut bl) = self.blocklist.lock()
+            && let Ok(mut bl) = self.dynamic_blocklist.lock()
         {
             bl.insert(peer_ip);
         }
         handle.close();
+    }
+
+    fn is_ip_blocked(&self, ip: IpAddr) -> bool {
+        let in_file = self
+            .file_blocklist
+            .lock()
+            .map(|bl| bl.is_blocked(ip))
+            .unwrap_or(false);
+        in_file
+            || self
+                .dynamic_blocklist
+                .lock()
+                .map(|bl| bl.is_blocked(ip))
+                .unwrap_or(false)
     }
 
     /// 启动：连接上游（池，断线自动重连）+ accept 循环。返回监听地址。
@@ -117,6 +183,20 @@ impl ForwardGate {
             .await?,
         );
         let addr = lis.local_addr()?;
+        // 文件黑名单热加载：每 2s 检查一次 mtime（仅监听被阻塞时不影响 accept 循环）。
+        if self.blocklist_files.is_some() {
+            let mut last_mtimes = self.blocklist_mtimes();
+            let watcher_gate = self.clone();
+            tokio::spawn(async move {
+                loop {
+                    tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+                    let cur = watcher_gate.blocklist_mtimes();
+                    if cur != last_mtimes && watcher_gate.reload_blocklist_files() {
+                        last_mtimes = cur;
+                    }
+                }
+            });
+        }
         let (mut rx, _rej) = lis.serve(64);
         let gate = self.clone();
         tokio::spawn(async move {
@@ -137,13 +217,8 @@ impl ForwardGate {
             .peer_addr()
             .map(|a| a.ip())
             .unwrap_or(IpAddr::from([127, 0, 0, 1]));
-        // 黑名单：命中即拒（静态列表 + BlockIPMethod=Blocklist 动态封禁）
-        if self
-            .blocklist
-            .lock()
-            .map(|bl| bl.is_blocked(peer_ip_addr))
-            .unwrap_or(false)
-        {
+        // 黑名单：命中即拒（文件黑名单 + BlockIPMethod=Blocklist 动态封禁）
+        if self.is_ip_blocked(peer_ip_addr) {
             return;
         }
         // CheckNewIDOfIP：每 IP 单位窗口内新建会话数超限即拒绝接入
@@ -456,5 +531,40 @@ mod tests {
             got.is_empty(),
             "dynamically blacklisted ip must be rejected"
         );
+    }
+
+    #[test]
+    fn file_blocklist_reload_preserves_dynamic_entries() {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let dir =
+            std::env::temp_dir().join(format!("openm2-gate-bl-{}-{nanos}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let exact_file = dir.join("BlockIPList.txt");
+        let area_file = dir.join("BlockIPAreaList.txt");
+        std::fs::write(&exact_file, "1.1.1.1\n").unwrap();
+        std::fs::write(&area_file, "10.0.\n").unwrap();
+
+        let gate = ForwardGate::new(GateConfig::default(), "127.0.0.1:1".to_string())
+            .with_blocklist_files(exact_file.clone(), area_file.clone());
+        assert!(gate.is_ip_blocked("1.1.1.1".parse().unwrap()));
+        assert!(gate.is_ip_blocked("10.0.2.4".parse().unwrap()));
+        assert!(!gate.is_ip_blocked("2.2.2.2".parse().unwrap()));
+
+        // 动态封禁与文件黑名单相互独立
+        gate.dynamic_blocklist
+            .lock()
+            .unwrap()
+            .insert("9.9.9.9".parse().unwrap());
+        std::fs::write(&exact_file, "2.2.2.2\n").unwrap();
+        assert!(gate.reload_blocklist_files());
+        assert!(!gate.is_ip_blocked("1.1.1.1".parse().unwrap()));
+        assert!(gate.is_ip_blocked("2.2.2.2".parse().unwrap()));
+        assert!(gate.is_ip_blocked("10.0.9.9".parse().unwrap()));
+        assert!(gate.is_ip_blocked("9.9.9.9".parse().unwrap()));
+
+        let _ = std::fs::remove_dir_all(dir);
     }
 }

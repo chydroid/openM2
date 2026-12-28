@@ -51,6 +51,17 @@ UI 佐证：`etMaxConnectOfIP`（+0x7d54e）、`cbCheckNullConnect`（+0x7d591�
 - 日志：`Block IP: %s`（+0x8432c）、`Block IP Area: %s`（+0x84344）。
 - 管理菜单：临时/永久黑名单互转（`APOPMENU_AllToTempBLOCKLIST` +0x7d2c9、
   `TPOPMENU_ALLTOBLOCKLIST` +0x7d2eb 等）→ OpenM2 以 admin-api 端点替代 GUI。
+- `ForwardGate` 将黑名单分为两层：文件黑名单（`BlockIPList.txt` 精确 IP +
+  `BlockIPAreaList.txt` 点分段前缀，如 `10.0.`）与动态封禁（`BlockIPMethod=1` 违规加入，
+  仅驻内存）。文件黑名单按 mtime 每 2s 监视自动热加载，重载不覆盖动态封禁。
+- admin-api 黑名单端点（Bearer 鉴权同其它 `/api/*`；需 `--blocklist <path>`，
+  `--blockarea` 省略时默认同目录 `BlockIPAreaList.txt`；未配置返回 `503`）：
+  - `GET /api/blocklist` → `{"exact":[...], "prefixes":[...]}`；
+  - `POST /api/blocklist`：正文 `{"ip":"1.2.3.4"}` 或 `{"prefix":"10.0."}`（二选一，
+    非法返回 `400`），去重追加写入对应 txt（保留注释，已存在返回 `changed=false`）；
+  - `DELETE /api/blocklist/{entry}`：从对应 txt 删除精确匹配的非注释行并返回 `changed`。
+  端点只写持久化 txt，运行中的网关通过上述 mtime 热加载在 2s 内生效；动态封禁不可经
+  txt 端点清除（重启网关清空）。
 
 ## 4. 攻击判定与踢线（反外挂基线）
 
@@ -76,9 +87,9 @@ OpenM2 基线（P2-T03 验收项，逐项测试）：
    `ForwardGate` 接入时用 `NewIdRateLimiter` 按 IP 统计 10s 滑动窗口内的连接尝试，超阈值直接拒绝接入。
    注：10s 窗口长度为 OpenM2 取值，原版窗口时长未由字符串直接确证；断开连接不扣减窗口记录以防快速重连绕过。
 8. 违规处置方式（BlockIPMethod）：`0`（Disconnect，默认）命中 CC 令牌桶超限或超尺寸封包时仅关闭当前会话；
-   `1`（Blocklist）在关闭会话的同时把来源 IP 动态加入运行期 `IpBlocklist`（不持久化写回 txt），后续同 IP 连接在 accept 后立即拒绝。
-   `openm2-gate --mode sel|run` 未显式指定 `--blocklist`/`--blockarea` 时，自动加载 `--ini` 所在目录的
-   `BlockIPList.txt` 与 `BlockIPAreaList.txt`（对齐原版 `.\BlockIPList.txt` 约定）。
+   `1`（Blocklist）在关闭会话的同时把来源 IP 动态加入独立的运行期 `dynamic_blocklist`（不持久化写回 txt、不被文件热加载覆盖），后续同 IP 连接在 accept 后立即拒绝。
+   `openm2-gate --mode sel|run|login` 未显式指定 `--blocklist`/`--blockarea` 时，sel/run 模式自动加载 `--ini` 所在目录的
+   `BlockIPList.txt` 与 `BlockIPAreaList.txt`（login 模式默认当前目录，对齐原版 `.\BlockIPList.txt` 约定），运行中支持 mtime 热加载。
 
 ## 5. 未知项（待补证据）
 
