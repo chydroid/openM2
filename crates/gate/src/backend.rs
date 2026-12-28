@@ -238,7 +238,8 @@ mod tests {
         let inner_expected = &frame[1..frame.len() - 1];
         wait_until(|| {
             let g = got.lock().unwrap();
-            g.iter().any(|(c, f)| *c == 7 && f.as_slice() == inner_expected)
+            g.iter()
+                .any(|(c, f)| *c == 7 && f.as_slice() == inner_expected)
                 && g.iter()
                     .any(|(c, f)| *c == 8 && f.as_slice() == inner_expected)
         })
