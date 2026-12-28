@@ -12,8 +12,8 @@ use std::io;
 use std::sync::{Arc, Mutex};
 
 use openm2_proto::{
-    BackendFrameDecoder, ClientFrame, FrameScanner, client_wire_to_up_frame, down_frame_gate_slot,
-    parse_session_message_frame, password_frame,
+    BackendFrameDecoder, ClientFrame, FrameScanner, GateCompatAction, Lfm2CompatGatePeer,
+    client_wire_to_up_frame, down_frame_gate_slot, parse_session_message_frame, password_frame,
 };
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
@@ -149,6 +149,7 @@ async fn run_pipe(
     let mut ubuf = [0u8; 8192];
     let mut scanner = FrameScanner::new();
     let mut decoder = BackendFrameDecoder::default();
+    let compat_peer = Lfm2CompatGatePeer::new(0);
     loop {
         tokio::select! {
             n = cr.read(&mut cbuf) => {
@@ -165,6 +166,13 @@ async fn run_pipe(
                 if n == 0 { return Ok(()); }
                 decoder.push(&ubuf[..n]);
                 while let Some(frame) = decoder.next_frame().map_err(invalid_data)? {
+                    if let GateCompatAction::UpdateRequired { min_version, .. } =
+                        compat_peer.on_m2_frame(&frame).map_err(invalid_data)?
+                    {
+                        return Err(invalid_data(format!(
+                            "M2 requires gate version >= {min_version}"
+                        )));
+                    }
                     if let Some((dst_slot, client_wire)) =
                         build_downstream_client_wire(&frame).map_err(invalid_data)?
                         && dst_slot == gate_slot
