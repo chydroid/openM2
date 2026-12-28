@@ -3,7 +3,9 @@
 //! 断言产生确定性的握手裁决，覆盖口令接受/拒绝与网关「不配套」分支。
 
 use openm2_proto::compat::{GateCompatAction, M2Action};
-use openm2_proto::{CompatConfig, Lfm2CompatGatePeer, Lfm2CompatM2Peer, MessageHeader};
+use openm2_proto::{
+    BackendOuterHeader, CompatConfig, Lfm2CompatGatePeer, Lfm2CompatM2Peer,
+};
 
 fn hex_decode(s: &str) -> Vec<u8> {
     assert_eq!(s.len() % 2, 0);
@@ -40,7 +42,7 @@ fn run_vectors(name: &str, configured_pw: Option<&str>, min_ver: i32, gate_ver: 
     });
     let gate = Lfm2CompatGatePeer::new(gate_ver);
     for (dir, bytes) in load(name) {
-        let hdr = MessageHeader::from_bytes(&bytes[..16]).unwrap();
+        let hdr = BackendOuterHeader::from_bytes(&bytes).unwrap();
         match (dir.as_str(), hdr.w_a) {
             ("c2s", 12) => {
                 let res = m2.on_password_frame(&bytes).unwrap();

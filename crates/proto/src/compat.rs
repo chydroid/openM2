@@ -2,39 +2,132 @@
 //!
 //! 规格：`docs/protocol/m2.md`「RunGate↔M2 兼容握手」一节。
 //! 证据（`.sinocode/dump_rungate/RunGate_unpacked.exe`，ImageBase 0x400000）：
-//! - 后端消息记录布局与 16 字节 `MessageHeader` 一致：`recog@4`、`ident@8`、
-//!   子类型 `w_a@0xa`（VA `0x49e435`/`0x49e14d`）；外层按 `w_a` 分派
-//!   （`0x49e14d cmp eax,0x10` → 跳转表 `0x49e161`）。
-//! - 口令校验子类型 `w_a=12`（表项 12 → `0x49e5a1`）：要求 `param > 0x10`
-//!   （`0x49e5a4`），口令串正文自消息记录偏移 `0x10` 起（`0x49e5b4`），
-//!   交 `0x4a18a8` 比对；比对失败置失败标志并做限频（`0x4a19ed`）。
-//! - 网关版本不配套：子类型表项 15 → `0x49e5cf` 显示串 `0x49e798`
-//!   「本网关与M2不配套，请更新网关」；M2 侧 `0x49ee56` 取 `recog`（`[rec+4]`）
-//!   填入 `0x49f178`「!!!!!!!网关与M2不配套，请更新网关到 %d 及以上版本!!!!!!!」。
-//! - 配置块同步子类型 `w_a=16`（表项 16 → `0x49e5e0`）：同步记录绝对长度阈值
-//!   `0x2c=44` 字节（`0x49eef7 cmp eax,0x2c`）。
+//! - **20 字节外层头**：组包函数 `0x497c44` 先写 `+0` 魔数 `0xaa55aa55`（`0x497c4f`），
+//!   再依次写 `+4` i32、`+8` u16、`+0xa` u16（子类型 `w_a`）、`+0xc` i32、`+0x10` i32 载荷长度
+//!   （`0x497c56..0x497c6d`），正文从 `+0x14` 拷贝（`0x497c94`），底层 socket 原样裸发无加密。
+//! - **流式拆包与重同步**：接收处理函数 `0x49e0dc`（另一实例 `0x49e890` 同构）要求剩余字节
+//!   `>= 0x14`（`0x49e10d`）；首 dword 非 `0xaa55aa55` 时游标后移 1 字节重同步
+//!   （`0x49e11f`/`0x49e6e3`）；帧总长 `0x14 + abs(body_len)`，正文指针 `base+0x14`
+//!   （`0x49e12b..0x49e147`、`0x49e6ba`）。按外层 `+0xa` 的 `w_a` 查表 `0x49e161` 分派
+//!   （`0x49e14d..0x49e15a`）。
+//! - **口令校验子类型** `w_a=12`（`0x49e5a1`）：要求 `body_len > 0x10`（`0x49e5a4`），
+//!   口令串地址为 `正文基址 + 0x10`（`0x49e5b4`），交 `0x404728` 按 NUL 结尾串取出后调
+//!   `0x4a18a8` 比对。即口令正文前 16 字节为子头，口令字节紧随其后并以 `\0` 收尾。
+//! - **网关版本不配套**：表项 15 → `0x49e5cf` 提示更新网关；后端另一分发表 `0x49e8e4`
+//!   的索引 15 → `0x49ee56` 取外层 `+4` 的 dword（`mov 0x4(%eax)`）作为最低版本填入
+//!   「!!!!!!!网关与M2不配套，请更新网关到 %d 及以上版本!!!!!!!」（`0x49f178`）。
+//! - **配置块同步子类型** `w_a=16`（`0x49e5e0`）：要求 `body_len < 0`（`0x49e5e3` 负值才继续），
+//!   `abs(body_len) >= 0x2c=44`（`0x49e5f8`），正文前 44 字节复制到配置区（`rep movsl`，`ecx=0xb`），
+//!   其后按每 13 字节一条附加记录解析（`0x49e62f..0x49e659`）。
 //!
 //! 净室纪律：不内置出厂口令（ADR-0001 D5）；口令值仅来自部署配置。
 
 use crate::error::ProtoError;
 use crate::handshake::client_password_ok;
-use crate::header::MessageHeader;
 
+/// 后端外层帧魔数（`0x497c4f` / `0x49e11f` 处小端 `u32`）。
+pub const BACKEND_MAGIC: u32 = 0xaa55_aa55;
+/// 后端外层头长度（`0x14` = 20 字节，`0x497c89` / `0x49e10d`）。
+pub const BACKEND_HEADER_LEN: usize = 20;
 /// 口令校验子类型（RunGate 分派表 `0x49e161` 索引 12 → VA `0x49e5a1`）。
 pub const W_A_PASSWORD_CHECK: u16 = 12;
-/// 「不配套」版本通知子类型（索引 15 → VA `0x49e5cf`）。
+/// 「不配套」版本通知子类型（索引 15 → VA `0x49e5cf`；M2 分发表 `0x49e8e4` 索引 15 → `0x49ee56`）。
 pub const W_A_VERSION_MISMATCH: u16 = 15;
 /// 配置块同步子类型（索引 16 → VA `0x49e5e0`）。
 pub const W_A_CONFIG_SYNC: u16 = 16;
-/// 口令帧头后固定偏移（`0x49e5b4 add edx,0x10`）。
+/// 口令串相对正文起点的固定偏移（`0x49e5b4 add edx,0x10`）。
 pub const PASSWORD_BODY_OFFSET: i32 = 16;
-/// 配置块同步载荷最小字节数（`0x49eef7 cmp eax,0x2c`）。
+/// 配置块同步载荷最小字节数（`0x49e5f8 cmp $0x2c`）。
 pub const CONFIG_SYNC_LEN: usize = 44;
+/// 拆包器单帧正文长度安全上限（防畸形 `body_len` 导致缓冲无限等待）。
+const MAX_BACKEND_BODY_LEN: usize = 0x10_0000;
+
+/// 20 字节后端外层头（字段偏移与 `0x497c44` 组包布局一致）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct BackendOuterHeader {
+    /// `+4` i32（版本通知分支用作最低网关版本号 `0x49ee5d`）。
+    pub arg0: i32,
+    /// `+8` u16（业务记录子字段，`0x49e435`）。
+    pub word1: u16,
+    /// `+0xa` u16 子类型 `w_a`（分派键，`0x49e14d`）。
+    pub w_a: u16,
+    /// `+0xc` i32（业务记录子字段，`0x49e42e`）。
+    pub arg2: i32,
+    /// `+0x10` i32 有符号载荷长度：帧总长 `20 + abs(body_len)`；`w_a=16` 要求负值。
+    pub body_len: i32,
+}
+
+impl BackendOuterHeader {
+    pub fn to_bytes(self) -> [u8; BACKEND_HEADER_LEN] {
+        let mut b = [0u8; BACKEND_HEADER_LEN];
+        b[0..4].copy_from_slice(&BACKEND_MAGIC.to_le_bytes());
+        b[4..8].copy_from_slice(&self.arg0.to_le_bytes());
+        b[8..10].copy_from_slice(&self.word1.to_le_bytes());
+        b[10..12].copy_from_slice(&self.w_a.to_le_bytes());
+        b[12..16].copy_from_slice(&self.arg2.to_le_bytes());
+        b[16..20].copy_from_slice(&self.body_len.to_le_bytes());
+        b
+    }
+
+    pub fn from_bytes(b: &[u8]) -> Result<Self, ProtoError> {
+        if b.len() < BACKEND_HEADER_LEN {
+            return Err(ProtoError::FrameTooShort(b.len()));
+        }
+        let magic = u32::from_le_bytes(b[0..4].try_into().unwrap());
+        if magic != BACKEND_MAGIC {
+            return Err(ProtoError::InvalidBackendMagic(magic));
+        }
+        Ok(Self {
+            arg0: i32::from_le_bytes(b[4..8].try_into().unwrap()),
+            word1: u16::from_le_bytes(b[8..10].try_into().unwrap()),
+            w_a: u16::from_le_bytes(b[10..12].try_into().unwrap()),
+            arg2: i32::from_le_bytes(b[12..16].try_into().unwrap()),
+            body_len: i32::from_le_bytes(b[16..20].try_into().unwrap()),
+        })
+    }
+}
+
+/// 增量后端帧拆包器：按魔数重同步、按 `20 + abs(body_len)` 切帧，容忍半包/粘包/前缀噪声。
+#[derive(Debug, Default)]
+pub struct BackendFrameDecoder {
+    buf: Vec<u8>,
+}
+
+impl BackendFrameDecoder {
+    pub fn push(&mut self, bytes: &[u8]) {
+        self.buf.extend_from_slice(bytes);
+    }
+
+    pub fn next_frame(&mut self) -> Result<Option<Vec<u8>>, ProtoError> {
+        loop {
+            if self.buf.len() < BACKEND_HEADER_LEN {
+                return Ok(None);
+            }
+            let magic = u32::from_le_bytes(self.buf[0..4].try_into().unwrap());
+            if magic != BACKEND_MAGIC {
+                self.buf.drain(..1);
+                continue;
+            }
+            let body_len = i32::from_le_bytes(self.buf[16..20].try_into().unwrap());
+            let abs_len = body_len.unsigned_abs() as usize;
+            if abs_len > MAX_BACKEND_BODY_LEN {
+                self.buf.drain(..1);
+                continue;
+            }
+            let total = BACKEND_HEADER_LEN + abs_len;
+            if self.buf.len() < total {
+                return Ok(None);
+            }
+            let frame: Vec<u8> = self.buf.drain(..total).collect();
+            return Ok(Some(frame));
+        }
+    }
+}
 
 /// Lfm2Compat 后端握手配置（口令值不内置，仅由配置注入）。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CompatConfig {
-    /// M2 要求的 RunGate 最低版本号（版本通知 `recog` 与 `%d` 提示参数）。
+    /// M2 要求的 RunGate 最低版本号（版本通知外层 `arg0` 与 `%d` 提示参数）。
     pub min_gate_version: i32,
     /// 配置的网关口令；`None` 或空串表示不校验（`client_password_ok` 语义）。
     pub gate_password: Option<String>,
@@ -62,54 +155,64 @@ pub enum GateCompatAction {
     ConfigSync([u8; CONFIG_SYNC_LEN]),
 }
 
-fn make_frame(w_a: u16, recog: i32, param: i32, body: &[u8]) -> Vec<u8> {
-    let hdr = MessageHeader {
-        recog,
-        param,
-        ident: 0,
+fn make_frame(w_a: u16, arg0: i32, body: &[u8], negative_len: bool) -> Vec<u8> {
+    let signed_len = body.len() as i32;
+    let body_len = if negative_len { -signed_len } else { signed_len };
+    let hdr = BackendOuterHeader {
+        arg0,
         w_a,
-        w_b: 0,
-        w_c: 0,
+        body_len,
+        ..Default::default()
     };
-    let mut out = Vec::with_capacity(16 + body.len());
+    let mut out = Vec::with_capacity(BACKEND_HEADER_LEN + body.len());
     out.extend_from_slice(&hdr.to_bytes());
     out.extend_from_slice(body);
     out
 }
 
-fn unpack_frame(frame: &[u8]) -> Result<(MessageHeader, &[u8]), ProtoError> {
-    if frame.len() < 16 {
+fn unpack_frame(frame: &[u8]) -> Result<(BackendOuterHeader, &[u8]), ProtoError> {
+    let hdr = BackendOuterHeader::from_bytes(frame)?;
+    let abs_len = hdr.body_len.unsigned_abs() as usize;
+    if frame.len() < BACKEND_HEADER_LEN + abs_len {
         return Err(ProtoError::FrameTooShort(frame.len()));
     }
-    let hdr = MessageHeader::from_bytes(&frame[..16])?;
-    Ok((hdr, &frame[16..]))
+    Ok((hdr, &frame[BACKEND_HEADER_LEN..BACKEND_HEADER_LEN + abs_len]))
 }
 
-/// 构造口令校验帧（`w_a=12`，`param = 16 + 口令字节数`，正文为口令字节）。
+/// 构造口令校验帧（`w_a=12`）：正文 = 16 字节子头 + 口令字节 + `\0`，外层 `arg0 = 16 + 口令长`。
 pub fn password_frame(password: &str) -> Vec<u8> {
-    let body = password.as_bytes();
+    let pw = password.as_bytes();
+    let mut body = Vec::with_capacity(PASSWORD_BODY_OFFSET as usize + pw.len() + 1);
+    body.resize(PASSWORD_BODY_OFFSET as usize, 0);
+    body.extend_from_slice(pw);
+    body.push(0);
     make_frame(
         W_A_PASSWORD_CHECK,
-        0,
-        PASSWORD_BODY_OFFSET + body.len() as i32,
-        body,
+        PASSWORD_BODY_OFFSET + pw.len() as i32,
+        &body,
+        false,
     )
 }
 
-/// 构造版本不配套通知帧（`w_a=15`，`recog = min_gate_version`）。
+/// 构造版本不配套通知帧（`w_a=15`，外层 `arg0 = min_gate_version`，对应 `0x49ee5d`）。
 pub fn version_mismatch_frame(min_gate_version: i32) -> Vec<u8> {
-    make_frame(W_A_VERSION_MISMATCH, min_gate_version, 0, &[])
+    make_frame(W_A_VERSION_MISMATCH, min_gate_version, &[], false)
 }
 
-/// 从原始后端帧（16 字节头 + 正文）提取口令并校验参数长度（`param > 16`）。
+/// 构造配置块同步帧（`w_a=16`）：`body_len = -44`（满足 `0x49e5e3` 负长度要求与 `0x49e5f8` 阈值）。
+pub fn config_sync_frame(block: &[u8; CONFIG_SYNC_LEN]) -> Vec<u8> {
+    make_frame(W_A_CONFIG_SYNC, 0, block, true)
+}
+
+/// 从 20 字节外层帧中提取 `w_a=12` 口令：要求 `body_len > 16` 且口令区以 NUL 结尾（或到正文末尾）。
 pub fn parse_password_frame(frame: &[u8]) -> Result<String, ProtoError> {
     let (hdr, body) = unpack_frame(frame)?;
-    if hdr.param <= PASSWORD_BODY_OFFSET {
-        return Err(ProtoError::BadHeaderLen(hdr.param.max(0) as usize));
+    if hdr.w_a != W_A_PASSWORD_CHECK || hdr.body_len <= PASSWORD_BODY_OFFSET {
+        return Err(ProtoError::BadHeaderLen(hdr.body_len.max(0) as usize));
     }
-    let declared = (hdr.param - PASSWORD_BODY_OFFSET) as usize;
-    let take = declared.min(body.len());
-    Ok(String::from_utf8_lossy(&body[..take]).into_owned())
+    let tail = &body[PASSWORD_BODY_OFFSET as usize..];
+    let end = tail.iter().position(|&b| b == 0).unwrap_or(tail.len());
+    Ok(String::from_utf8_lossy(&tail[..end]).into_owned())
 }
 
 /// M2 侧握手裁决器：同时负责口令校验与网关最低版本校验（双向「不配套」口径）。
@@ -127,9 +230,9 @@ impl Lfm2CompatM2Peer {
         &self.config
     }
 
-    /// 处理网关口令帧：校验 `param > 16` 与口令逐字匹配。
+    /// 处理网关口令帧：非 `w_a=12` 帧忽略（`Accept`），否则按口令比对裁决。
     pub fn on_password_frame(&self, frame: &[u8]) -> Result<M2Action, ProtoError> {
-        let (hdr, _) = unpack_frame(frame)?;
+        let hdr = BackendOuterHeader::from_bytes(frame)?;
         if hdr.w_a != W_A_PASSWORD_CHECK {
             return Ok(M2Action::Accept);
         }
@@ -184,7 +287,7 @@ impl Lfm2CompatGatePeer {
         let (hdr, body) = unpack_frame(frame)?;
         match hdr.w_a {
             W_A_VERSION_MISMATCH => {
-                let min_version = hdr.recog;
+                let min_version = hdr.arg0;
                 let message =
                     format!("!!!!!!!网关与M2不配套，请更新网关到 {min_version} 及以上版本!!!!!!!");
                 Ok(GateCompatAction::UpdateRequired {
@@ -192,7 +295,7 @@ impl Lfm2CompatGatePeer {
                     message,
                 })
             }
-            W_A_CONFIG_SYNC => {
+            W_A_CONFIG_SYNC if hdr.body_len < 0 => {
                 Lfm2CompatM2Peer::check_config_sync(body)?;
                 let mut buf = [0u8; CONFIG_SYNC_LEN];
                 buf.copy_from_slice(&body[..CONFIG_SYNC_LEN]);

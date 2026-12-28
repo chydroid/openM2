@@ -2,7 +2,9 @@
 
 use super::*;
 use crate::compat::{
-    CONFIG_SYNC_LEN, W_A_CONFIG_SYNC, W_A_PASSWORD_CHECK, parse_password_frame, password_frame,
+    BACKEND_HEADER_LEN, BACKEND_MAGIC, BackendFrameDecoder, CONFIG_SYNC_LEN, W_A_CONFIG_SYNC,
+    W_A_PASSWORD_CHECK, config_sync_frame, parse_password_frame, password_frame,
+    version_mismatch_frame,
 };
 use crate::handshake::client_password_ok;
 
@@ -42,17 +44,25 @@ fn compat_password_ok_and_reject() {
 #[test]
 fn compat_password_frame_layout_and_param_guard() {
     let f = password_frame("abc");
-    assert_eq!(f.len(), 19);
-    let hdr = MessageHeader::from_bytes(&f[..16]).unwrap();
+    assert_eq!(f.len(), 20 + 16 + 4);
+    assert_eq!(u32::from_le_bytes(f[0..4].try_into().unwrap()), BACKEND_MAGIC);
+    let hdr = BackendOuterHeader::from_bytes(&f).unwrap();
     assert_eq!(hdr.w_a, W_A_PASSWORD_CHECK);
-    assert_eq!(hdr.param, 19); // 0x10 + 3，满足 param > 0x10（VA 0x49e5a4）
-    assert_eq!(&f[16..], b"abc");
+    assert_eq!(hdr.body_len, 20); // 0x10 + 3 + 1，满足 body_len > 0x10（VA 0x49e5a4）
+    assert_eq!(hdr.arg0, 19); // 0x10 + 口令字节数
+    assert_eq!(&f[20..36], &[0u8; 16]);
+    assert_eq!(&f[36..], b"abc\0");
     assert_eq!(parse_password_frame(&f).unwrap(), "abc");
 
-    // param <= 16 被 0x49e5a4 拒绝
+    // body_len <= 16 被 0x49e5a4 拒绝
     let mut bad = f.clone();
-    bad[4..8].copy_from_slice(&16i32.to_le_bytes());
+    bad[16..20].copy_from_slice(&16i32.to_le_bytes());
     assert!(parse_password_frame(&bad).is_err());
+
+    // 非魔数首 dword 直接报错
+    let mut bad_magic = f.clone();
+    bad_magic[0] ^= 0xff;
+    assert!(BackendOuterHeader::from_bytes(&bad_magic).is_err());
 }
 
 #[test]
@@ -85,18 +95,51 @@ fn compat_bidirectional_version_mismatch_notice() {
 fn compat_config_sync_len_guard() {
     let mut sync = [0u8; CONFIG_SYNC_LEN];
     sync[0] = 7;
-    let hdr = MessageHeader {
-        w_a: W_A_CONFIG_SYNC,
-        ..Default::default()
-    };
-    let mut frame = hdr.to_bytes().to_vec();
-    frame.extend_from_slice(&sync);
+    let frame = config_sync_frame(&sync);
+    let hdr = BackendOuterHeader::from_bytes(&frame).unwrap();
+    assert_eq!(hdr.w_a, W_A_CONFIG_SYNC);
+    assert_eq!(hdr.body_len, -(CONFIG_SYNC_LEN as i32)); // 负长度标记（0x49e5e3）
     let gate = Lfm2CompatGatePeer::new(20100705);
     assert_eq!(
         gate.on_m2_frame(&frame).unwrap(),
         GateCompatAction::ConfigSync(sync)
     );
+    // 正长度（非负标记）不进入配置同步分支
+    let pos_frame = make_pos_config_frame(&sync);
+    assert_eq!(gate.on_m2_frame(&pos_frame).unwrap(), GateCompatAction::Ignore);
     assert!(Lfm2CompatM2Peer::check_config_sync(&[0u8; CONFIG_SYNC_LEN - 1]).is_err());
+}
+
+fn make_pos_config_frame(body: &[u8]) -> Vec<u8> {
+    let hdr = BackendOuterHeader {
+        w_a: W_A_CONFIG_SYNC,
+        body_len: body.len() as i32,
+        ..Default::default()
+    };
+    let mut v = hdr.to_bytes().to_vec();
+    v.extend_from_slice(body);
+    v
+}
+
+#[test]
+fn backend_stream_decoder_resync_and_partial() {
+    let mut dec = BackendFrameDecoder::default();
+    let f1 = password_frame("one");
+    let f2 = version_mismatch_frame(20100705);
+    let f3 = config_sync_frame(&[0u8; CONFIG_SYNC_LEN]);
+    // 前缀噪声 + 半包 + 粘包
+    dec.push(b"\x00\x01garbage");
+    dec.push(&f1[..7]);
+    assert!(dec.next_frame().unwrap().is_none());
+    dec.push(&f1[7..]);
+    dec.push(&f2);
+    dec.push(&f3[..BACKEND_HEADER_LEN - 1]);
+    assert_eq!(dec.next_frame().unwrap().unwrap(), f1);
+    assert_eq!(dec.next_frame().unwrap().unwrap(), f2);
+    assert!(dec.next_frame().unwrap().is_none());
+    dec.push(&f3[BACKEND_HEADER_LEN - 1..]);
+    assert_eq!(dec.next_frame().unwrap().unwrap(), f3);
+    assert!(dec.next_frame().unwrap().is_none());
 }
 
 #[test]

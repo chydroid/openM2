@@ -29,4 +29,7 @@ pub enum ProtoError {
     /// Lfm2Compat 配置同步载荷长度不符（规格要求 44B，RunGate VA 0x49eef7）。
     #[error("bad compat config sync length: {0}")]
     BadCompatSyncLen(usize),
+    /// 后端外层帧首 dword 不是魔数 `0xaa55aa55`（RunGate VA 0x49e11f）。
+    #[error("invalid backend outer frame magic: {0:#x}")]
+    InvalidBackendMagic(u32),
 }
