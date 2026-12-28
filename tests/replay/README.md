@@ -94,3 +94,5 @@ OpenM2 自带 `openm2-login` 二进制复现（已实测 `xtask replay` `ok=true
 - 同连接发过 100 后 103 不再回包，故 103 (`CM_SELCHR`→`528, w_b=0`) 的黄金帧
   固化在 `crates/proto/src/sel.rs` 单测与 `crates/proto/tests/replay_sel.rs`。
 - 证据与语义映射见 `docs/protocol/selgate.md` §6。
+- OpenM2 实测（2026-12-28）：该样本录制在**网关→后端信封层**（`%O/%A/%X`），直连 `openm2-m2 --sel-backend` 返回后端交付格式 `%<cid>/#…!$`（31B），不直接走 `xtask replay`。
+  真实客户端视角两跳链路 `客户端裸帧 → openm2-gate --mode sel → openm2-m2 --sel-backend` 实测返回 24B `#<<<<<<<<<<<K<\<<<L<<<<!`，与该样本期望的 S→C 逐字节一致。
