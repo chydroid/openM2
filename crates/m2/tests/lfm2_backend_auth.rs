@@ -291,6 +291,47 @@ async fn stale_disconnect_keeps_rebound_route() {
 }
 
 #[tokio::test]
+async fn stale_disconnect_does_not_unbind_rebound_handle() {
+    use openm2_m2::backend_lfm2::serve_with_disconnect;
+    use std::sync::Mutex;
+
+    let disconnected = Arc::new(Mutex::new(Vec::<i32>::new()));
+    let dc_out = disconnected.clone();
+    let cfg = Lfm2BackendConfig::new(None);
+    let (addr, _hub) = serve_with_disconnect(
+        cfg,
+        "127.0.0.1:0",
+        |_hub, _sm| {},
+        move |handles| dc_out.lock().unwrap().extend_from_slice(handles),
+    )
+    .await
+    .unwrap();
+
+    let mut s1 = TcpStream::connect(addr).await.unwrap();
+    s1.write_all(&session_message_frame(42, 1, &sample_header(), b"a"))
+        .await
+        .unwrap();
+    tokio::time::sleep(Duration::from_millis(80)).await;
+
+    let mut s2 = TcpStream::connect(addr).await.unwrap();
+    s2.write_all(&session_message_frame(42, 2, &sample_header(), b"b"))
+        .await
+        .unwrap();
+    tokio::time::sleep(Duration::from_millis(80)).await;
+
+    drop(s1);
+    tokio::time::sleep(Duration::from_millis(120)).await;
+    assert!(
+        disconnected.lock().unwrap().is_empty(),
+        "stale connection must not report disconnect for handle rebound to another connection"
+    );
+
+    drop(s2);
+    tokio::time::sleep(Duration::from_millis(120)).await;
+    assert_eq!(*disconnected.lock().unwrap(), vec![42]);
+}
+
+#[tokio::test]
 async fn malformed_frames_do_not_drop_shared_connection() {
     let calls = Arc::new(AtomicUsize::new(0));
     let cb_calls = calls.clone();

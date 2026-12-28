@@ -231,13 +231,18 @@ where
         &mut bound_handles,
     )
     .await;
+    let mut disconnected = Vec::new();
     {
         let mut routes = hub.routes.lock().unwrap();
         for h in &bound_handles {
-            remove_owned_route(&mut routes, *h, &tx);
+            if routes.get(h).is_some_and(|r| r.tx.same_channel(&tx)) {
+                routes.remove(h);
+                disconnected.push(*h);
+            }
         }
     }
-    on_disconnect(&bound_handles);
+    // 已被其它连接接管的路由不属于本连接，不能误触发其会话解绑/Leave。
+    on_disconnect(&disconnected);
     writer.abort();
     result
 }
