@@ -1,8 +1,9 @@
 //! openm2-log：结构化日志服务（P3-T04，F8；docs/protocol/log.md）。
 //!
 //! 原生链路：TCP :10000 JSON-lines 接收 → SQLite(WAL) 分类存储 → 多条件查询/导出。
-//! LFM2 .nlf 二进制兼容接收延后（log.md §1.2，待 REA 布局证据）。
+//! LFM2 `.nlf` 落盘二进制格式解析/导入见 `nlf` 模块（docs/protocol/log.md §1.2）。
 
+pub mod nlf;
 pub mod receiver;
 pub mod record;
 pub mod store;

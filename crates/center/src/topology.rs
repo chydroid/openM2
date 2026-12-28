@@ -371,23 +371,32 @@ mod tests {
     /// F1.6：端口占用探测（bind 实测）。
     #[tokio::test]
     async fn occupied_port_detected_at_startup() {
-        let squatter = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let busy_port = squatter.local_addr().unwrap().port();
-        let mut t = topo(vec![zone("z0", 0, 7100)]);
-        // 仅保留被测端口：共享/选角等固定默认端口可能被并发测试或 TIME_WAIT 占用，
-        // 干扰 drop(squatter) 后的 is_empty() 断言。
-        t.shared.login_client_port = 0;
-        t.shared.login_server_port = 0;
-        t.shared.log_port = 0;
-        t.zones[0].sel_client_port = 0;
-        t.zones[0].sel_server_port = 0;
-        t.zones[0].run_server_port = 0;
-        t.zones[0].run_client_ports.clear();
-        t.zones[0].db_port = busy_port;
-        let busy = t.occupied_ports().await;
-        assert_eq!(busy, vec![busy_port]);
-        drop(squatter);
-        assert!(t.occupied_ports().await.is_empty());
+        // 并发测试可能在 squatter 释放后、再次 bind 前抢占同一 OS 临时端口（macOS 实测偶发），
+        // 因此遇到释放后仍被占时换新临时端口重试，而不是误判 occupied_ports 失效。
+        for attempt in 0..20 {
+            let squatter = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let busy_port = squatter.local_addr().unwrap().port();
+            let mut t = topo(vec![zone("z0", 0, 7100)]);
+            // 仅保留被测端口：共享/选角等固定默认端口可能被并发测试或 TIME_WAIT 占用，
+            // 干扰 drop(squatter) 后的 is_empty() 断言。
+            t.shared.login_client_port = 0;
+            t.shared.login_server_port = 0;
+            t.shared.log_port = 0;
+            t.zones[0].sel_client_port = 0;
+            t.zones[0].sel_server_port = 0;
+            t.zones[0].run_server_port = 0;
+            t.zones[0].run_client_ports.clear();
+            t.zones[0].db_port = busy_port;
+            let busy = t.occupied_ports().await;
+            assert_eq!(busy, vec![busy_port]);
+            drop(squatter);
+            if t.occupied_ports().await.is_empty() {
+                return;
+            }
+            if attempt == 19 {
+                panic!("released port still reported busy after 20 attempts");
+            }
+        }
     }
 
     #[test]

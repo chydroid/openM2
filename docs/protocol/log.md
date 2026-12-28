@@ -22,9 +22,18 @@ ControlPort=0
 BaseDir/YYYY-MM-DD/Log-HHhMMm.nlf
 ```
 - 按日期目录 + 小时分钟滚动文件；扩展名 `.nlf`（二进制）。
-- 样本（2026-01-02/Log-12h00m.nlf 头部，GBK）：长度前缀字符串序列，
-  可辨识字段含 GM 称号文本、账号名、数字 ID、IP `127.0.0.1`。
-  **完整二进制布局未逆向**（需 REA 定点分析 LogDataServer.exe），P3 延后项。
+- **二进制记录布局（已实证）**：文件无文件头、无记录数前缀，顺序追加记录；
+  全部 6 个实机样本文件（共 158 条记录）按下列布局解析到 EOF 零剩余，并与落盘写入
+  函数 `0x4ddec4` 的写入序列交叉核对一致：
+  - 定长小端数值与字符串序列（字符串均为 `u32 字节长度 + GBK 字节`，落盘单串上限 200 字节）：
+    `u32 field0, u32 field1, u32 ident, str(map), i32 x, i32 y, str(char), u8 tag, str(target), i64 v1, str(param), i64 v2, i64 v3, str(message), f64 TDateTime`。
+  - 固定字段（含 4 个 `u32` 串长前缀与 `u8 tag`）共 73 字节；单条记录上限 873 字节。
+  - `TDateTime` 为 Delphi 纪元（1899-12-30 00:00:00）起算的浮点天数；Unix 秒 = `(t - 25569) * 86400`（四舍五入）。
+  - 样本观测到的 `ident` 为 53..57、71、72，`tag` 为 1、3；未逐条实机核实前不臆造 `ident` 名称。
+- **实现边界（`openm2-log::nlf`）**：已提供 `parse_nlf`、`NlfRecord::from_bytes`/`to_bytes`（往返编码）、
+  `NlfStreamDecoder`（任意切片增量解码）与 `import_nlf_into_store`（直接导入 SQLite `LogStore`）。
+  以上覆盖 `.nlf` **落盘文件**离线兼容；`:10000` 线上是否直接发送原始 `.nlf` 流尚未取证，
+  因此 OpenM2 原生 TCP 接收仍以 JSON-lines 为主（见 §2），`LogDataServer` 网络直连互通仍列为延后。
 
 ### 1.3 文本日志（GameCenter 侧，非 LogServer）
 `D:\MirServer\Log\GameCenter_*.log` 为文本格式：
@@ -33,8 +42,8 @@ BaseDir/YYYY-MM-DD/Log-HHhMMm.nlf
 ## 2. OpenM2 原生链路（本阶段实现）
 
 M2/网关 → log 服务：**TCP :10000，JSON-lines**（每行一条 UTF-8 JSON，`\n` 结尾）。
-选 JSON-lines 而非 .nlf 二进制：跨平台、可回放（xtask replay 字节流 diff 兼容）、
-净室（自有设计）；LFM2 兼容接收待 .nlf 布局逆向完成后以 feature 开关追加（F8.1 延后部分）。
+选 JSON-lines 作为原生在线链路：跨平台、可回放（xtask replay 字节流 diff 兼容）、
+净室（自有设计）；LFM2 `.nlf` 落盘格式已由 `nlf` 模块独立支持（解析/编码/流式解码/入库，见 §1.2）。
 
 ### 2.1 记录 schema（tracing 字段约定，F8.7）
 ```json
@@ -62,6 +71,6 @@ LFM2 ServerList.txt 远程查询协议未逆向；以 admin-api HTTP 查询等�
 原工具兼容待 REA 证据后补。
 
 ## 3. 验收映射
-- F8.1：原生 JSON-lines 链路端到端测试（receiver→store）；.nlf 兼容延后（§1.2）。
+- F8.1：原生 JSON-lines 链路端到端测试（receiver→store）；`.nlf` 落盘二进制解析/编码/导入由 `log::nlf` 单测覆盖（§1.2），原 LogDataServer 网络直连互通仍延后。
 - F8.2/F8.3/F8.5/F8.7：store/receiver 单测 + 契约测试。
 - F8.4：deferred；F8.6：P3-T06。
