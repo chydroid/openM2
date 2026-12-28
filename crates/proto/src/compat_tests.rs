@@ -45,7 +45,10 @@ fn compat_password_ok_and_reject() {
 fn compat_password_frame_layout_and_param_guard() {
     let f = password_frame("abc");
     assert_eq!(f.len(), 20 + 16 + 4);
-    assert_eq!(u32::from_le_bytes(f[0..4].try_into().unwrap()), BACKEND_MAGIC);
+    assert_eq!(
+        u32::from_le_bytes(f[0..4].try_into().unwrap()),
+        BACKEND_MAGIC
+    );
     let hdr = BackendOuterHeader::from_bytes(&f).unwrap();
     assert_eq!(hdr.w_a, W_A_PASSWORD_CHECK);
     assert_eq!(hdr.body_len, 20); // 0x10 + 3 + 1，满足 body_len > 0x10（VA 0x49e5a4）
@@ -106,7 +109,10 @@ fn compat_config_sync_len_guard() {
     );
     // 正长度（非负标记）不进入配置同步分支
     let pos_frame = make_pos_config_frame(&sync);
-    assert_eq!(gate.on_m2_frame(&pos_frame).unwrap(), GateCompatAction::Ignore);
+    assert_eq!(
+        gate.on_m2_frame(&pos_frame).unwrap(),
+        GateCompatAction::Ignore
+    );
     assert!(Lfm2CompatM2Peer::check_config_sync(&[0u8; CONFIG_SYNC_LEN - 1]).is_err());
 }
 

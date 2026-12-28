@@ -157,7 +157,11 @@ pub enum GateCompatAction {
 
 fn make_frame(w_a: u16, arg0: i32, body: &[u8], negative_len: bool) -> Vec<u8> {
     let signed_len = body.len() as i32;
-    let body_len = if negative_len { -signed_len } else { signed_len };
+    let body_len = if negative_len {
+        -signed_len
+    } else {
+        signed_len
+    };
     let hdr = BackendOuterHeader {
         arg0,
         w_a,
@@ -176,7 +180,10 @@ fn unpack_frame(frame: &[u8]) -> Result<(BackendOuterHeader, &[u8]), ProtoError>
     if frame.len() < BACKEND_HEADER_LEN + abs_len {
         return Err(ProtoError::FrameTooShort(frame.len()));
     }
-    Ok((hdr, &frame[BACKEND_HEADER_LEN..BACKEND_HEADER_LEN + abs_len]))
+    Ok((
+        hdr,
+        &frame[BACKEND_HEADER_LEN..BACKEND_HEADER_LEN + abs_len],
+    ))
 }
 
 /// 构造口令校验帧（`w_a=12`）：正文 = 16 字节子头 + 口令字节 + `\0`，外层 `arg0 = 16 + 口令长`。
