@@ -56,11 +56,17 @@ pub async fn serve_connection(
     let mut buf = [0u8; 8192];
     let mut tick = 0u32;
     let mut total_replies = 0usize;
+    // 周期心跳与空闲会话清扫必须独立于 socket 读活动计时：
+    // 否则每次心跳或任意一个活跃会话上行都会重置 `idle_timeout`，使空闲会话永不被 `expire`。
+    let beat_period = heartbeat_interval.max(Duration::from_millis(10));
+    let sweep_period = (idle_timeout.min(beat_period) / 2).max(Duration::from_millis(10));
+    let mut beat_timer = time::interval(beat_period);
+    beat_timer.set_missed_tick_behavior(time::MissedTickBehavior::Delay);
+    beat_timer.tick().await;
+    let mut sweep_timer = time::interval(sweep_period);
+    sweep_timer.set_missed_tick_behavior(time::MissedTickBehavior::Delay);
+    sweep_timer.tick().await;
     loop {
-        let timeout = time::sleep(idle_timeout);
-        tokio::pin!(timeout);
-        let beat = time::sleep(heartbeat_interval);
-        tokio::pin!(beat);
         tokio::select! {
             n = stream.read(&mut buf) => {
                 let n = n?;
@@ -73,17 +79,14 @@ pub async fn serve_connection(
                     stream.write_all(&out).await?;
                 }
             }
-            _ = &mut beat => {
+            _ = beat_timer.tick() => {
                 tick = tick.wrapping_add(1);
                 stream.write_all(&wrap_heartbeat(tick)).await?;
             }
-            _ = &mut timeout => {
+            _ = sweep_timer.tick() => {
                 let kicks = hub.expire(now_ms(start), idle_timeout.as_millis() as u64);
                 for k in kicks {
                     stream.write_all(&k).await?;
-                }
-                if hub.active_count() == 0 {
-                    break;
                 }
             }
         }
@@ -106,4 +109,63 @@ pub async fn serve(cfg: SelBackendConfig) -> Result<(), SelBackendServeError> {
 /// 绑定并返回监听地址（便于调用方传 `"127.0.0.1:0"` 获取系统分配端口后运行 accept 循环）。
 pub async fn bind_listener(addr: &str) -> std::io::Result<TcpListener> {
     TcpListener::bind(addr).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use openm2_proto::SelRequest;
+
+    #[tokio::test]
+    async fn idle_session_expires_even_while_heartbeat_ticks() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            let (stream, _) = listener.accept().await.unwrap();
+            serve_connection(
+                stream,
+                Duration::from_millis(120),
+                Duration::from_millis(30),
+            )
+            .await
+            .unwrap();
+        });
+
+        let mut client = TcpStream::connect(addr).await.unwrap();
+        client
+            .write_all(b"%O42/127.0.0.1/127.0.0.1$")
+            .await
+            .unwrap();
+
+        // 持续续期约 300ms（远超 120ms 空闲阈值）：验证会话不会因服务端心跳或清扫误判过期。
+        let active_until = Instant::now() + Duration::from_millis(300);
+        let mut tmp = [0u8; 512];
+        while Instant::now() < active_until {
+            let n = time::timeout(Duration::from_millis(300), client.read(&mut tmp))
+                .await
+                .expect("heartbeat should arrive while active")
+                .unwrap();
+            assert!(n > 0);
+            let q = SelRequest::QueryChr(vec![]);
+            client.write_all(&q.to_gateway_wire(42)).await.unwrap();
+        }
+
+        // 停止上行后：即使服务端继续发心跳，空闲会话也应在超时后收到 `%+-42$` 踢线。
+        let mut acc = Vec::new();
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while Instant::now() < deadline {
+            let n = time::timeout(Duration::from_millis(500), client.read(&mut tmp))
+                .await
+                .expect("kick frame should arrive")
+                .unwrap();
+            assert!(n > 0, "connection closed before kick frame");
+            acc.extend_from_slice(&tmp[..n]);
+            if acc.windows(7).any(|w| w == b"%+-42$") {
+                server.abort();
+                return;
+            }
+        }
+        server.abort();
+        panic!("expected %+-42$ kick after idle timeout");
+    }
 }

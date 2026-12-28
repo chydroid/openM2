@@ -132,4 +132,5 @@ OpenM2 实现：`crates/proto/src/sel.rs`（`SelRequest`/`SelResponse`/`SelGateP
   - `parse_gateway_upstream`：解析 `%O<cid>/<ip>/<ip>$`、`%A<cid>/#1…!$`（还原 `#…!` 并解 `ClientFrame`）、`%X<cid>$`；
   - 下行封装：`wrap_deliver`（`%<cid>/<body>$`）、`wrap_kick`（`%+-<cid>$`）、`wrap_heartbeat`（`%+<n>$`）；
   - `SelBackendHub`：维护网关连接会话表、超时踢线与选角裁决（复用 `SelGatePeer`，不臆造未确证角色正文布局）。
+- TCP 服务循环（`crates/m2/src/sel_gate_backend.rs`）：心跳定时器（`heartbeat_interval`）与空闲会话清扫定时器（独立 `tokio::time::interval`）解耦，避免心跳或其它活跃会话的上行不断重置 `idle_timeout` 导致空闲会话永不被 `expire` 踢线（`%+-<cid>$`）。
 
