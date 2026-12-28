@@ -46,7 +46,8 @@ use std::time::Instant;
 use openm2_core::{Direction, EntityId};
 use openm2_proto::{MessageHeader, SessionMessageFrame};
 
-use crate::engine::{EngineHandle, EngineMsg};
+use crate::backend_lfm2::BackendHub;
+use crate::engine::{EngineEvent, EngineHandle, EngineMsg};
 use crate::item::SLOT_COUNT;
 use crate::speed::MoveKind;
 
@@ -194,12 +195,34 @@ impl CmSessionBridge {
         false
     }
 
+    /// 按引擎实体 ID 反查绑定的会话句柄。
+    pub fn session_for_entity(&self, entity: EntityId) -> Option<i32> {
+        self.bindings
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|(_, e)| **e == entity)
+            .map(|(h, _)| *h)
+    }
+
     /// 连接断开时清理这些会话句柄的绑定，并对已绑定实体发送 `Leave`。
     pub fn on_disconnect(&self, session_handles: &[i32]) {
         for h in session_handles {
             if let Some(id) = self.unbind(*h) {
                 let _ = self.engine.try_send(EngineMsg::Leave { id });
             }
+        }
+    }
+
+    /// 处理引擎下行事件：累计超速踢线（`Kicked`，引擎内实体已移除）时立即解绑本地会话，
+    /// 并通过 `BackendHub::close_session` 下发 `w_a=2` 通知网关关闭对应客户端连接。
+    /// 后续 RunGate 上行 `w_a=2` 会清理后端路由；实体已离场，`Leave` 无需重复投递。
+    pub fn on_engine_event(&self, hub: &BackendHub, ev: &EngineEvent) {
+        if let EngineEvent::Kicked { id, .. } = ev
+            && let Some(session_handle) = self.session_for_entity(*id)
+        {
+            self.unbind(session_handle);
+            hub.close_session(session_handle);
         }
     }
 }

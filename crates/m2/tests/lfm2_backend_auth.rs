@@ -423,3 +423,120 @@ async fn empty_wa16_request_receives_zero_config_block_by_default() {
     .await
     .expect("default w_a=16 config sync timeout");
 }
+
+#[tokio::test]
+async fn close_session_and_kicked_event_drive_wa2_close_and_unbind() {
+    use openm2_core::{EntityId, MapPoint};
+    use openm2_m2::cm::CmSessionBridge;
+    use openm2_m2::{Engine, EngineEvent, spawn};
+    use openm2_proto::{
+        BackendOuterHeader, W_A_DELAYED_CLOSE, session_close_frame, session_open_frame,
+    };
+
+    let (addr, hub) = serve(Lfm2BackendConfig::new(None), "127.0.0.1:0", |_hub, _msg| {})
+        .await
+        .unwrap();
+    let mut s = TcpStream::connect(addr).await.unwrap();
+    s.write_all(&session_open_frame(3, 777, "127.0.0.1"))
+        .await
+        .unwrap();
+
+    let mut dec = BackendFrameDecoder::default();
+    let mut buf = [0u8; 512];
+    // 先消费 w_a=6 会话登记应答，确认路由已按 gate_slot=3 建立。
+    time::timeout(Duration::from_secs(2), async {
+        loop {
+            if let Some(f) = dec.next_frame().unwrap() {
+                let hdr = BackendOuterHeader::from_bytes(&f).unwrap();
+                if hdr.w_a == openm2_proto::W_A_SLOT_FIELD_WRITE {
+                    assert_eq!(hdr.word1, 3);
+                    break;
+                }
+            }
+            let n = s.read(&mut buf).await.unwrap();
+            assert!(n > 0);
+            dec.push(&buf[..n]);
+        }
+    })
+    .await
+    .expect("session open ack timeout");
+
+    // 直接 close_session 下发 w_a=2 延迟关闭帧。
+    assert!(hub.close_session(777));
+    time::timeout(Duration::from_secs(2), async {
+        loop {
+            if let Some(f) = dec.next_frame().unwrap() {
+                let hdr = BackendOuterHeader::from_bytes(&f).unwrap();
+                if hdr.w_a == W_A_DELAYED_CLOSE {
+                    assert_eq!(hdr.word1, 3);
+                    assert_eq!(hdr.arg0, 777);
+                    assert_eq!(hdr.body_len, 0);
+                    break;
+                }
+            }
+            let n = s.read(&mut buf).await.unwrap();
+            assert!(n > 0);
+            dec.push(&buf[..n]);
+        }
+    })
+    .await
+    .expect("w_a=2 delayed close timeout");
+
+    // CmSessionBridge 对 Kicked 事件解绑并触发 close_session；路由待上行 w_a=2 后才移除。
+    let mut maps = openm2_m2::map::MapSet::default();
+    maps.insert(
+        openm2_m2::map::Map::parse(
+            "0",
+            "OPENM2MAP 8 8\n........\n........\n........\n........\n........\n........\n........\n........\n",
+        )
+        .unwrap(),
+    );
+    let mut engine = Engine::new(maps);
+    let entity: EntityId = engine.alloc_entity();
+    engine.handle(openm2_m2::EngineMsg::Enter {
+        id: entity,
+        map: "0".into(),
+        at: MapPoint::new(1, 1),
+    });
+    let (handle, out_rx, _task) = spawn(engine, 16, 16);
+    let bridge = CmSessionBridge::new(handle);
+    bridge.bind(777, entity);
+    assert_eq!(bridge.session_for_entity(entity), Some(777));
+
+    bridge.on_engine_event(
+        &hub,
+        &EngineEvent::Kicked {
+            id: entity,
+            reason: "over-speed",
+        },
+    );
+    assert_eq!(bridge.bound_entity(777), None);
+
+    // 消费 close_session 发出的 w_a=2 帧后，模拟 RunGate 上行 w_a=2 断链清理路由。
+    dec = BackendFrameDecoder::default();
+    time::timeout(Duration::from_secs(2), async {
+        loop {
+            if let Some(f) = dec.next_frame().unwrap() {
+                let hdr = BackendOuterHeader::from_bytes(&f).unwrap();
+                if hdr.w_a == W_A_DELAYED_CLOSE {
+                    break;
+                }
+            }
+            let n = s.read(&mut buf).await.unwrap();
+            assert!(n > 0);
+            dec.push(&buf[..n]);
+        }
+    })
+    .await
+    .expect("second w_a=2 timeout");
+
+    s.write_all(&session_close_frame(777)).await.unwrap();
+    time::timeout(Duration::from_secs(2), async {
+        while hub.session_count() != 0 {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("route cleanup after upstream w_a=2 timeout");
+    drop(out_rx);
+}

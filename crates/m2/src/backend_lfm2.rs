@@ -11,7 +11,7 @@ use openm2_proto::{
     BackendFrameDecoder, BackendOuterHeader, CONFIG_SYNC_LEN, Lfm2CompatM2Peer, M2Action,
     MessageHeader, SessionMessageFrame, W_A_CONFIG_SYNC, W_A_GATE_VERSION_REPORT_WORD1,
     W_A_HEARTBEAT, W_A_KEEPALIVE, W_A_PASSWORD_CHECK, W_A_SESSION_OPEN, W_A_VERSION_MISMATCH,
-    config_sync_frame, parse_session_close_frame, parse_session_message_frame,
+    config_sync_frame, delayed_close_frame, parse_session_close_frame, parse_session_message_frame,
     parse_session_open_frame, session_down_frame, session_open_ack_frame, sync_flag_reset_frame,
 };
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -126,6 +126,26 @@ impl BackendHub {
         if let Some((gate_slot, tx)) = route {
             let frame = session_down_frame(gate_slot, session_handle, header, payload);
             return tx.send(frame).is_ok();
+        }
+        false
+    }
+
+    /// 向指定会话句柄下发原版 `w_a=2` 槽位延迟关闭帧（`delayed_close_frame`）。
+    ///
+    /// 与 RunGate 分派表项 2（`0x49e524`）及 OpenM2 桥接 `DelayedClose` 对齐：
+    /// `word1 = gate_slot`、`arg0 = session_handle`、空正文。路由暂保留，待客户端断开、
+    /// RunGate 上行 `w_a=2` 断链上报时再移除路由并触发断连回调（与 `0xda65ca` 对称）。
+    pub fn close_session(&self, session_handle: i32) -> bool {
+        let route = self
+            .routes
+            .lock()
+            .unwrap()
+            .get(&session_handle)
+            .map(|r| (r.gate_slot, r.tx.clone()));
+        if let Some((gate_slot, tx)) = route {
+            return tx
+                .send(delayed_close_frame(gate_slot, session_handle))
+                .is_ok();
         }
         false
     }

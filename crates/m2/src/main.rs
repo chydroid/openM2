@@ -107,13 +107,14 @@ async fn main() {
         {
             cfg = cfg.with_min_gate_version(v);
         }
-        // 常驻引擎 actor：消费事件输出避免 out_tx 满/订阅者断开导致 actor 提前退出。
+        // 常驻引擎 actor：事件输出交由下方任务消费，Kicked 事件联动下发 w_a=2 踢线，
+        // 同时避免 out_tx 满/订阅者断开导致 actor 提前退出。
         let (eng_handle, mut eng_rx, _eng_task) =
             openm2_m2::spawn(Engine::new(maps.clone()), 256, 256);
-        tokio::spawn(async move { while eng_rx.recv().await.is_some() {} });
         let bridge = std::sync::Arc::new(openm2_m2::cm::CmSessionBridge::new(eng_handle));
         let msg_bridge = bridge.clone();
-        let (addr, _hub) = openm2_m2::backend_lfm2::serve_with_disconnect(
+        let disc_bridge = bridge.clone();
+        let (addr, hub) = openm2_m2::backend_lfm2::serve_with_disconnect(
             cfg,
             bind,
             move |_hub, m| {
@@ -128,11 +129,16 @@ async fn main() {
                 }
             },
             move |handles| {
-                bridge.on_disconnect(handles);
+                disc_bridge.on_disconnect(handles);
             },
         )
         .await
         .expect("bind lfm2 backend");
+        tokio::spawn(async move {
+            while let Some(ev) = eng_rx.recv().await {
+                bridge.on_engine_event(&hub, &ev);
+            }
+        });
         println!("lfm2-backend listening on {addr}");
         let _ = tokio::signal::ctrl_c().await;
         return;
