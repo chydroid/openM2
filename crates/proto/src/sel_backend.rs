@@ -178,7 +178,8 @@ impl SelBackendHub {
         let mut replies = Vec::new();
         let mut closed = Vec::new();
         for env in self.scanner.feed(data) {
-            let Some(up) = parse_gateway_upstream(&env)? else {
+            // 单客户端信封畸形只丢弃该帧，避免拖垮同一 SelGate 连接上的其他会话。
+            let Ok(Some(up)) = parse_gateway_upstream(&env) else {
                 continue;
             };
             match up {
@@ -201,7 +202,8 @@ impl SelBackendHub {
                     if let Some(s) = self.sessions.get_mut(&conn_id) {
                         s.last_active_ms = now_ms;
                         let req_wire = frame.to_wire();
-                        if let Some(resp) = super::sel::SelGatePeer::new().on_request(&req_wire)? {
+                        if let Ok(Some(resp)) = super::sel::SelGatePeer::new().on_request(&req_wire)
+                        {
                             replies.extend_from_slice(&wrap_deliver(conn_id, &resp));
                         }
                     }
@@ -312,5 +314,21 @@ mod tests {
         junk.extend_from_slice(b"$%X9$");
         let envs = sc.feed(&junk);
         assert_eq!(envs, vec![b"%X9$".to_vec()]);
+    }
+
+    #[test]
+    fn malformed_envelope_does_not_drop_other_sessions() {
+        let mut hub = SelBackendHub::new();
+        hub.feed(b"%O1/1.1.1.1/1.1.1.1$%O2/2.2.2.2/2.2.2.2$", 10)
+            .unwrap();
+        // cid=2 的内层 `#` 帧头长不足：parse_gateway_upstream 返回 Err，应被跳过。
+        let bad = b"%A2/#1xx$";
+        let q = SelRequest::QueryChr(vec![]).to_gateway_wire(1);
+        let mut stream = bad.to_vec();
+        stream.extend_from_slice(&q);
+        let (out, closed) = hub.feed(&stream, 20).unwrap();
+        assert!(closed.is_empty());
+        assert_eq!(out, b"%1/#<<<<<<<<<<<K<\\<<<L<<<<!$".to_vec());
+        assert_eq!(hub.active_count(), 2);
     }
 }
