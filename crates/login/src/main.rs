@@ -2,14 +2,18 @@
 //!
 //! 用法：
 //!   openm2-login [--ini <Logsrv.ini>] [--db <URL>]   自检（账号数/开关摘要）
-//!   openm2-login serve [--ini <Logsrv.ini>] [--db <URL>] [--addr 127.0.0.1] [--ids-port 5600]
-//!   openm2-login <port>   center 拓扑位置端口风格：等价 serve --ids-port <port>
+//!   openm2-login serve [--ini <Logsrv.ini>] [--db <URL>] [--addr 127.0.0.1] [--port 5500] [--ids-port 5600]
+//!   openm2-login <port>   center 拓扑位置端口风格：登录服务监听 <port>（IDS 仍用 --ids-port，默认 5600）
 //!
 //! IDS 链路（LoginSrv :5600 ↔ M2）协议见 crates/login/src/ids.rs 与
 //! docs/protocol/login.md §8；网关链路（proto 帧）由 gate P1-T06 接线。
 
+use std::sync::Arc;
+
 use openm2_db::AccountStore;
-use openm2_login::{IdsServer, IdsService, LoginConfig};
+use openm2_login::{
+    IdsServer, IdsService, LoginConfig, LoginServer, LoginServerConfig, LoginService,
+};
 
 #[tokio::main]
 async fn main() {
@@ -59,8 +63,10 @@ async fn main() {
     }
 }
 
-/// IDS 链路服务：--ids-port 默认取 ini ServerPort（样本 5600）；
-/// 位置端口优先（center supervisor 健康检查指向该口）。
+/// 同时启动登录业务服务（5500）与 IDS 链路服务（默认 5600），共享同一 `IdsService`
+/// 认证标记集合（登录成功 `certify` 后 M2 `check` 立即可见）。
+/// 位置端口 / `--port` 为登录业务端口（`--port 0` 或纯 IDS 模式可用 `--ids-only`），
+/// `--ids-port 0` 关闭 IDS 监听。
 async fn serve_main(
     args: &[String],
     arg: &dyn Fn(&str) -> Option<String>,
@@ -76,20 +82,53 @@ async fn serve_main(
     };
     let db = arg("--db").unwrap_or_else(|| "sqlite://account.db".to_string());
     let addr = arg("--addr").unwrap_or_else(|| "127.0.0.1".to_string());
-    let ids_port: u16 = match positional_port {
+    let login_port: u16 = match positional_port {
         Some(p) => p,
-        None => arg("--ids-port")
-            .map(|v| v.parse().map_err(|_| "invalid --ids-port".to_string()))
+        None => arg("--port")
+            .map(|v| v.parse().map_err(|_| "invalid --port".to_string()))
             .transpose()?
-            .unwrap_or(cfg.server_port),
+            .unwrap_or(5500),
     };
+    let ids_port: u16 = arg("--ids-port")
+        .map(|v| v.parse().map_err(|_| "invalid --ids-port".to_string()))
+        .transpose()?
+        .unwrap_or(cfg.server_port);
     let store = AccountStore::open(&db).await.map_err(|e| e.to_string())?;
-    let server = IdsServer::bind(&format!("{addr}:{ids_port}"), IdsService::new(store))
-        .await
-        .map_err(|e| e.to_string())?;
-    println!(
-        "openm2-login serve: ids={} db={db}",
-        server.local_addr().map_err(|e| e.to_string())?
+    let ids = IdsService::new(store.clone());
+
+    if args.iter().any(|a| a == "--ids-only") {
+        let server = IdsServer::bind(&format!("{addr}:{ids_port}"), ids)
+            .await
+            .map_err(|e| e.to_string())?;
+        println!(
+            "openm2-login serve: ids={} db={db}",
+            server.local_addr().map_err(|e| e.to_string())?
+        );
+        return server.serve().await.map_err(|e| e.to_string());
+    }
+
+    if ids_port != 0 {
+        let ids_server = IdsServer::bind(&format!("{addr}:{ids_port}"), ids.clone())
+            .await
+            .map_err(|e| e.to_string())?;
+        println!(
+            "openm2-login IDS listening on {}",
+            ids_server.local_addr().map_err(|e| e.to_string())?
+        );
+        tokio::spawn(async move {
+            let _ = ids_server.serve().await;
+        });
+    }
+
+    let login_server = LoginServer::new(
+        LoginServerConfig {
+            listen: format!("{addr}:{login_port}"),
+            ..Default::default()
+        },
+        Arc::new(LoginService::new(store, cfg)),
+        Some(ids),
     );
-    server.serve().await.map_err(|e| e.to_string())
+    let handle = login_server.bind().await.map_err(|e| e.to_string())?;
+    println!("openm2-login listening on {} db={db}", handle.local_addr);
+    tokio::signal::ctrl_c().await.map_err(|e| e.to_string())
 }

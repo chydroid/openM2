@@ -7,7 +7,7 @@
 //! --check（BK-02）：只做配置解析+拓扑自检+端口探测，通过后退出 0，不拉活服务
 //! （部署预检/CI 三 OS 运行时冒烟用）。
 
-use openm2_center::{ServiceSpec, Topology, supervise, tcp_healthy};
+use openm2_center::{ServiceSpec, Topology, supervise_with_shutdown, tcp_healthy};
 use std::time::Duration;
 
 #[tokio::main]
@@ -78,13 +78,15 @@ async fn main() {
         return;
     }
     let mut handles = Vec::new();
+    let mut health_handles = Vec::new();
+    let (shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(false);
     for spec in specs {
         println!("openm2-center: supervising {}", spec.name);
         // 健康巡检 task（P1：日志输出；admin-api P1-T11 暴露状态）
         if !spec.health_addr.is_empty() {
             let name = spec.name.clone();
             let addr = spec.health_addr.clone();
-            tokio::spawn(async move {
+            health_handles.push(tokio::spawn(async move {
                 loop {
                     let ok = tcp_healthy(&addr).await;
                     if !ok {
@@ -92,12 +94,17 @@ async fn main() {
                     }
                     tokio::time::sleep(Duration::from_secs(5)).await;
                 }
-            });
+            }));
         }
-        handles.push(supervise(spec));
+        handles.push(supervise_with_shutdown(spec, shutdown_rx.clone()));
     }
     tokio::signal::ctrl_c().await.ok();
+    println!("openm2-center: shutdown signal received, stopping services...");
+    let _ = shutdown_tx.send(true);
     for h in handles {
+        let _ = tokio::time::timeout(Duration::from_secs(8), h).await;
+    }
+    for h in health_handles {
         h.abort();
     }
 }

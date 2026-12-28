@@ -285,6 +285,57 @@ impl AccountStore {
     }
 }
 
+impl AccountStore {
+    /// 保存 5500 注册扩展资料（0007_account_ext.sql）。
+    pub async fn save_account_ext(
+        &self,
+        account_id: AccountId,
+        ext: &AccountExt,
+    ) -> Result<(), DbError> {
+        sqlx::query(
+            "INSERT INTO account_ext (account_id, birthday, phone, quiz2_text, answer2_ext, referrer)              VALUES (?1, ?2, ?3, ?4, ?5, ?6)              ON CONFLICT(account_id) DO UPDATE SET birthday=excluded.birthday, phone=excluded.phone,              quiz2_text=excluded.quiz2_text, answer2_ext=excluded.answer2_ext, referrer=excluded.referrer",
+        )
+        .bind(account_id.0 as i64)
+        .bind(&ext.birthday)
+        .bind(&ext.phone)
+        .bind(&ext.quiz2_text)
+        .bind(&ext.answer2_ext)
+        .bind(&ext.referrer)
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    /// 读取扩展资料（不存在时返回全空默认）。
+    pub async fn get_account_ext(&self, account_id: AccountId) -> Result<AccountExt, DbError> {
+        let row = sqlx::query(
+            "SELECT birthday, phone, quiz2_text, answer2_ext, referrer FROM account_ext WHERE account_id = ?1",
+        )
+        .bind(account_id.0 as i64)
+        .fetch_optional(&self.pool)
+        .await?;
+        Ok(match row {
+            Some(r) => AccountExt {
+                birthday: r.get("birthday"),
+                phone: r.get("phone"),
+                quiz2_text: r.get("quiz2_text"),
+                answer2_ext: r.get("answer2_ext"),
+                referrer: r.get("referrer"),
+            },
+            None => AccountExt::default(),
+        })
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct AccountExt {
+    pub birthday: String,
+    pub phone: String,
+    pub quiz2_text: String,
+    pub answer2_ext: String,
+    pub referrer: String,
+}
+
 fn row_to_account(row: &SqliteRow) -> Account {
     Account {
         id: AccountId(row.get::<i64, _>("id") as u64),

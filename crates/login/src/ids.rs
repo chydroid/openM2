@@ -48,6 +48,17 @@ impl IdsService {
         }
     }
 
+    /// 进程内直接标记账号已认证（供同进程 5500 登录服务在认证成功后联动调用，
+    /// 避免绕过本机 TCP 回环或产生跨进程时序窗口）。
+    pub fn certify_account(&self, name: &str) {
+        self.certified.lock().unwrap().insert(name.to_string());
+    }
+
+    /// 进程内查询认证标记（与 `check` 操作同源）。
+    pub fn is_certified(&self, name: &str) -> bool {
+        self.certified.lock().unwrap().contains(name)
+    }
+
     /// 处理一行请求 → (响应 JSON 文本, 是否成功)。坏 JSON/未知 op 均回
     /// 错误响应（id 尽量回显），不 panic、不断连接。
     pub async fn handle_line(&self, line: &str) -> (String, bool) {

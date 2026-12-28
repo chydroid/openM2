@@ -10,6 +10,7 @@ pub mod config;
 pub mod error;
 pub mod ids;
 pub mod policy;
+pub mod server;
 pub mod service;
 
 pub use addiction::{AddictionState, classify as addiction_classify};
@@ -18,4 +19,5 @@ pub use config::LoginConfig;
 pub use error::LoginError;
 pub use ids::{IdsClient, IdsServer, IdsService};
 pub use policy::Registration;
+pub use server::{LoginServer, LoginServerConfig, LoginServerHandle};
 pub use service::{LoginOk, LoginService};

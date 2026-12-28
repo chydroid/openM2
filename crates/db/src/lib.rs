@@ -15,6 +15,7 @@ pub mod service;
 pub mod social;
 pub mod std_tables;
 
+pub use account::AccountExt;
 pub use account::{Account, AccountStore, MIGRATOR, NewAccount};
 pub use character::{
     Character, CharacterStore, MAX_CHARS_PER_ACCOUNT, NewCharacter, Progress, RankKind,

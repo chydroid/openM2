@@ -1253,6 +1253,7 @@ dependencies = [
 name = "openm2-login"
 version = "0.0.1"
 dependencies = [
+ "encoding_rs",
  "openm2-core",
  "openm2-db",
  "openm2-proto",

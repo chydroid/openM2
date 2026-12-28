@@ -9,5 +9,7 @@ pub mod supervisor;
 pub mod topology;
 
 pub use metrics::{HealthReport, prometheus_exposition};
-pub use supervisor::{ServiceSpec, ServiceStatus, backoff_delay, supervise, tcp_healthy};
+pub use supervisor::{
+    ServiceSpec, ServiceStatus, backoff_delay, supervise, supervise_with_shutdown, tcp_healthy,
+};
 pub use topology::{SharedConfig, Topology, TopologyError, ZoneConfig, parse_gate_list};

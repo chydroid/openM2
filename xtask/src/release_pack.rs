@@ -75,14 +75,14 @@ pub const TOPOLOGY_JSON: &str = r#"{
 
 /// 与 Topology::service_specs(None) 展开一致的服务清单（9 项）。
 pub const CENTER_JSON: &str = r#"[
-  {"name":"login-gate","program":"openm2-gate","args":["7000"],"health_addr":"127.0.0.1:7000"},
-  {"name":"login","program":"openm2-login","args":["5500"],"health_addr":"127.0.0.1:5500"},
-  {"name":"log","program":"openm2-log","args":["10000"],"health_addr":"127.0.0.1:10000"},
+  {"name":"login-gate","program":"openm2-gate","args":["--mode","login","--listen","0.0.0.0:7000","--upstream","127.0.0.1:5500"],"health_addr":"127.0.0.1:7000"},
+  {"name":"login","program":"openm2-login","args":["serve","--addr","0.0.0.0","--port","5500"],"health_addr":"127.0.0.1:5500"},
+  {"name":"log","program":"openm2-log","args":["0.0.0.0:10000"],"health_addr":"127.0.0.1:10000"},
   {"name":"z0-db","program":"openm2-db","args":["7105"],"health_addr":"127.0.0.1:7105"},
-  {"name":"z0-m2","program":"openm2-m2","args":["7104"],"health_addr":"127.0.0.1:7104"},
-  {"name":"z0-selgate","program":"openm2-gate","args":["7100"],"health_addr":"127.0.0.1:7100"},
-  {"name":"z0-rungate0","program":"openm2-gate","args":["7200"],"health_addr":"127.0.0.1:7200"},
-  {"name":"z0-rungate1","program":"openm2-gate","args":["7201"],"health_addr":"127.0.0.1:7201"}
+  {"name":"z0-m2","program":"openm2-m2","args":["--sel-backend","0.0.0.0:7101","--lfm2-backend","0.0.0.0:7104","--ids","127.0.0.1:5600","--server","z0"],"health_addr":"127.0.0.1:7104"},
+  {"name":"z0-selgate","program":"openm2-gate","args":["--mode","sel","--listen","0.0.0.0:7100","--upstream","127.0.0.1:7101"],"health_addr":"127.0.0.1:7100"},
+  {"name":"z0-rungate0","program":"openm2-gate","args":["--mode","run","--lfm2","--listen","0.0.0.0:7200","--upstream","127.0.0.1:7104"],"health_addr":"127.0.0.1:7200"},
+  {"name":"z0-rungate1","program":"openm2-gate","args":["--mode","run","--lfm2","--listen","0.0.0.0:7201","--upstream","127.0.0.1:7104"],"health_addr":"127.0.0.1:7201"}
 ]
 "#;
 
@@ -391,18 +391,18 @@ pub fn center_json(zones: usize) -> String {
         return CENTER_JSON.to_string();
     }
     let mut specs = vec![
-        serde_json::json!({"name":"login-gate","program":"openm2-gate","args":["7000"],"health_addr":"127.0.0.1:7000"}),
-        serde_json::json!({"name":"login","program":"openm2-login","args":["5500"],"health_addr":"127.0.0.1:5500"}),
-        serde_json::json!({"name":"log","program":"openm2-log","args":["10000"],"health_addr":"127.0.0.1:10000"}),
+        serde_json::json!({"name":"login-gate","program":"openm2-gate","args":["--mode","login","--listen","0.0.0.0:7000","--upstream","127.0.0.1:5500"],"health_addr":"127.0.0.1:7000"}),
+        serde_json::json!({"name":"login","program":"openm2-login","args":["serve","--addr","0.0.0.0","--port","5500"],"health_addr":"127.0.0.1:5500"}),
+        serde_json::json!({"name":"log","program":"openm2-log","args":["0.0.0.0:10000"],"health_addr":"127.0.0.1:10000"}),
     ];
     for i in 0..zones {
-        let (sel_c, _sel_s, run_c, run_s, db) = zone_ports(i);
+        let (sel_c, sel_s, run_c, run_s, db) = zone_ports(i);
         let name = format!("z{i}");
         specs.push(serde_json::json!({"name": format!("{name}-db"), "program": "openm2-db", "args": [db.to_string()], "health_addr": format!("127.0.0.1:{db}")}));
-        specs.push(serde_json::json!({"name": format!("{name}-m2"), "program": "openm2-m2", "args": [run_s.to_string()], "health_addr": format!("127.0.0.1:{run_s}")}));
-        specs.push(serde_json::json!({"name": format!("{name}-selgate"), "program": "openm2-gate", "args": [sel_c.to_string()], "health_addr": format!("127.0.0.1:{sel_c}")}));
+        specs.push(serde_json::json!({"name": format!("{name}-m2"), "program": "openm2-m2", "args": ["--sel-backend", format!("0.0.0.0:{sel_s}"), "--lfm2-backend", format!("0.0.0.0:{run_s}"), "--ids", "127.0.0.1:5600", "--server", name.clone()], "health_addr": format!("127.0.0.1:{run_s}")}));
+        specs.push(serde_json::json!({"name": format!("{name}-selgate"), "program": "openm2-gate", "args": ["--mode", "sel", "--listen", format!("0.0.0.0:{sel_c}"), "--upstream", format!("127.0.0.1:{sel_s}")], "health_addr": format!("127.0.0.1:{sel_c}")}));
         for (j, p) in run_c.iter().enumerate() {
-            specs.push(serde_json::json!({"name": format!("{name}-rungate{j}"), "program": "openm2-gate", "args": [p.to_string()], "health_addr": format!("127.0.0.1:{p}")}));
+            specs.push(serde_json::json!({"name": format!("{name}-rungate{j}"), "program": "openm2-gate", "args": ["--mode", "run", "--lfm2", "--listen", format!("0.0.0.0:{p}"), "--upstream", format!("127.0.0.1:{run_s}")], "health_addr": format!("127.0.0.1:{p}")}));
         }
     }
     serde_json::to_string_pretty(&specs).unwrap_or_default()
@@ -592,19 +592,37 @@ mod tests {
         assert_eq!(specs.len(), 8);
         let ports: Vec<u16> = specs
             .iter()
-            .map(|s| s["args"][0].as_str().unwrap().parse::<u16>().unwrap())
+            .map(|s| {
+                s["health_addr"]
+                    .as_str()
+                    .unwrap()
+                    .rsplit(':')
+                    .next()
+                    .unwrap()
+                    .parse::<u16>()
+                    .unwrap()
+            })
             .collect();
         let mut expected = vec![7000, 5500, 10000, 7105, 7104, 7100, 7200, 7201];
         expected.sort_unstable();
         let mut got = ports.clone();
         got.sort_unstable();
         assert_eq!(got, expected, "center.json 端口须与 topology.json 一致");
-        for s in &specs {
-            assert_eq!(
-                s["health_addr"],
-                format!("127.0.0.1:{}", s["args"][0].as_str().unwrap())
-            );
-        }
+        // 生成的 center.json 必须与 center::Topology::service_specs 展开逐项一致
+        let topo_struct: openm2_center::Topology = serde_json::from_str(TOPOLOGY_JSON).unwrap();
+        let expected_specs: Vec<serde_json::Value> = topo_struct
+            .service_specs(None)
+            .iter()
+            .map(|s| {
+                serde_json::json!({
+                    "name": s.name,
+                    "program": s.program,
+                    "args": s.args,
+                    "health_addr": s.health_addr,
+                })
+            })
+            .collect();
+        assert_eq!(specs, expected_specs, "CENTER_JSON 必须与 service_specs(None) 一致");
     }
 
     #[test]
@@ -734,9 +752,18 @@ mod tests {
         assert_eq!(specs.len(), 3 + 5 * 3);
         let spec_ports: Vec<u64> = specs
             .iter()
-            .map(|s| s["args"][0].as_str().unwrap().parse::<u64>().unwrap())
+            .map(|s| {
+                s["health_addr"]
+                    .as_str()
+                    .unwrap()
+                    .rsplit(':')
+                    .next()
+                    .unwrap()
+                    .parse::<u64>()
+                    .unwrap()
+            })
             .collect();
-        // center.json 端口 = 共享端口 + 各区 sel_client/run_server/db/run_client（不含 sel_server）
+        // center.json 健康端口 = 共享端口 + 各区 sel_client/run_server/db/run_client（不含 sel_server）
         let mut center_ports: Vec<u64> = vec![7000, 5500, 10000];
         for z in zones {
             center_ports.push(z["sel_client_port"].as_u64().unwrap());
@@ -750,13 +777,7 @@ mod tests {
         a.sort_unstable();
         let mut b = center_ports.clone();
         b.sort_unstable();
-        assert_eq!(a, b, "多区 center.json 端口须与 topology.json 一致");
-        for s in &specs {
-            assert_eq!(
-                s["health_addr"],
-                format!("127.0.0.1:{}", s["args"][0].as_str().unwrap())
-            );
-        }
+        assert_eq!(a, b, "多区 center.json 健康端口须与 topology.json 一致");
         // 单区输出与常量一致
         assert_eq!(topology_json(1), TOPOLOGY_JSON);
         assert_eq!(center_json(1), CENTER_JSON);

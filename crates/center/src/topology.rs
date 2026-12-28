@@ -183,38 +183,99 @@ impl Topology {
             Some(dir) => format!("{dir}/openm2-{role}"),
             None => format!("openm2-{role}"),
         };
-        let spec = |name: String, program: String, port: u16| ServiceSpec {
+        let spec = |name: String, program: String, args: Vec<String>, port: u16| ServiceSpec {
             name,
             program,
-            args: vec![port.to_string()],
+            args,
             envs: Vec::new(),
             health_addr: format!("127.0.0.1:{port}"),
             restart_backoff_ms: 500,
             max_backoff_ms: 10_000,
         };
+        let s = |v: &str| v.to_string();
         let mut out = vec![
             spec(
                 "login-gate".into(),
                 prog("gate"),
+                vec![
+                    s("--mode"),
+                    s("login"),
+                    s("--listen"),
+                    format!("0.0.0.0:{}", self.shared.login_client_port),
+                    s("--upstream"),
+                    format!("127.0.0.1:{}", self.shared.login_server_port),
+                ],
                 self.shared.login_client_port,
             ),
-            spec("login".into(), prog("login"), self.shared.login_server_port),
-            spec("log".into(), prog("log"), self.shared.log_port),
+            spec(
+                "login".into(),
+                prog("login"),
+                vec![
+                    s("serve"),
+                    s("--addr"),
+                    s("0.0.0.0"),
+                    s("--port"),
+                    self.shared.login_server_port.to_string(),
+                ],
+                self.shared.login_server_port,
+            ),
+            spec(
+                "log".into(),
+                prog("log"),
+                vec![format!("0.0.0.0:{}", self.shared.log_port)],
+                self.shared.log_port,
+            ),
         ];
         for z in &self.zones {
-            out.push(spec(format!("{}-db", z.name), prog("db"), z.db_port));
+            out.push(spec(
+                format!("{}-db", z.name),
+                prog("db"),
+                vec![z.db_port.to_string()],
+                z.db_port,
+            ));
             out.push(spec(
                 format!("{}-m2", z.name),
                 prog("m2"),
+                vec![
+                    s("--sel-backend"),
+                    format!("0.0.0.0:{}", z.sel_server_port),
+                    s("--lfm2-backend"),
+                    format!("0.0.0.0:{}", z.run_server_port),
+                    s("--ids"),
+                    s("127.0.0.1:5600"),
+                    s("--server"),
+                    s(&z.name),
+                ],
                 z.run_server_port,
             ));
             out.push(spec(
                 format!("{}-selgate", z.name),
                 prog("gate"),
+                vec![
+                    s("--mode"),
+                    s("sel"),
+                    s("--listen"),
+                    format!("0.0.0.0:{}", z.sel_client_port),
+                    s("--upstream"),
+                    format!("127.0.0.1:{}", z.sel_server_port),
+                ],
                 z.sel_client_port,
             ));
             for (i, p) in z.run_client_ports.iter().enumerate() {
-                out.push(spec(format!("{}-rungate{i}", z.name), prog("gate"), *p));
+                out.push(spec(
+                    format!("{}-rungate{i}", z.name),
+                    prog("gate"),
+                    vec![
+                        s("--mode"),
+                        s("run"),
+                        s("--lfm2"),
+                        s("--listen"),
+                        format!("0.0.0.0:{p}"),
+                        s("--upstream"),
+                        format!("127.0.0.1:{}", z.run_server_port),
+                    ],
+                    *p,
+                ));
             }
         }
         out
@@ -415,14 +476,16 @@ mod tests {
         assert_eq!(specs.len(), 13);
         assert_eq!(specs[0].name, "login-gate");
         assert_eq!(specs[0].program, "./bin/openm2-gate");
-        assert_eq!(specs[0].args, vec!["7000"]);
         assert_eq!(specs[0].health_addr, "127.0.0.1:7000");
         let names: Vec<&str> = specs.iter().map(|s| s.name.as_str()).collect();
         assert!(names.contains(&"z0-db") && names.contains(&"z1-m2"));
         assert!(names.contains(&"z0-rungate0") && names.contains(&"z0-rungate1"));
         assert!(names.contains(&"z1-selgate"));
-        // 展开清单端口与拓扑一致且无重复（自检通过的拓扑展开必无冲突）
-        let ports: Vec<String> = specs.iter().map(|s| s.args[0].clone()).collect();
+        // 展开清单健康探测端口与拓扑一致且无重复（自检通过的拓扑展开必无冲突）
+        let ports: Vec<String> = specs
+            .iter()
+            .map(|s| s.health_addr.rsplit(':').next().unwrap().to_string())
+            .collect();
         let mut sorted = ports.clone();
         sorted.sort();
         sorted.dedup();

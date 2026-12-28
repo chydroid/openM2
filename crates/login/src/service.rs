@@ -60,6 +60,10 @@ impl LoginService {
         &self.cfg
     }
 
+    pub fn store(&self) -> &AccountStore {
+        &self.store
+    }
+
     /// 限频检查并记录本次操作时间。
     fn touch_rate(&self, account: &str, now_ms: u64) -> Result<(), LoginError> {
         let mut map = self.last_op.lock().unwrap();
@@ -110,6 +114,19 @@ impl LoginService {
         now_ms: u64,
     ) -> Result<LoginOk, LoginError> {
         self.touch_rate(account, now_ms)?;
+        self.login_checked(account, password, ip, now_ms).await
+    }
+
+    /// 登录校验（不触碰跨操作 `touch_rate`）：供 5500 网络层使用——原版 LoginSrv 的
+    /// 注册与登录限频相互独立（0003 实测注册后 629ms 即登录成功），同种操作间隔由
+    /// 网络层按操作类型分别限速。
+    pub async fn login_checked(
+        &self,
+        account: &str,
+        password: &str,
+        ip: &str,
+        now_ms: u64,
+    ) -> Result<LoginOk, LoginError> {
         // 拒绝列表（P3-T02）：账号/IP 命中即拒；机器码由网关注入（P3 扩展，此处空串跳过）
         if self.moderation.rejects_login(account, ip, "") {
             return Err(LoginError::Denied("account-or-ip"));

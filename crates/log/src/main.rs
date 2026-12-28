@@ -28,7 +28,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
     let mut pos = positional.into_iter();
-    let listen = pos.next().unwrap_or_else(|| "127.0.0.1:10000".into());
+    let listen_raw = pos.next().unwrap_or_else(|| "127.0.0.1:10000".into());
+    // center 拓扑裸端口（如 "10000"）补全为监听地址
+    let listen = if listen_raw.bytes().all(|b| b.is_ascii_digit()) {
+        format!("0.0.0.0:{listen_raw}")
+    } else {
+        listen_raw
+    };
     let db = pos.next().unwrap_or_else(|| "openm2-log.db".into());
     let store = LogStore::open(&format!("sqlite://{db}")).await?;
     if let Some(udp_addr) = lfm2_udp {

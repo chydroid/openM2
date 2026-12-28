@@ -70,9 +70,31 @@ pub fn backoff_delay(base_ms: u64, max_ms: u64, consecutive_failures: u64) -> Du
 /// 监督一个服务：spawn → wait → 重启循环。返回停止句柄。
 /// 存活超过 stable_after 视为一次稳定运行，失败计数清零。
 pub fn supervise(spec: ServiceSpec) -> tokio::task::JoinHandle<()> {
+    let (_tx, rx) = tokio::sync::watch::channel(false);
+    // 将 sender 存入任务内保活，保证 `_tx` 不在此处 drop 导致 receiver 立即看到关闭。
+    supervise_inner(spec, rx, Some(_tx))
+}
+
+/// 带停机信号监督：收到 `shutdown=true` 后停止自动拉活，并给子进程最多 5 秒自行退出
+/// （各服务监听 Ctrl-C/SIGINT 自行收尾），超时后再终止子进程，避免 `kill_on_drop` 立即强杀。
+pub fn supervise_with_shutdown(
+    spec: ServiceSpec,
+    shutdown: tokio::sync::watch::Receiver<bool>,
+) -> tokio::task::JoinHandle<()> {
+    supervise_inner(spec, shutdown, None)
+}
+
+fn supervise_inner(
+    spec: ServiceSpec,
+    mut shutdown: tokio::sync::watch::Receiver<bool>,
+    _keepalive_tx: Option<tokio::sync::watch::Sender<bool>>,
+) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
         let mut failures: u64 = 0;
         loop {
+            if *shutdown.borrow() {
+                break;
+            }
             let started = std::time::Instant::now();
             let child = Command::new(&spec.program)
                 .args(&spec.args)
@@ -84,29 +106,58 @@ pub fn supervise(spec: ServiceSpec) -> tokio::task::JoinHandle<()> {
                 Err(e) => {
                     eprintln!("center[{}]: spawn failed: {e}", spec.name);
                     failures += 1;
-                    tokio::time::sleep(backoff_delay(
-                        spec.restart_backoff_ms,
-                        spec.max_backoff_ms,
-                        failures,
-                    ))
-                    .await;
+                    tokio::select! {
+                        _ = tokio::time::sleep(backoff_delay(
+                            spec.restart_backoff_ms,
+                            spec.max_backoff_ms,
+                            failures,
+                        )) => {}
+                        _ = shutdown.changed() => {
+                            if *shutdown.borrow() { break; }
+                        }
+                    }
                     continue;
                 }
             };
             let pid = child.id();
             println!("center[{}]: started pid={pid:?}", spec.name);
-            let status = child.wait().await;
-            eprintln!("center[{}]: exited: {status:?}", spec.name);
-            if started.elapsed() >= Duration::from_secs(10) {
-                failures = 0; // 稳定运行过，重置退避
+            tokio::select! {
+                status = child.wait() => {
+                    eprintln!("center[{}]: exited: {status:?}", spec.name);
+                    if *shutdown.borrow() {
+                        break;
+                    }
+                    if started.elapsed() >= Duration::from_secs(10) {
+                        failures = 0; // 稳定运行过，重置退避
+                    }
+                    failures += 1;
+                    tokio::select! {
+                        _ = tokio::time::sleep(backoff_delay(
+                            spec.restart_backoff_ms,
+                            spec.max_backoff_ms,
+                            failures,
+                        )) => {}
+                        _ = shutdown.changed() => {
+                            if *shutdown.borrow() { break; }
+                        }
+                    }
+                }
+                _ = shutdown.changed() => {
+                    if *shutdown.borrow() {
+                        // 子进程与 center 同处控制台/进程组时会收到同一 Ctrl-C/SIGINT；
+                        // 给它最多 5 秒自行退出，超时再兜底终止。
+                        match tokio::time::timeout(Duration::from_secs(5), child.wait()).await {
+                            Ok(st) => eprintln!("center[{}]: graceful exit: {st:?}", spec.name),
+                            Err(_) => {
+                                eprintln!("center[{}]: graceful shutdown timeout, killing", spec.name);
+                                let _ = child.start_kill();
+                                let _ = child.wait().await;
+                            }
+                        }
+                        break;
+                    }
+                }
             }
-            failures += 1;
-            tokio::time::sleep(backoff_delay(
-                spec.restart_backoff_ms,
-                spec.max_backoff_ms,
-                failures,
-            ))
-            .await;
         }
     })
 }
