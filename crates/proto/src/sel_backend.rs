@@ -150,6 +150,8 @@ pub struct SelBackendSession {
     pub conn_id: u32,
     pub peer_ip: String,
     pub last_active_ms: u64,
+    /// 本连接是否已处理过 `CM_QUERYCHR`(100)：实机同连接 100 后 103 不再回包。
+    pub query_chr_seen: bool,
 }
 
 /// 会话表 + 选角裁决（`SelGatePeer`）的后端侧状态机；纯内存、无 IO，便于回环与实机复用。
@@ -190,6 +192,7 @@ impl SelBackendHub {
                             conn_id,
                             peer_ip,
                             last_active_ms: now_ms,
+                            query_chr_seen: false,
                         },
                     );
                 }
@@ -201,6 +204,13 @@ impl SelBackendHub {
                 SelUpstream::Data { conn_id, frame } => {
                     if let Some(s) = self.sessions.get_mut(&conn_id) {
                         s.last_active_ms = now_ms;
+                        // 实机证据（selgate.md §6）：同连接发过 100 后 103 不再回包。
+                        if s.query_chr_seen && frame.header.ident == super::sel::CM_SELCHR {
+                            continue;
+                        }
+                        if frame.header.ident == super::sel::CM_QUERYCHR {
+                            s.query_chr_seen = true;
+                        }
                         let req_wire = frame.to_wire();
                         if let Ok(Some(resp)) = super::sel::SelGatePeer::new().on_request(&req_wire)
                         {
@@ -328,7 +338,36 @@ mod tests {
         stream.extend_from_slice(&q);
         let (out, closed) = hub.feed(&stream, 20).unwrap();
         assert!(closed.is_empty());
-        assert_eq!(out, b"%1/#<<<<<<<<<<<K<\\<<<L<<<<!$".to_vec());
+        assert_eq!(
+            out,
+            wrap_deliver(1, &SelResponse::QueryChr { w_b: 1 }.to_wire())
+        );
         assert_eq!(hub.active_count(), 2);
+    }
+
+    #[test]
+    fn querychr_then_selchr_on_same_conn_is_silent_until_reopen() {
+        let mut hub = SelBackendHub::new();
+        let (open_out, _) = hub.feed(b"%O7/1.2.3.4/1.2.3.4$", 1).unwrap();
+        assert!(open_out.is_empty());
+        let q = SelRequest::QueryChr(vec![]).to_gateway_wire(7);
+        let s = SelRequest::SelChr(vec![]).to_gateway_wire(7);
+
+        let (r1, _) = hub.feed(&q, 2).unwrap();
+        assert_eq!(
+            r1,
+            wrap_deliver(7, &SelResponse::QueryChr { w_b: 1 }.to_wire())
+        );
+        let (r2, _) = hub.feed(&s, 3).unwrap();
+        assert!(r2.is_empty());
+
+        // 断开重连（重新 %O）后可再次收到 103 响应。
+        hub.feed(b"%X7$", 4).unwrap();
+        hub.feed(b"%O7/1.2.3.4/1.2.3.4$", 5).unwrap();
+        let (r3, _) = hub.feed(&s, 6).unwrap();
+        assert_eq!(
+            r3,
+            wrap_deliver(7, &SelResponse::SelChr { w_b: 0 }.to_wire())
+        );
     }
 }

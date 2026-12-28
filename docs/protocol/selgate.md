@@ -122,6 +122,8 @@ CODE RVA `0x1000` ↔ 文件偏移 `0x400`，VA = 文件偏移 + `0x400c00`）�
 响应与 `recog/param/w_a` 无关；同连接发 100 后 103 不再回包（需新连接）。
 OpenM2 实现：`crates/proto/src/sel.rs`（`SelRequest`/`SelResponse`/`SelGatePeer`），
 测试 `proto::sel::tests` 与 `crates/proto/tests/replay_sel.rs`。
+`SelBackendHub`（`crates/proto/src/sel_backend.rs`）按会话跟踪 `query_chr_seen`：
+同连接处理过 `100` 后忽略后续 `103`（不回包），收到 `%X` 断链或重新 `%O` 建链后重置。
 
 ## 7. SelGate ↔ M2 后端链路封包（0x481f0c / 0x483c34 / 0x483d68 取证）
 
