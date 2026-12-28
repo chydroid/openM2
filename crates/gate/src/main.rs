@@ -85,11 +85,17 @@ async fn main() {
                 std::process::exit(2);
             }
         };
-        let bridge_cfg = openm2_gate::lfm2_bridge::Lfm2BridgeConfig {
-            listen: cfg.listen.clone(),
-            upstream: up,
-            gate_password: arg("--gate-password"),
-        };
+        let mut bridge_cfg = openm2_gate::lfm2_bridge::Lfm2BridgeConfig::new(
+            cfg.listen.clone(),
+            up,
+            arg("--gate-password"),
+        );
+        if let Some(v) = arg("--gate-version").and_then(|v| v.parse().ok()) {
+            bridge_cfg.gate_version = v;
+        }
+        if let Some(v) = arg("--keepalive-ms").and_then(|v| v.parse().ok()) {
+            bridge_cfg.keepalive_interval_ms = v;
+        }
         match openm2_gate::lfm2_bridge::serve(
             bridge_cfg,
             std::sync::Arc::new(std::sync::Mutex::new(

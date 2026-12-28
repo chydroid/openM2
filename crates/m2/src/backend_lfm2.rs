@@ -8,9 +8,10 @@ use std::io;
 use std::sync::{Arc, Mutex};
 
 use openm2_proto::{
-    BackendFrameDecoder, CONFIG_SYNC_LEN, Lfm2CompatM2Peer, M2Action, MessageHeader,
-    SessionMessageFrame, W_A_HEARTBEAT, W_A_PASSWORD_CHECK, config_sync_frame, heartbeat_frame,
-    parse_session_message_frame, session_down_frame,
+    BackendFrameDecoder, BackendOuterHeader, CONFIG_SYNC_LEN, Lfm2CompatM2Peer, M2Action,
+    MessageHeader, SessionMessageFrame, W_A_CONFIG_SYNC, W_A_GATE_VERSION_REPORT_WORD1,
+    W_A_HEARTBEAT, W_A_KEEPALIVE, W_A_PASSWORD_CHECK, W_A_VERSION_MISMATCH, config_sync_frame,
+    parse_session_message_frame, session_down_frame, sync_flag_reset_frame,
 };
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
@@ -22,6 +23,8 @@ pub struct Lfm2BackendConfig {
     pub gate_password: Option<String>,
     /// 口令认证通过后下发给 RunGate 的可选 44 字节配置同步块（`w_a=16`）；默认关闭。
     pub config_sync_block: Option<[u8; CONFIG_SYNC_LEN]>,
+    /// `w_a=15` 版本上报（`word1=10`）要求的最低网关日期版本；默认 0 表示不额外限制。
+    pub min_gate_version: i32,
 }
 
 impl Lfm2BackendConfig {
@@ -29,6 +32,7 @@ impl Lfm2BackendConfig {
         Self {
             gate_password,
             config_sync_block: None,
+            min_gate_version: 0,
         }
     }
 
@@ -37,9 +41,14 @@ impl Lfm2BackendConfig {
         self
     }
 
+    pub fn with_min_gate_version(mut self, min_gate_version: i32) -> Self {
+        self.min_gate_version = min_gate_version;
+        self
+    }
+
     fn peer(&self) -> Lfm2CompatM2Peer {
         Lfm2CompatM2Peer::new(openm2_proto::CompatConfig {
-            min_gate_version: 0,
+            min_gate_version: self.min_gate_version,
             gate_password: self.gate_password.clone(),
         })
     }
@@ -179,11 +188,45 @@ where
         }
         dec.push(&buf[..n]);
         while let Some(frame) = dec.next_frame().map_err(invalid_data)? {
-            if frame.get(10..12).map(|b| u16::from_le_bytes([b[0], b[1]])) == Some(W_A_HEARTBEAT) {
-                if authed {
-                    let _ = tx.send(heartbeat_frame());
+            if let Ok(hdr) = BackendOuterHeader::from_bytes(&frame) {
+                match hdr.w_a {
+                    W_A_HEARTBEAT => {
+                        // 原版 M2 `0xda67b9` 收到 `w_a=7` 只清零连接计数器、不回包；
+                        // 若在此回送 `w_a=7`，对方 RunGate（`0x49e208`）会再次回送 `w_a=7` 形成乒乓。
+                        continue;
+                    }
+                    W_A_KEEPALIVE => {
+                        // 原版 RunGate 每 5s 发 `w_a=4`（`0x49bd73`），M2 置连接标志后由主循环
+                        // 清标志并回 `w_a=3`（`0xda679f` → `0xd9f54a..0xd9f581`）。
+                        if authed {
+                            let _ = tx.send(sync_flag_reset_frame());
+                        }
+                        continue;
+                    }
+                    W_A_VERSION_MISMATCH if hdr.word1 == W_A_GATE_VERSION_REPORT_WORD1 => {
+                        // RunGate 启动上报日期版本 `arg0`（`0x49dedb`）；M2 `0xda9006` 校验最低版本。
+                        match peer.check_gate_version(hdr.arg0) {
+                            M2Action::RejectGateVersion { notice_frame } => {
+                                let _ = tx.send(notice_frame);
+                                tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+                                let mut routes = hub.routes.lock().unwrap();
+                                for h in &bound_handles {
+                                    remove_owned_route(&mut routes, *h, tx);
+                                }
+                                return Ok(());
+                            }
+                            _ => continue,
+                        }
+                    }
+                    W_A_CONFIG_SYNC if hdr.body_len == 0 => {
+                        // RunGate 启动发空 `w_a=16` 请求配置块（`0x49bd99`），M2 `0xdaa61d` 回配置块。
+                        if authed && let Some(block) = sync_block {
+                            let _ = tx.send(config_sync_frame(block));
+                        }
+                        continue;
+                    }
+                    _ => {}
                 }
-                continue;
             }
             match parse_session_message_frame(&frame) {
                 Ok(Some(sm)) => {

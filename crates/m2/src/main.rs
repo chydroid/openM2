@@ -98,7 +98,15 @@ async fn main() {
             .position(|a| a == "--gate-password")
             .and_then(|i| args.get(i + 1))
             .cloned();
-        let cfg = openm2_m2::backend_lfm2::Lfm2BackendConfig::new(pw);
+        let mut cfg = openm2_m2::backend_lfm2::Lfm2BackendConfig::new(pw);
+        if let Some(v) = args
+            .iter()
+            .position(|a| a == "--min-gate-version")
+            .and_then(|i| args.get(i + 1))
+            .and_then(|v| v.parse().ok())
+        {
+            cfg = cfg.with_min_gate_version(v);
+        }
         let (addr, _hub) = openm2_m2::backend_lfm2::serve(cfg, bind, |_hub, m| {
             eprintln!(
                 "lfm2-backend: slot={} handle={} ident={} payload_len={}",

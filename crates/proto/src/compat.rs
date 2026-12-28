@@ -36,8 +36,15 @@ pub const W_A_PASSWORD_CHECK: u16 = 12;
 pub const W_A_VERSION_MISMATCH: u16 = 15;
 /// 配置块同步子类型（索引 16 → VA `0x49e5e0`）。
 pub const W_A_CONFIG_SYNC: u16 = 16;
-/// 后端心跳子类型（分派表索引 7 → VA `0x49e208`：刷新时间戳并回送 20B 空参数 `w_a=7`）。
+/// 后端心跳子类型（RunGate 收包表索引 7 → `0x49e208`：刷新时间戳并回送 `w_a=7`；
+/// 但 M2 收包树 `0xda67b9` 收到 `w_a=7` 只清零计数、**不回包**，故 M2 侧不得回包防乒乓）。
 pub const W_A_HEARTBEAT: u16 = 7;
+/// RunGate → M2 周期保活子类型（`0x49bd73` 每 5s 发送空参数 `w_a=4`；M2 `0xda679f` 置标志后由主循环回 `w_a=3`）。
+pub const W_A_KEEPALIVE: u16 = 4;
+/// RunGate 主动上报的网关日期版本（`w_a=15` 且 `word1=10`，`0x49dedb`：`年*10000+月*100+日`）。
+pub const W_A_GATE_VERSION_REPORT_WORD1: u16 = 10;
+/// LFM2 M2 内置的最低网关日期版本（`0x1350000` = 20250624，`0xda902a`/`0xda90a1` 比较常量）。
+pub const MIN_LFM2_GATE_VERSION: i32 = 0x135_0000;
 /// 槽位延迟关闭子类型（分派表 `0x49e161` 索引 2 → VA `0x49e524`）。
 pub const W_A_DELAYED_CLOSE: u16 = 2;
 /// 清同步标志并刷新全局时间戳子类型（分派表索引 3 → VA `0x49e1a5`）。
@@ -264,8 +271,26 @@ pub fn config_sync_frame(block: &[u8; CONFIG_SYNC_LEN]) -> Vec<u8> {
 }
 
 /// 构造后端心跳应答帧（`w_a=7`）：与 `0x49e23d..0x49e25f` 组包一致，仅魔数与 `w_a` 非零。
+/// 仅由 RunGate（或 OpenM2 桥接端）在收到 `w_a=7` 时回送；M2 收到 `w_a=7` 不应回此帧。
 pub fn heartbeat_frame() -> Vec<u8> {
     make_frame(W_A_HEARTBEAT, 0, &[], false)
+}
+
+/// 构造 RunGate → M2 周期保活帧（`w_a=4`，全零参数，对应 `0x49bd62..0x49bd73`）。
+pub fn keepalive_frame() -> Vec<u8> {
+    make_frame(W_A_KEEPALIVE, 0, &[], false)
+}
+
+/// 构造 RunGate 网关日期版本上报帧：`w_a=15`、`word1=10`、`arg0=版本号`、空正文（`0x49dec9..0x49dedb`）。
+pub fn gate_version_report_frame(version: i32) -> Vec<u8> {
+    let mut frame = make_frame(W_A_VERSION_MISMATCH, version, &[], false);
+    frame[8..10].copy_from_slice(&W_A_GATE_VERSION_REPORT_WORD1.to_le_bytes());
+    frame
+}
+
+/// 构造 RunGate 启动时请求配置块的 `w_a=16` 空帧（`body_len=0`，`0x49bd88..0x49bd99`）。
+pub fn config_sync_request_frame() -> Vec<u8> {
+    make_frame(W_A_CONFIG_SYNC, 0, &[], false)
 }
 
 /// 构造 `w_a=2` 槽位延迟关闭帧：外层 `word1 = gate_slot`、`arg0 = session_handle`，无正文。

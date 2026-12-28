@@ -126,7 +126,7 @@ async fn wrong_password_closes_connection_without_dispatch() {
 }
 
 #[tokio::test]
-async fn wa7_heartbeat_answered_only_after_auth() {
+async fn wa7_received_by_m2_never_replied_to_prevent_ping_pong() {
     let cfg = Lfm2BackendConfig::new(Some("hb-pw".into()));
     let (addr, _hub) = serve(cfg, "127.0.0.1:0", |_hub, _sm| {}).await.unwrap();
 
@@ -139,17 +139,124 @@ async fn wa7_heartbeat_answered_only_after_auth() {
     let pre = time::timeout(Duration::from_millis(80), stream.read(&mut probe)).await;
     assert!(pre.is_err(), "pre-auth w_a=7 must not be answered");
 
+    // 认证通过后 M2 收到 w_a=7 也只清零计数不回包（0xda67b9），避免与 RunGate 0x49e208 形成乒乓。
     stream.write_all(&password_frame("hb-pw")).await.unwrap();
     stream
         .write_all(&openm2_proto::heartbeat_frame())
         .await
         .unwrap();
-    let n = time::timeout(Duration::from_secs(2), stream.read(&mut probe))
+    let post = time::timeout(Duration::from_millis(100), stream.read(&mut probe)).await;
+    assert!(post.is_err(), "M2 must not reply to w_a=7 (ping-pong risk)");
+}
+
+#[tokio::test]
+async fn keepalive_wa4_gets_wa3_reply_after_auth() {
+    let cfg = Lfm2BackendConfig::new(Some("ka-pw".into()));
+    let (addr, _hub) = serve(cfg, "127.0.0.1:0", |_hub, _sm| {}).await.unwrap();
+
+    let mut stream = TcpStream::connect(addr).await.unwrap();
+    let mut batch = openm2_proto::keepalive_frame();
+    batch.extend_from_slice(&password_frame("ka-pw"));
+    batch.extend_from_slice(&openm2_proto::keepalive_frame());
+    stream.write_all(&batch).await.unwrap();
+
+    let mut dec = BackendFrameDecoder::default();
+    let mut buf = [0u8; 256];
+    let got_wa3 = time::timeout(Duration::from_secs(2), async {
+        loop {
+            while let Some(f) = dec.next_frame().unwrap() {
+                if f[10..12] == openm2_proto::W_A_SYNC_FLAG_RESET.to_le_bytes() {
+                    assert_eq!(f.len(), openm2_proto::BACKEND_HEADER_LEN);
+                    return;
+                }
+                assert_ne!(
+                    f[10..12],
+                    openm2_proto::W_A_KEEPALIVE.to_le_bytes(),
+                    "keepalive must not be echoed with w_a=4"
+                );
+            }
+            let n = stream.read(&mut buf).await.expect("read keepalive reply");
+            assert!(n > 0, "unexpected EOF before w_a=3 reply");
+            dec.push(&buf[..n]);
+        }
+    })
+    .await;
+    assert!(
+        got_wa3.is_ok(),
+        "expected w_a=3 reply after w_a=4 keepalive"
+    );
+}
+
+#[tokio::test]
+async fn gate_version_report_wa15_enforces_min_gate_version() {
+    let cfg =
+        Lfm2BackendConfig::new(None).with_min_gate_version(openm2_proto::MIN_LFM2_GATE_VERSION);
+    let (addr, _hub) = serve(cfg, "127.0.0.1:0", |_hub, _sm| {}).await.unwrap();
+
+    // 低于 20250624 的版本应收到 w_a=15 通知（arg0=最低版本）并随后 EOF。
+    let mut old = TcpStream::connect(addr).await.unwrap();
+    old.write_all(&openm2_proto::gate_version_report_frame(20250623))
         .await
-        .expect("heartbeat reply timeout")
-        .expect("read heartbeat reply");
-    assert_eq!(n, openm2_proto::BACKEND_HEADER_LEN);
-    assert_eq!(probe[10..12], openm2_proto::W_A_HEARTBEAT.to_le_bytes());
+        .unwrap();
+    let mut dec = BackendFrameDecoder::default();
+    let mut buf = [0u8; 256];
+    let notice = time::timeout(Duration::from_secs(2), async {
+        loop {
+            if let Some(f) = dec.next_frame().unwrap() {
+                break f;
+            }
+            let n = old.read(&mut buf).await.unwrap();
+            assert!(n > 0, "EOF before version mismatch notice");
+            dec.push(&buf[..n]);
+        }
+    })
+    .await
+    .expect("version notice timeout");
+    assert_eq!(
+        notice[10..12],
+        openm2_proto::W_A_VERSION_MISMATCH.to_le_bytes()
+    );
+    assert_eq!(
+        i32::from_le_bytes(notice[4..8].try_into().unwrap()),
+        openm2_proto::MIN_LFM2_GATE_VERSION
+    );
+
+    // 达标版本不报不配套通知，连接保持可继续业务。
+    let mut ok = TcpStream::connect(addr).await.unwrap();
+    ok.write_all(&openm2_proto::gate_version_report_frame(
+        openm2_proto::MIN_LFM2_GATE_VERSION,
+    ))
+    .await
+    .unwrap();
+    tokio::time::sleep(Duration::from_millis(60)).await;
+}
+
+#[tokio::test]
+async fn empty_config_sync_request_gets_config_block() {
+    let block = [0x33u8; 44];
+    let cfg = Lfm2BackendConfig::new(None).with_config_sync_block(block);
+    let (addr, _hub) = serve(cfg, "127.0.0.1:0", |_hub, _sm| {}).await.unwrap();
+
+    let mut s = TcpStream::connect(addr).await.unwrap();
+    s.write_all(&openm2_proto::config_sync_request_frame())
+        .await
+        .unwrap();
+    let mut dec = BackendFrameDecoder::default();
+    let mut buf = [0u8; 256];
+    let got = time::timeout(Duration::from_secs(2), async {
+        loop {
+            if let Some(f) = dec.next_frame().unwrap() {
+                break f;
+            }
+            let n = s.read(&mut buf).await.unwrap();
+            assert!(n > 0);
+            dec.push(&buf[..n]);
+        }
+    })
+    .await
+    .expect("config sync reply timeout");
+    assert_eq!(got[10..12], W_A_CONFIG_SYNC.to_le_bytes());
+    assert_eq!(&got[20..64], &block);
 }
 
 #[tokio::test]

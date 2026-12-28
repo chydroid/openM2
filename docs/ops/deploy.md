@@ -77,11 +77,16 @@ OpenM2 的 Gate/M2 提供显式 `--lfm2` / `--lfm2-backend` 兼容桥接，用�
 **默认关闭**，不影响 OpenM2 自有拓扑；`--gate-password` 由部署者显式提供（无出厂口令）。
 
 ```bash
-# M2 侧：监听 Lfm2Compat 后端（示例端口 5000），口令通过参数注入
+# OpenM2 Gate ↔ OpenM2 M2（w_a=12 口令为 OpenM2 自有扩展，两端口令一致）
 bin/openm2-m2 --lfm2-backend 127.0.0.1:5000 --gate-password '<部署口令>'
-# RunGate 侧：桥接客户端监听口到 LFM2 后端，口令同上
 bin/openm2-gate --lfm2 --listen 127.0.0.1:7200 --upstream 127.0.0.1:5000 \
   --gate-password '<部署口令>'
+
+# 混合部署：OpenM2 Gate 桥 → 原版 LFM2 M2（不传 --gate-password；自动发 w_a=15 版本上报、w_a=16 配置请求、w_a=4 保活）
+bin/openm2-gate --lfm2 --listen 127.0.0.1:7200 --upstream 127.0.0.1:5000
+
+# 混合部署：原版 LFM2 RunGate → OpenM2 M2 后端（M2 不传 --gate-password，否则原版 RunGate 不发 w_a=12 会被拒）
+bin/openm2-m2 --lfm2-backend 127.0.0.1:5000 --min-gate-version 20250624
 ```
 
 > SelGate（角色网关，默认上游 `:5100`）使用 `%O/%A/%X` 网关文本封装，不走上述 `0xaa55aa55` 二进制桥：
@@ -93,11 +98,12 @@ bin/openm2-m2 --sel-backend 0.0.0.0:5100
 bin/openm2-gate --mode sel --lfm2 --listen 0.0.0.0:7100 --upstream 127.0.0.1:5100
 ```
 
-> 边界：M2 兼容监听当前只做拆包、口令裁决与按 `session_handle` 回写路由（`BackendHub`），
-> 具体 `CM_/SM_` `ident` 业务语义尚未实机互证，不应直接挂生产流量。原版加密 PAK 解密不在
-> 净室范围内。配置了非空 `--gate-password` 时，M2 要求客户端首帧为 `w_a=12` 口令帧，否则
-> 直接断开（避免先发 `w_a=5` 绕过校验）；版本不配套时先回 `w_a=15` 再关闭。认证通过后双方
-> 以 `w_a=7` 保活（桥接端与 M2 后端均自动应答 20B 心跳帧，未认证连接不应答心跳）。
+> 边界：M2 兼容监听当前做拆包、口令/版本裁决、原生控制面（`w_a=15` 版本上报、`w_a=16` 配置请求、
+> `w_a=4` 保活回 `w_a=3`）与按 `session_handle` 回写路由（`BackendHub`），具体 `CM_/SM_` `ident` 业务语义
+> 尚未实机互证，不应直接挂生产流量。`w_a=12` 口令是 OpenM2 自有扩展（原版 M2 收包树忽略 `w_a=12`，
+> 原版 RunGate 也不发送它）：配置了非空 `--gate-password` 时 M2 要求 `w_a=12` 口令帧否则断开；
+> 与原版对端混部时两端均不要配置 `--gate-password`。心跳方向遵循原版：RunGate 侧收到 `w_a=7` 回 `w_a=7`，
+> M2 侧收到 `w_a=7` 不回包（防乒乓），保活由 RunGate 侧周期 `w_a=4`（M2 回 `w_a=3`）承担。
 
 ## 2. Linux systemd 一键部署
 

@@ -13,8 +13,9 @@ use std::sync::{Arc, Mutex};
 
 use openm2_proto::{
     BackendFrameDecoder, ClientFrame, FrameScanner, GateCompatAction, Lfm2CompatGatePeer,
-    client_wire_to_up_frame, down_frame_gate_slot, heartbeat_frame, parse_session_message_frame,
-    password_frame,
+    MIN_LFM2_GATE_VERSION, client_wire_to_up_frame, config_sync_request_frame,
+    down_frame_gate_slot, gate_version_report_frame, heartbeat_frame, keepalive_frame,
+    parse_session_message_frame, password_frame,
 };
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
@@ -97,6 +98,23 @@ pub struct Lfm2BridgeConfig {
     pub listen: String,
     pub upstream: String,
     pub gate_password: Option<String>,
+    /// 启动时向 M2 上报的网关日期版本（`w_a=15, word1=10`），默认 [`MIN_LFM2_GATE_VERSION`] 以通过原版 M2 版本门。
+    pub gate_version: i32,
+    /// 周期保活帧 `w_a=4` 的发送间隔毫秒数（原版 RunGate 为 5000ms，`0x49bd42`），默认 5000。
+    pub keepalive_interval_ms: u64,
+}
+
+impl Lfm2BridgeConfig {
+    /// 创建带原版 RunGate 默认控制面参数的桥接配置（版本上报 `20250624`、5s `w_a=4` 保活）。
+    pub fn new(listen: String, upstream: String, gate_password: Option<String>) -> Self {
+        Self {
+            listen,
+            upstream,
+            gate_password,
+            gate_version: MIN_LFM2_GATE_VERSION,
+            keepalive_interval_ms: 5000,
+        }
+    }
 }
 
 /// 启动桥接服务，返回监听地址；每个客户端连接对应一条到 M2 上游的连接。
@@ -129,7 +147,7 @@ async fn handle_client(
         .unwrap()
         .allocate()
         .ok_or_else(|| io::Error::new(io::ErrorKind::ResourceBusy, "no free gate slot"))?;
-    let result = run_pipe(stream, up, slot, handle, cfg.gate_password.as_deref()).await;
+    let result = run_pipe(stream, up, slot, handle, cfg).await;
     slots.lock().unwrap().release(slot);
     result
 }
@@ -139,18 +157,30 @@ async fn run_pipe(
     up: TcpStream,
     gate_slot: u16,
     handle: i32,
-    password: Option<&str>,
+    cfg: &Lfm2BridgeConfig,
 ) -> io::Result<()> {
     let (mut cr, mut cw) = stream.into_split();
     let (mut ur, mut uw) = up.into_split();
-    if let Some(pw) = password.filter(|p| !p.is_empty()) {
+    if let Some(pw) = cfg.gate_password.as_deref().filter(|p| !p.is_empty()) {
         uw.write_all(&password_frame(pw)).await?;
     }
+    // 原版 RunGate 启动/连上 M2 后主动上报日期版本（0x49dedb）并请求配置块（0x49bd99）。
+    if cfg.gate_version > 0 {
+        uw.write_all(&gate_version_report_frame(cfg.gate_version))
+            .await?;
+    }
+    uw.write_all(&config_sync_request_frame()).await?;
+    let keepalive_period = std::time::Duration::from_millis(cfg.keepalive_interval_ms.max(100));
+    let mut keepalive = tokio::time::interval_at(
+        tokio::time::Instant::now() + keepalive_period,
+        keepalive_period,
+    );
+    keepalive.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     let mut cbuf = [0u8; 8192];
     let mut ubuf = [0u8; 8192];
     let mut scanner = FrameScanner::new();
     let mut decoder = BackendFrameDecoder::default();
-    let compat_peer = Lfm2CompatGatePeer::new(0);
+    let compat_peer = Lfm2CompatGatePeer::new(cfg.gate_version);
     let mut client_eof = false;
     let mut up_eof = false;
     loop {
@@ -158,6 +188,9 @@ async fn run_pipe(
             return Ok(());
         }
         tokio::select! {
+            _ = keepalive.tick(), if !up_eof => {
+                uw.write_all(&keepalive_frame()).await?;
+            }
             n = cr.read(&mut cbuf), if !client_eof => {
                 let n = n?;
                 if n == 0 {

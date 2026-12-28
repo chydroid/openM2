@@ -26,11 +26,11 @@ async fn bridge_roundtrip_with_password() {
     .expect("start lfm2 m2 backend");
 
     let gate_addr = serve_gate(
-        Lfm2BridgeConfig {
-            listen: "127.0.0.1:0".into(),
-            upstream: m2_addr.to_string(),
-            gate_password: Some("loop-pw".into()),
-        },
+        Lfm2BridgeConfig::new(
+            "127.0.0.1:0".into(),
+            m2_addr.to_string(),
+            Some("loop-pw".into()),
+        ),
         std::sync::Arc::new(std::sync::Mutex::new(SlotTable::new())),
     )
     .await
@@ -64,25 +64,37 @@ async fn bridge_replies_to_backend_wa7_heartbeat() {
         wr.write_all(&heartbeat_frame()).await.unwrap();
         let mut dec = BackendFrameDecoder::default();
         let mut buf = [0u8; 256];
-        loop {
+        // 启动后会先收到桥接端主动发来的 w_a=15 版本上报与 w_a=16 配置请求，跳过它们等 w_a=7 应答。
+        let mut saw_version_report = false;
+        let mut saw_config_request = false;
+        'outer: loop {
+            while let Some(frame) = dec.next_frame().unwrap() {
+                let w_a = u16::from_le_bytes([frame[10], frame[11]]);
+                if w_a == openm2_proto::W_A_VERSION_MISMATCH {
+                    saw_version_report = true;
+                    continue;
+                }
+                if w_a == openm2_proto::W_A_CONFIG_SYNC
+                    && i32::from_le_bytes(frame[16..20].try_into().unwrap()) == 0
+                {
+                    saw_config_request = true;
+                    continue;
+                }
+                assert_eq!(w_a, openm2_proto::W_A_HEARTBEAT);
+                assert_eq!(frame.len(), BACKEND_HEADER_LEN);
+                assert!(frame[4..10].iter().all(|b| *b == 0));
+                assert!(saw_version_report, "missing startup w_a=15 version report");
+                assert!(saw_config_request, "missing startup w_a=16 config request");
+                break 'outer;
+            }
             let n = rd.read(&mut buf).await.unwrap();
             assert!(n > 0, "gate closed without replying to w_a=7");
             dec.push(&buf[..n]);
-            if let Some(frame) = dec.next_frame().unwrap() {
-                assert_eq!(frame.len(), BACKEND_HEADER_LEN);
-                assert_eq!(frame[10..12], openm2_proto::W_A_HEARTBEAT.to_le_bytes());
-                assert!(frame[4..10].iter().all(|b| *b == 0));
-                break;
-            }
         }
     });
 
     let gate_addr = serve_gate(
-        Lfm2BridgeConfig {
-            listen: "127.0.0.1:0".into(),
-            upstream: upstream_addr.to_string(),
-            gate_password: None,
-        },
+        Lfm2BridgeConfig::new("127.0.0.1:0".into(), upstream_addr.to_string(), None),
         std::sync::Arc::new(std::sync::Mutex::new(SlotTable::new())),
     )
     .await

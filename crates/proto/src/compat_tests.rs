@@ -271,6 +271,34 @@ fn backend_stream_decoder_resync_and_partial() {
 }
 
 #[test]
+fn compat_native_control_frames_layout() {
+    let ka = keepalive_frame();
+    let hdr = BackendOuterHeader::from_bytes(&ka).unwrap();
+    assert_eq!(hdr.w_a, W_A_KEEPALIVE);
+    assert_eq!((hdr.arg0, hdr.word1, hdr.arg2, hdr.body_len), (0, 0, 0, 0));
+    assert_eq!(ka.len(), BACKEND_HEADER_LEN);
+
+    let ver = gate_version_report_frame(MIN_LFM2_GATE_VERSION);
+    let vh = BackendOuterHeader::from_bytes(&ver).unwrap();
+    assert_eq!(vh.w_a, W_A_VERSION_MISMATCH);
+    assert_eq!(vh.word1, W_A_GATE_VERSION_REPORT_WORD1);
+    assert_eq!(vh.arg0, MIN_LFM2_GATE_VERSION);
+    assert_eq!(MIN_LFM2_GATE_VERSION, 20_250_624);
+
+    let req = config_sync_request_frame();
+    let rh = BackendOuterHeader::from_bytes(&req).unwrap();
+    assert_eq!(rh.w_a, W_A_CONFIG_SYNC);
+    assert_eq!(rh.body_len, 0);
+
+    // RunGate 收到版本上报帧（无 word1=10 限制）会按 w_a=15 版本不配套处理；M2 侧按 word1=10 区分上报。
+    let gate = Lfm2CompatGatePeer::new(MIN_LFM2_GATE_VERSION);
+    assert!(matches!(
+        gate.on_m2_frame(&version_mismatch_frame(MIN_LFM2_GATE_VERSION)).unwrap(),
+        GateCompatAction::UpdateRequired { min_version, .. } if min_version == MIN_LFM2_GATE_VERSION
+    ));
+}
+
+#[test]
 fn compat_client_password_helper_consistency() {
     assert!(client_password_ok(None, "x"));
     assert!(!client_password_ok(Some("a"), "b"));
