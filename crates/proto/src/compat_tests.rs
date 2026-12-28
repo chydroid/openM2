@@ -41,7 +41,9 @@ fn session_message_frame_layout_and_parse() {
 
     let other = password_frame("pw");
     assert!(parse_session_message_frame(&other).unwrap().is_none());
-    let short = make_frame(W_A_SESSION_MESSAGE, 1, &[0u8; 4], false);
+    let mut short = session_message_frame(1, 1, &MessageHeader::default(), &[0u8; 4]);
+    short[16..20].copy_from_slice(&4i32.to_le_bytes());
+    short.truncate(BACKEND_HEADER_LEN + 4);
     assert!(parse_session_message_frame(&short).is_err());
 }
 
