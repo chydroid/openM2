@@ -2,7 +2,8 @@
 //!
 //! - C→S 帧：`#` + 22 字符头 + 可选正文 + `!`；
 //! - S→C greeting：无定界，27 字符纯 6-bit（20 字节：16B 随机密钥 + 波动选择子 + 3 零字节）；
-//! - 网关→LoginSrv：`A<连接号>/#1<6-bit 帧>!`（格式串 `A%d/#1%s!`@0x485ee0）。
+//! - 网关→后端数据：`%A<连接号>/#1<22字符头><正文>!$`（SelGate 格式串 `A%d/#1%s!$`@0x483c34，外层拼 `%`）；
+//! - 网关→后端建链/断链：`%O<连接号>/<ip>/<ip>$`（`O%d/%s/%s$`@0x483d68）、`%X<连接号>$`（`X%d$`@0x483f88）。
 
 use crate::error::ProtoError;
 use crate::header::{HEADER_CHARS, MessageHeader};
@@ -153,19 +154,55 @@ impl Greeting {
     }
 }
 
-/// 网关→LoginSrv 转发封包：`A<conn>/#1<6-bit 帧>!`（§6.2）。
+/// 网关→后端数据封包：`%A<conn>/#1<头+正文>!$`（`inner_frame` 可带 `#`/`!` 定界符，内部归一）。
 pub fn gateway_wrap(conn_id: u32, inner_frame: &[u8]) -> Vec<u8> {
-    let text = String::from_utf8_lossy(inner_frame);
-    format!("A{conn_id}/#1{text}!").into_bytes()
+    let mut core = inner_frame;
+    if core.first() == Some(&FRAME_START) {
+        core = &core[1..];
+    }
+    if core.last() == Some(&FRAME_END) {
+        core = &core[..core.len() - 1];
+    }
+    let text = String::from_utf8_lossy(core);
+    format!("%A{conn_id}/#1{text}!$").into_bytes()
 }
 
-/// 解析网关转发封包，返回 (conn_id, 内层帧字节)。
+/// 网关→后端建链通知：`%O<conn>/<ip>/<ip>$`。
+pub fn gateway_open(conn_id: u32, ip: &str) -> Vec<u8> {
+    format!("%O{conn_id}/{ip}/{ip}$").into_bytes()
+}
+
+/// 网关→后端断链通知：`%X<conn>$`。
+pub fn gateway_close(conn_id: u32) -> Vec<u8> {
+    format!("%X{conn_id}$").into_bytes()
+}
+
+/// 解析网关链路数据帧（`%A<cid>/#1…!$` 或后端下发 `%<cid>/#…!$`），返回 (conn_id, `#…!` 内层帧)。
+/// 非数据帧（如 `%O…$`/`%X…$`）返回 None。
 pub fn gateway_unwrap(wire: &[u8]) -> Option<(u32, Vec<u8>)> {
-    let text = std::str::from_utf8(wire).ok()?;
-    let rest = text.strip_prefix('A')?.strip_suffix('!')?;
-    let (conn, inner) = rest.split_once("/#1")?;
+    let text = std::str::from_utf8(wire).ok()?.trim();
+    let text = text.strip_prefix('%').unwrap_or(text);
+    let text = text.strip_suffix('$').unwrap_or(text);
+    if let Some(rest) = text.strip_prefix('A') {
+        let (conn, payload) = rest.split_once("/#1")?;
+        let conn_id: u32 = conn.parse().ok()?;
+        let payload = payload.strip_suffix('!').unwrap_or(payload);
+        let mut inner = Vec::with_capacity(payload.len() + 2);
+        inner.push(FRAME_START);
+        inner.extend_from_slice(payload.as_bytes());
+        inner.push(FRAME_END);
+        return Some((conn_id, inner));
+    }
+    let (conn, frame) = text.split_once('/')?;
     let conn_id: u32 = conn.parse().ok()?;
-    Some((conn_id, inner.as_bytes().to_vec()))
+    if !frame.starts_with('#') {
+        return None;
+    }
+    let mut inner = frame.as_bytes().to_vec();
+    if inner.last() != Some(&FRAME_END) {
+        inner.push(FRAME_END);
+    }
+    Some((conn_id, inner))
 }
 
 #[cfg(test)]
@@ -272,8 +309,8 @@ mod tests {
         let inner = sample_frame().to_wire();
         let wrapped = gateway_wrap(7, &inner);
         let text = std::str::from_utf8(&wrapped).unwrap();
-        assert!(text.starts_with("A7/#1"));
-        assert!(text.ends_with('!'));
+        assert!(text.starts_with("%A7/#1"));
+        assert!(text.ends_with("!$"));
         let (conn, back) = gateway_unwrap(&wrapped).unwrap();
         assert_eq!(conn, 7);
         assert_eq!(back, inner);

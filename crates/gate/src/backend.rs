@@ -87,7 +87,7 @@ impl BackendPool {
             tokio::spawn(async move {
                 let mut rd = rd;
                 loop {
-                    // 读循环：按 A<conn>/#1<帧>! 解包路由
+                    // 读循环：按 $ 切分网关帧并以 %A<cid>/#1…!$ 或 %<cid>/#…!$ 解包路由
                     let mut gbuf: Vec<u8> = Vec::new();
                     let mut buf = vec![0u8; 8192];
                     loop {

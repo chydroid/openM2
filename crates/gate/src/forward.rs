@@ -1,8 +1,7 @@
-//! gate 转发模式（P1-T06；login.md §6.2 网关→LoginSrv 封包 `A%d/#1%s!`）。
+//! gate 转发模式（P1-T06；login.md §6.2/§6.4 网关↔后端封包 `%A<cid>/#1…!$`）。
 //!
 //! 客户端帧经 gateway_wrap 转发到上游 LoginSrv；上游回包按连接号路由回客户端。
-//! P1 上游回包解析按「A<conn>/#1<帧>!」对称格式（Q1 内部格式待抓包确证，
-//! 若上游为裸帧则用 raw 模式直传）。CC/IP 限速与 local 模式共用。
+//! 上游下发帧格式 `%<cid>/#…!$` 与网关上行帧均以 `$` 定界。CC/IP 限速与 local 模式共用。
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -12,21 +11,20 @@ use std::time::Instant;
 use openm2_net::{
     Listener, ListenerConfig, SessionConfig, SessionHandle, TokenBucket, spawn_session,
 };
-use openm2_proto::gateway_wrap;
+use openm2_proto::{gateway_close, gateway_open, gateway_wrap};
 use tokio::net::TcpStream;
 
 use crate::backend::BackendPool;
 use crate::config::GateConfig;
 use crate::guard::{IpBlocklist, over_packet_size};
 
-/// 网关链路扫描：封包 `A<conn>/#1<内层帧>!`，内层帧恒以 `!` 结尾，
-/// 故整包以 `!!` 收尾；连接号/头/正文均不含 `!`，`!!` 是可靠终止符。
-/// 不能用 FrameScanner（会在内层 `!` 处截断）。
+/// 网关链路扫描：网关↔后端封包（`%O…$`/`%A…!$`/`%X…$`）统一以 `$` 收尾，
+/// 故按 `$` 切包；不能用 FrameScanner（会在内层 `!` 处截断）。
 pub(crate) fn feed_gateway(buf: &mut Vec<u8>, data: &[u8]) -> Vec<Vec<u8>> {
     buf.extend_from_slice(data);
     let mut out = Vec::new();
-    while let Some(pos) = buf.windows(2).position(|w| w == b"!!") {
-        let end = pos + 2;
+    while let Some(pos) = buf.iter().position(|&b| b == b'$') {
+        let end = pos + 1;
         out.push(buf[..end].to_vec());
         buf.drain(..end);
     }
@@ -114,9 +112,18 @@ impl ForwardGate {
         {
             return;
         }
+        let peer_ip = stream
+            .peer_addr()
+            .map(|a| a.ip().to_string())
+            .unwrap_or_else(|_| "127.0.0.1".to_string());
         let conn_id = self.next_conn.fetch_add(1, Ordering::SeqCst);
         let (handle, mut inbound) = spawn_session(stream, SessionConfig::default());
         self.routes.lock().unwrap().insert(conn_id, handle.clone());
+        if pool.send(&gateway_open(conn_id, &peer_ip)).await.is_err() {
+            self.routes.lock().unwrap().remove(&conn_id);
+            handle.close();
+            return;
+        }
         let mut bucket = if self.cfg.cc_burst > 0 {
             TokenBucket::new(self.cfg.cc_burst, self.cfg.cc_per_sec, Instant::now())
         } else {
@@ -136,12 +143,14 @@ impl ForwardGate {
                         .await
                     {
                         self.routes.lock().unwrap().remove(&conn_id);
+                        let _ = pool.send(&gateway_close(conn_id)).await;
                         handle.close();
                         return;
                     }
                 }
                 _ => {
                     self.routes.lock().unwrap().remove(&conn_id);
+                    let _ = pool.send(&gateway_close(conn_id)).await;
                     handle.close();
                     return;
                 }
@@ -156,6 +165,7 @@ impl ForwardGate {
             }
         }
         self.routes.lock().unwrap().remove(&conn_id);
+        let _ = pool.send(&gateway_close(conn_id)).await;
         handle.close();
     }
 
