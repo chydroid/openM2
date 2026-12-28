@@ -169,6 +169,26 @@ impl FrameDecoder {
         self.next_frame_with(true)
     }
 
+    /// 若缓冲区开头是完整 12 字节探活请求（`0xad62c1c3`/`cmd=100`）则消费之；
+    /// 返回 `None` 表示不是探活请求，`Some(false)` 表示探活头已匹配但半包未齐。
+    pub fn consume_probe_request(&mut self) -> Option<bool> {
+        if self.buf.len() < 4 {
+            return None;
+        }
+        if u32::from_le_bytes(self.buf[0..4].try_into().ok()?) != crate::gate_lfm2::PROBE_MAGIC {
+            return None;
+        }
+        if self.buf.len() < crate::gate_lfm2::PROBE_LEN {
+            return Some(false);
+        }
+        if u16::from_le_bytes(self.buf[4..6].try_into().ok()?) != crate::gate_lfm2::PROBE_CMD_REQ
+        {
+            return None;
+        }
+        self.buf.drain(..crate::gate_lfm2::PROBE_LEN);
+        Some(true)
+    }
+
     fn next_frame_with(&mut self, downlink: bool) -> Result<Option<Frame>, Lfm2Error> {
         if self.buf.len() < FRAME_HEADER_LEN {
             return Ok(None);
@@ -222,6 +242,8 @@ pub struct Lfm2Config {
     pub check_timeout_ms: u64,
     /// 普通磁盘文件分块字节数（净室参数，原版块长来自上游缓存块描述符）。
     pub chunk_size: usize,
+    /// 探活应答 `+8 u16` 回报给网关的下发端口（`0x7da600` 读自服务端配置字，默认取监听端口）。
+    pub advertise_port: u16,
 }
 
 impl Default for Lfm2Config {
@@ -231,6 +253,7 @@ impl Default for Lfm2Config {
             check_client: true,
             check_timeout_ms: 30_000,
             chunk_size: 32 * 1024,
+            advertise_port: 0,
         }
     }
 }
@@ -346,9 +369,20 @@ impl Lfm2Session {
         out.bytes.extend_from_slice(&frame.to_bytes());
     }
 
-    pub fn feed(&mut self, bytes: &[u8], now_ms: u64, out: &mut SessionOutput) {
+    pub fn feed_with_tick(&mut self, bytes: &[u8], now_ms: u64, now_tick: u32, out: &mut SessionOutput) {
         self.decoder.push(bytes);
         loop {
+            match self.decoder.consume_probe_request() {
+                Some(true) => {
+                    out.bytes.extend_from_slice(&crate::gate_lfm2::build_probe_reply(
+                        now_tick as u16,
+                        self.cfg.advertise_port,
+                    ));
+                    continue;
+                }
+                Some(false) => break,
+                None => {}
+            }
             match self.decoder.next_frame() {
                 Ok(Some(frame)) => self.handle_frame(frame, now_ms, out),
                 Ok(None) => break,
@@ -406,6 +440,11 @@ impl Lfm2Session {
             }
             _ => {}
         }
+    }
+
+    /// 不带 tick 参数的兼容入口（探活应答 `+6` 退化为时间毫秒低 16 位）。
+    pub fn feed(&mut self, bytes: &[u8], now_ms: u64, out: &mut SessionOutput) {
+        self.feed_with_tick(bytes, now_ms, now_ms as u32, out);
     }
 
     /// 驱动周期任务（登录应答、5001 下发、超时、队列文件发送）。返回是否保持连接。

@@ -7,6 +7,7 @@
 use std::collections::HashMap;
 use std::path::{Component, Path, PathBuf};
 
+pub mod gate_lfm2;
 pub mod lfm2;
 
 /// 线路分组（update.md §2）。

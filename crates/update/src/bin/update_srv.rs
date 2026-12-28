@@ -1,5 +1,5 @@
 //! openm2-update-srv：资源文件服务（默认 :7009，规格 docs/protocol/update.md §3）。
-//! 用法：openm2-update-srv <root_dir> [listen_addr] [cache_ttl_ms] [--lfm2] [--password <pwd>] [--check-client]
+//! 用法：openm2-update-srv <root_dir> [listen_addr] [cache_ttl_ms] [--lfm2] [--password <pwd>] [--check-client] [--advertise-port <port>]
 //! cache_ttl_ms=0 → Direct（无缓存版语义）；>0 → Memory TTL。
 //! 默认协议：客户端发单行相对路径，服务端回 `OK <len>\n` + 原始字节，或 `ERR <msg>\n`。
 //! `--lfm2`：切换为 LFM2 `UpdateServer_x64` 二进制帧协议（`0xbbddee11`），口令默认取
@@ -53,7 +53,7 @@ fn run_lfm2_conn(sock: TcpStream, srv: Arc<Mutex<ResourceSrv>>, epoch: Instant, 
             Ok(n) => {
                 let now_ms = epoch.elapsed().as_millis() as u64;
                 let now_tick = (epoch.elapsed().as_millis() & 0xffff_ffff) as u32;
-                session.feed(&buf[..n], now_ms, &mut out);
+                session.feed_with_tick(&buf[..n], now_ms, now_tick, &mut out);
                 if !out.bytes.is_empty() && writer.write_all(&out.bytes).is_err() {
                     return;
                 }
@@ -97,13 +97,14 @@ fn run_lfm2_conn(sock: TcpStream, srv: Arc<Mutex<ResourceSrv>>, epoch: Instant, 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     let root = args.get(1).cloned().unwrap_or_else(|| {
-        eprintln!("usage: openm2-update-srv <root_dir> [listen_addr] [cache_ttl_ms] [--lfm2] [--password <pwd>] [--check-client]");
+        eprintln!("usage: openm2-update-srv <root_dir> [listen_addr] [cache_ttl_ms] [--lfm2] [--password <pwd>] [--check-client] [--advertise-port <port>]");
         std::process::exit(1);
     });
     let mut positional = Vec::new();
     let mut lfm2_mode = false;
     let mut password = std::env::var("OPENM2_UPDATE_PASSWORD").unwrap_or_default();
     let mut check_client = false;
+    let mut advertise_port: Option<u16> = None;
     let mut i = 2;
     while i < args.len() {
         match args[i].as_str() {
@@ -116,6 +117,10 @@ fn main() {
                 lfm2_mode = true;
                 check_client = true;
             }
+            "--advertise-port" => {
+                i += 1;
+                advertise_port = args.get(i).and_then(|s| s.parse().ok());
+            }
             p => positional.push(p.to_string()),
         }
         i += 1;
@@ -124,6 +129,10 @@ fn main() {
         .first()
         .map(String::as_str)
         .unwrap_or("0.0.0.0:7009");
+    let default_advertise = listen
+        .rsplit_once(':')
+        .and_then(|(_, p)| p.parse::<u16>().ok())
+        .unwrap_or(7009);
     let ttl: u64 = positional
         .get(1)
         .and_then(|s| s.parse().ok())
@@ -136,6 +145,7 @@ fn main() {
     let lfm2_cfg = Lfm2Config {
         password,
         check_client,
+        advertise_port: advertise_port.unwrap_or(default_advertise),
         ..Default::default()
     };
     let srv = Arc::new(Mutex::new(ResourceSrv::new(root, mode)));
