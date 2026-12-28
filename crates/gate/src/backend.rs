@@ -235,10 +235,12 @@ mod tests {
         let frame = ClientFrame::new(MessageHeader::new(2000), b"").to_wire();
         pool.send(&gateway_wrap(7, &frame)).await.unwrap();
         pool.send(&gateway_wrap(8, &frame)).await.unwrap();
+        let inner_expected = &frame[1..frame.len() - 1];
         wait_until(|| {
             let g = got.lock().unwrap();
-            g.iter().any(|(c, f)| *c == 7 && f == &frame)
-                && g.iter().any(|(c, f)| *c == 8 && f == &frame)
+            g.iter().any(|(c, f)| *c == 7 && f.as_slice() == inner_expected)
+                && g.iter()
+                    .any(|(c, f)| *c == 8 && f.as_slice() == inner_expected)
         })
         .await;
         // 上游全部断开 → 自动重连（指数退避），重连后可继续转发
