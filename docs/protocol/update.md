@@ -165,3 +165,20 @@ OpenM2 行为规格（默认自研文本模式）：
   - 后台每线路探活线程（断线 2s 重连，默认每 30s 发探活帧）+ 250ms 高防定时器；客户端连上即发 `host|advertised_port` 并关闭。
   - 不传 `--lfm2` 时保持原有 `openm2` 自有文本协议行为不变。
 - **边界说明**：未内置 QQWry 库（避免版权数据入库）；未与原版登录器做实机联调，`F11.7` 继续保持未勾选。待集中测试阶段统一运行单测与回环联测。
+## 8. 微端更新三段兼容链路部署串联（listsrv + update-gate + update-srv）
+
+原版微端更新由三个进程串接，净室对应关系如下（全部支持显式开关切换，默认保持 OpenM2 自有协议不变）：
+
+1. **列表服务器（默认 `:1923`，`openm2-listsrv [列表目录] [setup.ini] --lfm2`）**
+   - 实现 `TCP列表服务器` 二进制协议（详见 `docs/protocol/listsrv.md` §5）：请求魔数 `0x5676cf96` + GBK 文件名，应答 `u32 长度 + GBK 数据`，同连接支持连续拉取多个列表。
+2. **微端网关（默认 `:7008`，`openm2-update-gate [serverinfo.txt] [listen_addr] --lfm2`）**
+   - 读取 `!serverinfo.txt` 中的探活地址（可指向第 3 步资源服监听地址），后台发 `0xad62c1c3/cmd=100` 探活帧并接收 `cmd=500` 回报的下发端口；
+   - 登录器裸 TCP 连入后分配 `host|advertised_port`（竖线分隔、无换行、发完即关闭）。
+3. **资源服（默认 `:7009`，`openm2-update-srv <root_dir> [listen_addr] [cache_ttl_ms] --lfm2`）**
+   - 实现 `UpdateServer_x64` `0xbbddee11` 帧协议：1000 口令 → 5000 登录应答 →（开启 `--check-client` 时）5001/1001 校验码握手 → 1002 文件请求 → 分块 5003 + 结束 5002；
+   - 内置 `0xad62c1c3` 探活应答，并可用 `--advertise-port` 指定回报给网关的对客户端服务端口；
+   - 口令默认取环境变量 `OPENM2_UPDATE_PASSWORD` 或 `--password` 参数；`--check-client` 开启校验码握手（也可用其单独开启 `lfm2_mode`）。
+4. **边界与未验证项**
+   - 原版加密 PAK 的口令破解/解包不在净室范围；`pak.txt` 仅作为普通可读元数据按 1002 请求提供。
+   - 未使用原版 `GameLogin.exe` 或加密 PAK 做实机验证，`F11.7` 保持未勾选。
+   - 三段联动回环集成测试位于 `crates/update/tests/microclient_chain.rs`，按集中测试约定后续统一执行。

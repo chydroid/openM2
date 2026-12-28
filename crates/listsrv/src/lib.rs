@@ -280,7 +280,9 @@ impl ListDir {
                 if n.eq_ignore_ascii_case(base) {
                     return true;
                 }
-                let stem = n.strip_suffix(".txt").or_else(|| n.strip_suffix(".TXT"));
+                let stem = n
+                    .get(..n.len().saturating_sub(4))
+                    .filter(|_| n.to_ascii_lowercase().ends_with(".txt"));
                 stem.is_some_and(|s| s.eq_ignore_ascii_case(base))
             })
             .map(|(_, _, b)| b.as_slice())
