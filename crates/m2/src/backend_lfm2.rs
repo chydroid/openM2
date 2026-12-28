@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex};
 
 use openm2_proto::{
     BackendFrameDecoder, Lfm2CompatM2Peer, M2Action, MessageHeader, SessionMessageFrame,
-    parse_session_message_frame, session_down_frame,
+    W_A_PASSWORD_CHECK, parse_session_message_frame, session_down_frame,
 };
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
@@ -171,9 +171,27 @@ where
                 }
                 continue;
             }
+            // on_password_frame 对非 w_a=12 帧返回 Accept（表示「非口令帧忽略」），
+            // 此处必须先按 w_a 过滤，避免无关帧绕过口令认证。
+            let is_password = frame
+                .get(10..12)
+                .map(|b| u16::from_le_bytes([b[0], b[1]]) == W_A_PASSWORD_CHECK)
+                .unwrap_or(false);
+            if !is_password {
+                continue;
+            }
             match peer.on_password_frame(&frame).map_err(invalid_data)? {
                 M2Action::Accept => authed = true,
-                M2Action::RejectPassword | M2Action::RejectGateVersion { .. } => {
+                M2Action::RejectGateVersion { notice_frame } => {
+                    let _ = tx.send(notice_frame);
+                    // handle_conn 返回即 abort 写任务，留出短暂窗口让通知帧先发出。
+                    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+                    for h in &bound_handles {
+                        hub.routes.lock().unwrap().remove(h);
+                    }
+                    return Ok(());
+                }
+                M2Action::RejectPassword => {
                     for h in &bound_handles {
                         hub.routes.lock().unwrap().remove(h);
                     }
