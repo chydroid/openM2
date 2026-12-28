@@ -304,9 +304,15 @@ pub fn config_sync_request_frame() -> Vec<u8> {
     make_frame(W_A_CONFIG_SYNC, 0, &[], false)
 }
 
-/// 构造 `w_a=2` 槽位延迟关闭帧：外层 `word1 = gate_slot`、`arg0 = session_handle`，无正文。
+/// 构造 `w_a=2` 槽位延迟关闭帧：外层 `word1 = gate_slot`、`arg0 = session_handle`、
+/// `arg2 = gate_slot`（原版 M2 封装 `0xdaaa50` 栈参与 `word1` 同源），无正文。
 pub fn delayed_close_frame(gate_slot: u16, session_handle: i32) -> Vec<u8> {
-    slot_ctrl_frame(W_A_DELAYED_CLOSE, gate_slot, session_handle, 0)
+    slot_ctrl_frame(
+        W_A_DELAYED_CLOSE,
+        gate_slot,
+        session_handle,
+        i32::from(gate_slot),
+    )
 }
 
 /// 构造 `w_a=3` 清同步标志帧（参数与正文全零）。
@@ -319,9 +325,15 @@ pub fn slot_field_write_frame(gate_slot: u16, session_handle: i32, value: i32) -
     slot_ctrl_frame(W_A_SLOT_FIELD_WRITE, gate_slot, session_handle, value)
 }
 
-/// 构造 `w_a=10` 异地登录强踢帧：`word1 = gate_slot`、`arg0 = session_handle`。
+/// 构造 `w_a=10` 异地登录强踢帧：`word1 = gate_slot`、`arg0 = session_handle`、
+/// `arg2 = gate_slot`（原版 M2 封装 `0xdaaac0`）。
 pub fn kick_other_login_frame(gate_slot: u16, session_handle: i32) -> Vec<u8> {
-    slot_ctrl_frame(W_A_KICK_OTHER_LOGIN, gate_slot, session_handle, 0)
+    slot_ctrl_frame(
+        W_A_KICK_OTHER_LOGIN,
+        gate_slot,
+        session_handle,
+        i32::from(gate_slot),
+    )
 }
 
 /// `w_a=10` 对应的客户端顶号提示帧（消息头与 52B GBK 文案取自 `0x49e477`/`0x4a11c0`）。

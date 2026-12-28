@@ -57,14 +57,30 @@ fn gate_control_subtypes_parse_and_bounds() {
     };
 
     let peer = Lfm2CompatGatePeer::new(0);
+    let close_frame = delayed_close_frame(7, 1234);
     assert_eq!(
-        peer.on_m2_frame(&delayed_close_frame(7, 1234)).unwrap(),
+        peer.on_m2_frame(&close_frame).unwrap(),
         GateCompatAction::DelayedClose {
             gate_slot: 7,
             handle: 1234,
             delay_ms: DELAYED_CLOSE_DELAY_MS,
         }
     );
+    // 原版 M2 封装 0xdaaa50/0xdaaac0：arg0=句柄、word1=网关槽号、arg2=网关槽号、body_len=0
+    let close_hdr = crate::BackendOuterHeader::from_bytes(&close_frame).unwrap();
+    assert_eq!(
+        (
+            close_hdr.arg0,
+            close_hdr.word1,
+            close_hdr.arg2,
+            close_hdr.body_len
+        ),
+        (1234, 7, 7, 0)
+    );
+    assert_eq!(close_frame.len(), crate::BACKEND_HEADER_LEN);
+    let kick_frame = kick_other_login_frame(7, 1234);
+    let kick_hdr = crate::BackendOuterHeader::from_bytes(&kick_frame).unwrap();
+    assert_eq!((kick_hdr.word1, kick_hdr.arg2), (7, 7));
     assert_eq!(
         peer.on_m2_frame(&sync_flag_reset_frame()).unwrap(),
         GateCompatAction::SyncFlagReset
