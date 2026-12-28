@@ -436,11 +436,11 @@ async fn empty_wa16_request_receives_zero_config_block_by_default() {
     s.write_all(&password_frame("pw")).await.unwrap();
     tokio::time::sleep(Duration::from_millis(80)).await;
     let mut peek = [0u8; 64];
-    let n = tokio::time::timeout(Duration::from_millis(80), s.peek(&mut peek))
-        .await
-        .unwrap()
-        .unwrap();
-    assert_eq!(n, 0, "auth pass alone must not push default config block");
+    let peek_res = tokio::time::timeout(Duration::from_millis(80), s.peek(&mut peek)).await;
+    assert!(
+        peek_res.is_err(),
+        "auth pass alone must not push default config block, got {peek_res:?}"
+    );
 
     // 收到空 w_a=16 配置请求后，原版 0xdaa61d 无条件回配置块：默认回 44B 全零块（负 body_len=-44）。
     s.write_all(&config_sync_request_frame()).await.unwrap();
