@@ -114,5 +114,22 @@ async fn main() {
         let _ = tokio::signal::ctrl_c().await;
         return;
     }
+    if args.iter().any(|a| a == "--sel-backend") {
+        let bind = args
+            .iter()
+            .position(|a| a == "--sel-backend")
+            .and_then(|i| args.get(i + 1))
+            .cloned()
+            .unwrap_or_else(|| "0.0.0.0:5100".to_string());
+        let cfg = openm2_m2::SelBackendConfig {
+            listen: bind.clone(),
+            ..Default::default()
+        };
+        println!("sel-backend listening on {bind}");
+        if let Err(e) = openm2_m2::serve_sel_backend(cfg).await {
+            eprintln!("sel-backend exited: {e}");
+        }
+        return;
+    }
     println!("openm2-m2 skeleton OK");
 }

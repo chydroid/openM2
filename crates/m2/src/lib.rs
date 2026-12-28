@@ -20,6 +20,7 @@ pub mod plugin_bridge;
 pub mod rank;
 pub mod save;
 pub mod sel;
+pub mod sel_gate_backend;
 pub mod social;
 pub mod span;
 pub mod speed;
@@ -48,6 +49,7 @@ pub use offline::{OfflineGain, OfflinePolicy};
 pub use rank::{DEFAULT_TOP_N, RankBoard, RankEntry};
 pub use save::{SaveEntry, SaveQueue};
 pub use sel::{SelError, SelService, Selected};
+pub use sel_gate_backend::{SelBackendConfig, serve as serve_sel_backend};
 pub use social::{
     Group, MAX_GROUP, PersonalShop, ShopEntry, SocialError, SocialWorld, Stall, StallEntry,
 };
