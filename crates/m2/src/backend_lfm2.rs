@@ -10,8 +10,9 @@ use std::sync::{Arc, Mutex};
 use openm2_proto::{
     BackendFrameDecoder, BackendOuterHeader, CONFIG_SYNC_LEN, Lfm2CompatM2Peer, M2Action,
     MessageHeader, SessionMessageFrame, W_A_CONFIG_SYNC, W_A_GATE_VERSION_REPORT_WORD1,
-    W_A_HEARTBEAT, W_A_KEEPALIVE, W_A_PASSWORD_CHECK, W_A_VERSION_MISMATCH, config_sync_frame,
-    parse_session_message_frame, session_down_frame, sync_flag_reset_frame,
+    W_A_HEARTBEAT, W_A_KEEPALIVE, W_A_PASSWORD_CHECK, W_A_SESSION_OPEN, W_A_VERSION_MISMATCH,
+    config_sync_frame, parse_session_close_frame, parse_session_message_frame,
+    parse_session_open_frame, session_down_frame, session_open_ack_frame, sync_flag_reset_frame,
 };
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
@@ -70,7 +71,30 @@ fn remove_owned_route(
 
 struct SessionRoute {
     gate_slot: u16,
+    /// M2 为会话分配的 1-based 会话槽号（对应 `w_a=6` 的 `arg2`）。
+    m2_session_slot: i32,
     tx: mpsc::UnboundedSender<Vec<u8>>,
+}
+
+/// 为 `w_a=1` 会话分配 1-based M2 会话槽号：在全局路由表已占用的槽号之外递增，
+/// 保证同一共享后端的跨连接槽号不冲突。
+fn next_free_m2_slot(routes: &HashMap<i32, SessionRoute>) -> i32 {
+    let mut n: i32 = 1;
+    while routes.values().any(|r| r.m2_session_slot == n) {
+        n += 1;
+    }
+    n
+}
+
+/// 从路由表移除本连接拥有的指定句柄（仅当路由仍指向本连接的 `tx` 通道）。
+fn remove_handles_for_conn(
+    routes: &mut HashMap<i32, SessionRoute>,
+    handles: &[i32],
+    tx: &mpsc::UnboundedSender<Vec<u8>>,
+) {
+    for h in handles {
+        remove_owned_route(routes, *h, tx);
+    }
 }
 
 /// M2 侧已认证会话的回写路由表：键为会话句柄，槽号取自上行 `session_slot - 1`。
@@ -181,7 +205,7 @@ where
         &peer,
         &hub,
         &on_message,
-        &sync_block,
+        (&on_disconnect, &sync_block),
         &mut bound_handles,
     )
     .await;
@@ -196,18 +220,20 @@ where
     result
 }
 
-async fn run_reader<F>(
+async fn run_reader<F, D>(
     rd: &mut tokio::net::tcp::OwnedReadHalf,
     tx: &mpsc::UnboundedSender<Vec<u8>>,
     peer: &Lfm2CompatM2Peer,
     hub: &BackendHub,
     on_message: &Arc<F>,
-    sync_block: &Option<[u8; CONFIG_SYNC_LEN]>,
+    extra: (&Arc<D>, &Option<[u8; CONFIG_SYNC_LEN]>),
     bound_handles: &mut Vec<i32>,
 ) -> io::Result<()>
 where
     F: Fn(&BackendHub, SessionMessageFrame) + Send + Sync + 'static,
+    D: Fn(&[i32]) + Send + Sync + 'static,
 {
+    let (on_disconnect, sync_block) = extra;
     let mut dec = BackendFrameDecoder::default();
     let mut authed = peer
         .config()
@@ -257,20 +283,80 @@ where
                         }
                         continue;
                     }
+                    W_A_SESSION_OPEN if authed => {
+                        // RunGate `0x49d31a` 客户端接入登记：M2 `0xda64ca` 建会话并经 `0xda5ea0` 回 `w_a=6`。
+                        if let Ok(Some(op)) = parse_session_open_frame(&frame)
+                            && op.gate_slot < 1000
+                        {
+                            let m2_slot = {
+                                let mut routes = hub.routes.lock().unwrap();
+                                let slot = next_free_m2_slot(&routes);
+                                routes.insert(
+                                    op.session_handle,
+                                    SessionRoute {
+                                        gate_slot: op.gate_slot,
+                                        m2_session_slot: slot,
+                                        tx: tx.clone(),
+                                    },
+                                );
+                                slot
+                            };
+                            if !bound_handles.contains(&op.session_handle) {
+                                bound_handles.push(op.session_handle);
+                            }
+                            let _ = tx.send(session_open_ack_frame(
+                                op.gate_slot,
+                                op.session_handle,
+                                m2_slot,
+                            ));
+                        }
+                        continue;
+                    }
                     _ => {}
                 }
+            }
+            if authed && let Ok(Some(close_handle)) = parse_session_close_frame(&frame) {
+                // M2 `0xda65ca`（w_a=2）：只按句柄移除会话，不关闭网关共享 TCP 连接。
+                // 单连接单会话模型下，把断链通知交给 CmSessionBridge 触发 Leave 清理实体绑定。
+                let owned = {
+                    let mut routes = hub.routes.lock().unwrap();
+                    let exists = routes
+                        .get(&close_handle)
+                        .is_some_and(|r| r.tx.same_channel(tx));
+                    if exists {
+                        remove_handles_for_conn(&mut routes, &[close_handle], tx);
+                    }
+                    exists
+                };
+                if owned {
+                    if let Some(pos) = bound_handles.iter().position(|h| *h == close_handle) {
+                        bound_handles.remove(pos);
+                    }
+                    on_disconnect(std::slice::from_ref(&close_handle));
+                }
+                continue;
             }
             match parse_session_message_frame(&frame) {
                 Ok(Some(sm)) => {
                     if authed {
-                        let gate_slot = sm.session_slot.saturating_sub(1).clamp(0, 999) as u16;
-                        hub.routes.lock().unwrap().insert(
-                            sm.session_handle,
-                            SessionRoute {
-                                gate_slot,
-                                tx: tx.clone(),
-                            },
-                        );
+                        {
+                            let mut routes = hub.routes.lock().unwrap();
+                            let gate_slot = routes
+                                .get(&sm.session_handle)
+                                .filter(|r| r.tx.same_channel(tx))
+                                .map_or(
+                                    sm.session_slot.saturating_sub(1).clamp(0, 999) as u16,
+                                    |r| r.gate_slot,
+                                );
+                            routes.insert(
+                                sm.session_handle,
+                                SessionRoute {
+                                    gate_slot,
+                                    m2_session_slot: sm.session_slot.max(1),
+                                    tx: tx.clone(),
+                                },
+                            );
+                        }
                         if !bound_handles.contains(&sm.session_handle) {
                             bound_handles.push(sm.session_handle);
                         }

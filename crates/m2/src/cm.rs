@@ -275,6 +275,7 @@ mod tests {
         let sm = |ident: u16| SessionMessageFrame {
             session_handle: 42,
             session_slot: 1,
+            gate_slot: 0,
             header: hdr(ident, 2, 2, 2),
             payload: Vec::new(),
         };

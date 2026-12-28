@@ -12,10 +12,11 @@ use std::io;
 use std::sync::{Arc, Mutex};
 
 use openm2_proto::{
-    BackendFrameDecoder, ClientFrame, FrameScanner, GateCompatAction, Lfm2CompatGatePeer,
-    MIN_LFM2_GATE_VERSION, client_wire_to_up_frame, config_sync_request_frame,
+    BackendFrameDecoder, BackendOuterHeader, ClientFrame, FrameScanner, GateCompatAction,
+    Lfm2CompatGatePeer, MIN_LFM2_GATE_VERSION, W_A_SLOT_FIELD_WRITE, config_sync_request_frame,
     down_frame_gate_slot, gate_version_report_frame, heartbeat_frame, keepalive_frame,
-    parse_session_message_frame, password_frame,
+    parse_session_message_frame, password_frame, session_close_frame, session_open_frame,
+    session_up_frame,
 };
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
@@ -56,19 +57,53 @@ impl SlotTable {
 }
 
 /// 校验并构造上行 `w_a=5` 帧；槽号超出 RunGate 范围时返回 `None`。
-pub fn build_upstream(
+/// `m2_session_slot` 为 M2 经 `w_a=6` 分配的 1-based 槽号；`None`（尚未收到应答）时回退为 `gate_slot + 1`。
+pub fn build_upstream_with_slot(
     gate_slot: u16,
     session_handle: i32,
+    m2_session_slot: Option<i32>,
     client_wire: &[u8],
 ) -> Result<Option<Vec<u8>>, openm2_proto::ProtoError> {
     if gate_slot >= GATE_SLOT_CAP {
         return Ok(None);
     }
-    Ok(Some(client_wire_to_up_frame(
+    let slot_arg = m2_session_slot.unwrap_or(i32::from(gate_slot) + 1);
+    let cf = ClientFrame::from_wire(client_wire)?;
+    Ok(Some(session_up_frame(
+        gate_slot,
         session_handle,
-        i32::from(gate_slot) + 1,
-        client_wire,
-    )?))
+        slot_arg,
+        &cf.header,
+        &cf.body,
+    )))
+}
+
+/// 兼容原签名的上行构造（未收到 `w_a=6` 前的默认槽号回退）。
+pub fn build_upstream(
+    gate_slot: u16,
+    session_handle: i32,
+    client_wire: &[u8],
+) -> Result<Option<Vec<u8>>, openm2_proto::ProtoError> {
+    build_upstream_with_slot(gate_slot, session_handle, None, client_wire)
+}
+
+/// 从 `w_a=6` 会话登记应答中提取本槽位的 M2 会话槽号；其它帧或槽号不匹配返回 `None`。
+pub fn parse_m2_session_slot_for(
+    frame: &[u8],
+    gate_slot: u16,
+    handle: i32,
+) -> Result<Option<i32>, openm2_proto::ProtoError> {
+    let hdr = BackendOuterHeader::from_bytes(frame)?;
+    if hdr.w_a == W_A_SLOT_FIELD_WRITE
+        && hdr.word1 == gate_slot
+        && hdr.arg0 == handle
+        && hdr.body_len == 0
+        && hdr.arg2 > 0
+    {
+        Ok(Some(hdr.arg2))
+    } else {
+        Ok(None)
+    }
 }
 
 /// 将下行后端帧还原为发往客户端的 `#…!` 字节；非 `w_a=5` 或槽号越界时返回 `Ok(None)`。
@@ -159,6 +194,10 @@ async fn run_pipe(
     handle: i32,
     cfg: &Lfm2BridgeConfig,
 ) -> io::Result<()> {
+    let peer_addr = stream
+        .peer_addr()
+        .map(|a| a.ip().to_string())
+        .unwrap_or_default();
     let (mut cr, mut cw) = stream.into_split();
     let (mut ur, mut uw) = up.into_split();
     if let Some(pw) = cfg.gate_password.as_deref().filter(|p| !p.is_empty()) {
@@ -170,6 +209,10 @@ async fn run_pipe(
             .await?;
     }
     uw.write_all(&config_sync_request_frame()).await?;
+    // 原版 RunGate 客户端接入即向 M2 发 `w_a=1` 登记（`0x49d31a`：`word1`=0-based 槽号、`arg0`=句柄、正文 IP）。
+    uw.write_all(&session_open_frame(gate_slot, handle, &peer_addr))
+        .await?;
+    let mut m2_session_slot: Option<i32> = None;
     let keepalive_period = std::time::Duration::from_millis(cfg.keepalive_interval_ms.max(100));
     let mut keepalive = tokio::time::interval_at(
         tokio::time::Instant::now() + keepalive_period,
@@ -195,11 +238,18 @@ async fn run_pipe(
                 let n = n?;
                 if n == 0 {
                     client_eof = true;
-                    uw.shutdown().await?;
+                    // 原版 RunGate `0x49d765..0x49d77c`：客户端断开且已发 `w_a=1` 时上报 `w_a=2`。
+                    if !up_eof {
+                        uw.write_all(&session_close_frame(handle)).await?;
+                        uw.shutdown().await?;
+                    }
                     continue;
                 }
                 for wire in scanner.feed(&cbuf[..n]) {
-                    if let Some(up_frame) = build_upstream(gate_slot, handle, &wire).map_err(invalid_data)? {
+                    if let Some(up_frame) =
+                        build_upstream_with_slot(gate_slot, handle, m2_session_slot, &wire)
+                            .map_err(invalid_data)?
+                    {
                         uw.write_all(&up_frame).await?;
                     }
                 }
@@ -213,6 +263,11 @@ async fn run_pipe(
                 }
                 decoder.push(&ubuf[..n]);
                 while let Some(frame) = decoder.next_frame().map_err(invalid_data)? {
+                    if let Some(slot) =
+                        parse_m2_session_slot_for(&frame, gate_slot, handle).map_err(invalid_data)?
+                    {
+                        m2_session_slot = Some(slot);
+                    }
                     match compat_peer.on_m2_frame(&frame).map_err(invalid_data)? {
                         GateCompatAction::UpdateRequired { min_version, .. } => {
                             return Err(invalid_data(format!(

@@ -39,8 +39,16 @@ pub const W_A_CONFIG_SYNC: u16 = 16;
 /// 后端心跳子类型（RunGate 收包表索引 7 → `0x49e208`：刷新时间戳并回送 `w_a=7`；
 /// 但 M2 收包树 `0xda67b9` 收到 `w_a=7` 只清零计数、**不回包**，故 M2 侧不得回包防乒乓）。
 pub const W_A_HEARTBEAT: u16 = 7;
+/// RunGate → M2 会话登记子类型（RunGate `0x49d31a` 客户端接入上报：`word1`=0-based 网关槽号、
+/// `arg0`=会话句柄、正文为 ANSI 客户端 IP；M2 `0xda64ca` 调 `0xda5d60` 存 `[sess+0x2c]=arg0`、
+/// `[sess+0x30]=word1` 并经 `0xda5ea0` 回 `w_a=6`）。
+pub const W_A_SESSION_OPEN: u16 = 1;
 /// RunGate → M2 周期保活子类型（`0x49bd73` 每 5s 发送空参数 `w_a=4`；M2 `0xda679f` 置标志后由主循环回 `w_a=3`）。
 pub const W_A_KEEPALIVE: u16 = 4;
+/// M2 侧会话断链移除子类型（数值同 `W_A_DELAYED_CLOSE`，方向语义不同）：
+/// RunGate 客户端断开且已接入 M2 时发 `w_a=2`、`arg0=会话句柄`、其余字段 0（`0x49d765..0x49d77c`）；
+/// M2 `0xda65ca` → `0xda5850` 按 `arg0` 句柄移除会话，**不触发断链连接关闭**。
+pub const W_A_SESSION_CLOSE: u16 = W_A_DELAYED_CLOSE;
 /// RunGate 主动上报的网关日期版本（`w_a=15` 且 `word1=10`，`0x49dedb`：`年*10000+月*100+日`）。
 pub const W_A_GATE_VERSION_REPORT_WORD1: u16 = 10;
 /// LFM2 M2 内置的最低网关日期版本（`0x1350000` = 20250624，`0xda902a`/`0xda90a1` 比较常量）。
@@ -351,18 +359,24 @@ pub fn parse_password_frame(frame: &[u8]) -> Result<String, ProtoError> {
 pub struct SessionMessageFrame {
     /// 外层 `+4` `arg0`：客户端会话句柄（与 M2 会话对象 `+0x2c` 比对，`0xda6892..0xda689c`）。
     pub session_handle: i32,
-    /// 外层 `+0xc` `arg2`：1-based 会话槽号（`sub $1` 后索引会话数组，`0xda6825..0xda683f`）。
+    /// 外层 `+0xc` `arg2`：原生 RunGate 填 `slot[+0x10]`，即 M2 在 `w_a=6` 应答中下发的
+    /// 1-based M2 会话索引（`0x4990d3`；M2 收包侧 `sub $1` 索引并支持按 `arg0` 回退，`0xda6825`）。
     pub session_slot: i32,
+    /// 外层 `+8` `word1`：0-based 网关会话槽索引（RunGate `0x4990e1` `cx=[ebp-0x8]`；
+    /// M2 `0xda5d60` 存于 `[sess+0x30]`，下行 `w_a=5` 时回填外层 `word1`）。
+    pub gate_slot: u16,
     /// 正文前 16 字节原始小端 `MessageHeader`（`ident@+8` 交 `0xb06920` 分派，`0xda69c4..0xda6a6c`）。
     pub header: MessageHeader,
     /// 16 字节消息头之后的原始业务负载（`body_len - 16` 字节）。
     pub payload: Vec<u8>,
 }
 
-/// 构造 `w_a=5` 上行帧：正文 = 16B `MessageHeader` 小端字节 + 原始负载，`body_len = 16 + 负载长`。
-pub fn session_message_frame(
+/// 构造原生字段完整的 `w_a=5` 上行帧：`word1 = gate_slot`、`arg0 = session_handle`、
+/// `arg2 = m2_session_slot`（M2 经 `w_a=6` 分配的 1-based 会话槽号），正文 = 16B 头 + 负载。
+pub fn session_up_frame(
+    gate_slot: u16,
     session_handle: i32,
-    session_slot: i32,
+    m2_session_slot: i32,
     header: &MessageHeader,
     payload: &[u8],
 ) -> Vec<u8> {
@@ -370,8 +384,19 @@ pub fn session_message_frame(
     body.extend_from_slice(&header.to_bytes());
     body.extend_from_slice(payload);
     let mut frame = make_frame(W_A_SESSION_MESSAGE, session_handle, &body, false);
-    frame[12..16].copy_from_slice(&session_slot.to_le_bytes());
+    frame[8..10].copy_from_slice(&gate_slot.to_le_bytes());
+    frame[12..16].copy_from_slice(&m2_session_slot.to_le_bytes());
     frame
+}
+
+/// 构造 `w_a=5` 上行帧（兼容简写）：`word1 = 0`（与既有回放向量一致），`arg2 = session_slot`。
+pub fn session_message_frame(
+    session_handle: i32,
+    session_slot: i32,
+    header: &MessageHeader,
+    payload: &[u8],
+) -> Vec<u8> {
+    session_up_frame(0, session_handle, session_slot, header, payload)
 }
 
 /// 解析 `w_a=5` 帧；非 `w_a=5` 返回 `Ok(None)`，正文不足 16 字节返回 `FrameTooShort`。
@@ -389,9 +414,74 @@ pub fn parse_session_message_frame(
     Ok(Some(SessionMessageFrame {
         session_handle: hdr.arg0,
         session_slot: hdr.arg2,
+        gate_slot: hdr.word1,
         header,
         payload: body[HEADER_LEN..].to_vec(),
     }))
+}
+
+/// RunGate → M2 `w_a=1` 会话登记帧（解包视图）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SessionOpenFrame {
+    pub gate_slot: u16,
+    pub session_handle: i32,
+    pub client_addr: String,
+}
+
+/// 构造 `w_a=1` 会话登记帧：`arg0 = session_handle`、`word1 = gate_slot`、正文为客户端地址字节
+///（无 NUL 终止，`body_len = 字节长`；对应 `0x49d2dd..0x49d31a` 的字符串长度与指针参数）。
+pub fn session_open_frame(gate_slot: u16, session_handle: i32, client_addr: &str) -> Vec<u8> {
+    let raw = client_addr.as_bytes();
+    let len = raw.iter().position(|&b| b == 0).unwrap_or(raw.len());
+    let body = &raw[..len];
+    let mut frame = make_frame(W_A_SESSION_OPEN, session_handle, body, false);
+    frame[8..10].copy_from_slice(&gate_slot.to_le_bytes());
+    frame
+}
+
+/// 解析 `w_a=1` 会话登记帧；非 `w_a=1` 返回 `Ok(None)`。
+pub fn parse_session_open_frame(frame: &[u8]) -> Result<Option<SessionOpenFrame>, ProtoError> {
+    let (hdr, body) = unpack_frame(frame)?;
+    if hdr.w_a != W_A_SESSION_OPEN {
+        return Ok(None);
+    }
+    let end = body.iter().position(|&b| b == 0).unwrap_or(body.len());
+    Ok(Some(SessionOpenFrame {
+        gate_slot: hdr.word1,
+        session_handle: hdr.arg0,
+        client_addr: String::from_utf8_lossy(&body[..end]).into_owned(),
+    }))
+}
+
+/// 构造 `w_a=6` 会话登记应答帧：`word1 = gate_slot`、`arg0 = session_handle`、
+/// `arg2 = m2_session_slot`（M2 侧为 `0xda5d60` 返回索引 `+1`，`0xda65a5..0xda65b2`），空正文。
+pub fn session_open_ack_frame(
+    gate_slot: u16,
+    session_handle: i32,
+    m2_session_slot: i32,
+) -> Vec<u8> {
+    slot_ctrl_frame(
+        W_A_SLOT_FIELD_WRITE,
+        gate_slot,
+        session_handle,
+        m2_session_slot,
+    )
+}
+
+/// 构造 RunGate → M2 `w_a=2` 客户端断链上报帧：`arg0 = session_handle`，`word1/arg2/body_len` 全 0
+///（`0x49d765..0x49d77c`）。
+pub fn session_close_frame(session_handle: i32) -> Vec<u8> {
+    make_frame(W_A_SESSION_CLOSE, session_handle, &[], false)
+}
+
+/// M2 后端侧解析 `w_a=2` 断链帧：要求 `w_a=2` 且 `body_len == 0`（排除其它携带正文的控制块），
+/// 返回 `arg0` 会话句柄；其余情况返回 `Ok(None)`。
+pub fn parse_session_close_frame(frame: &[u8]) -> Result<Option<i32>, ProtoError> {
+    let (hdr, _) = unpack_frame(frame)?;
+    if hdr.w_a != W_A_SESSION_CLOSE || hdr.body_len != 0 {
+        return Ok(None);
+    }
+    Ok(Some(hdr.arg0))
 }
 
 /// 构造 M2 → RunGate 下行 `w_a=5` 帧：外层 `word1` 为网关侧 0-based 会话槽索引（`< 1000`，
