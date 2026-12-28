@@ -1268,6 +1268,7 @@ dependencies = [
  "openm2-db",
  "openm2-login",
  "openm2-plugin-sdk",
+ "openm2-proto",
  "openm2-script",
  "proptest",
  "thiserror",

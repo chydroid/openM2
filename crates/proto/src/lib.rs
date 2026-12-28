@@ -15,9 +15,10 @@ pub mod sixbit;
 
 pub use compat::{
     BACKEND_HEADER_LEN, BACKEND_MAGIC, BackendFrameDecoder, BackendOuterHeader, CompatConfig,
-    GateCompatAction, Lfm2CompatGatePeer, Lfm2CompatM2Peer, M2Action, W_A_CONFIG_SYNC,
-    W_A_PASSWORD_CHECK, W_A_VERSION_MISMATCH, config_sync_frame, parse_password_frame,
-    password_frame, version_mismatch_frame,
+    GateCompatAction, Lfm2CompatGatePeer, Lfm2CompatM2Peer, M2Action, SessionMessageFrame,
+    W_A_CONFIG_SYNC, W_A_PASSWORD_CHECK, W_A_SESSION_MESSAGE, W_A_VERSION_MISMATCH,
+    config_sync_frame, parse_password_frame, parse_session_message_frame, password_frame,
+    session_message_frame, version_mismatch_frame,
 };
 pub use error::ProtoError;
 pub use frame::{

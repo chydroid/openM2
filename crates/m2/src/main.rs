@@ -88,5 +88,31 @@ async fn main() {
             Err(e) => eprintln!("ids: connect {addr} failed: {e}"),
         }
     }
+    if let Some(bind) = args
+        .iter()
+        .position(|a| a == "--lfm2-backend")
+        .and_then(|i| args.get(i + 1))
+    {
+        let pw = args
+            .iter()
+            .position(|a| a == "--gate-password")
+            .and_then(|i| args.get(i + 1))
+            .cloned();
+        let cfg = openm2_m2::backend_lfm2::Lfm2BackendConfig::new(pw);
+        let addr = openm2_m2::backend_lfm2::serve(cfg, bind, |m| {
+            eprintln!(
+                "lfm2-backend: slot={} handle={} ident={} payload_len={}",
+                m.session_slot,
+                m.session_handle,
+                m.header.ident,
+                m.payload.len()
+            );
+        })
+        .await
+        .expect("bind lfm2 backend");
+        println!("lfm2-backend listening on {addr}");
+        let _ = tokio::signal::ctrl_c().await;
+        return;
+    }
     println!("openm2-m2 skeleton OK");
 }

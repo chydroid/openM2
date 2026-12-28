@@ -24,6 +24,7 @@
 
 use crate::error::ProtoError;
 use crate::handshake::client_password_ok;
+use crate::header::{HEADER_LEN, MessageHeader};
 
 /// 后端外层帧魔数（`0x497c4f` / `0x49e11f` 处小端 `u32`）。
 pub const BACKEND_MAGIC: u32 = 0xaa55_aa55;
@@ -35,6 +36,8 @@ pub const W_A_PASSWORD_CHECK: u16 = 12;
 pub const W_A_VERSION_MISMATCH: u16 = 15;
 /// 配置块同步子类型（索引 16 → VA `0x49e5e0`）。
 pub const W_A_CONFIG_SYNC: u16 = 16;
+/// RunGate → M2 客户端业务消息上行子类型（M2 收包分派 `0xda645d..0xda6464` → `0xda6806`）。
+pub const W_A_SESSION_MESSAGE: u16 = 5;
 /// 口令串相对正文起点的固定偏移（`0x49e5b4 add edx,0x10`）。
 pub const PASSWORD_BODY_OFFSET: i32 = 16;
 /// 配置块同步载荷最小字节数（`0x49e5f8 cmp $0x2c`）。
@@ -220,6 +223,54 @@ pub fn parse_password_frame(frame: &[u8]) -> Result<String, ProtoError> {
     let tail = &body[PASSWORD_BODY_OFFSET as usize..];
     let end = tail.iter().position(|&b| b == 0).unwrap_or(tail.len());
     Ok(String::from_utf8_lossy(&tail[..end]).into_owned())
+}
+
+/// RunGate → M2 的 `w_a=5` 客户端业务消息帧（解包后视图）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SessionMessageFrame {
+    /// 外层 `+4` `arg0`：客户端会话句柄（与 M2 会话对象 `+0x2c` 比对，`0xda6892..0xda689c`）。
+    pub session_handle: i32,
+    /// 外层 `+0xc` `arg2`：1-based 会话槽号（`sub $1` 后索引会话数组，`0xda6825..0xda683f`）。
+    pub session_slot: i32,
+    /// 正文前 16 字节原始小端 `MessageHeader`（`ident@+8` 交 `0xb06920` 分派，`0xda69c4..0xda6a6c`）。
+    pub header: MessageHeader,
+    /// 16 字节消息头之后的原始业务负载（`body_len - 16` 字节）。
+    pub payload: Vec<u8>,
+}
+
+/// 构造 `w_a=5` 上行帧：正文 = 16B `MessageHeader` 小端字节 + 原始负载，`body_len = 16 + 负载长`。
+pub fn session_message_frame(
+    session_handle: i32,
+    session_slot: i32,
+    header: &MessageHeader,
+    payload: &[u8],
+) -> Vec<u8> {
+    let mut body = Vec::with_capacity(HEADER_LEN + payload.len());
+    body.extend_from_slice(&header.to_bytes());
+    body.extend_from_slice(payload);
+    let mut frame = make_frame(W_A_SESSION_MESSAGE, session_handle, &body, false);
+    frame[12..16].copy_from_slice(&session_slot.to_le_bytes());
+    frame
+}
+
+/// 解析 `w_a=5` 帧；非 `w_a=5` 返回 `Ok(None)`，正文不足 16 字节返回 `FrameTooShort`。
+pub fn parse_session_message_frame(
+    frame: &[u8],
+) -> Result<Option<SessionMessageFrame>, ProtoError> {
+    let (hdr, body) = unpack_frame(frame)?;
+    if hdr.w_a != W_A_SESSION_MESSAGE {
+        return Ok(None);
+    }
+    if body.len() < HEADER_LEN {
+        return Err(ProtoError::FrameTooShort(body.len()));
+    }
+    let header = MessageHeader::from_bytes(&body[..HEADER_LEN])?;
+    Ok(Some(SessionMessageFrame {
+        session_handle: hdr.arg0,
+        session_slot: hdr.arg2,
+        header,
+        payload: body[HEADER_LEN..].to_vec(),
+    }))
 }
 
 /// M2 侧握手裁决器：同时负责口令校验与网关最低版本校验（双向「不配套」口径）。

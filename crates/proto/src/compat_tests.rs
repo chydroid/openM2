@@ -7,6 +7,43 @@ use crate::compat::{
     version_mismatch_frame,
 };
 use crate::handshake::client_password_ok;
+use crate::{
+    MessageHeader, W_A_SESSION_MESSAGE, parse_session_message_frame, session_message_frame,
+};
+
+#[test]
+fn session_message_frame_layout_and_parse() {
+    let hdr = MessageHeader {
+        recog: 0x11223344,
+        param: 0x55667788,
+        ident: 2005,
+        w_a: 3,
+        w_b: 4,
+        w_c: 5,
+    };
+    let f = session_message_frame(777, 2, &hdr, b"abc");
+    assert_eq!(f.len(), BACKEND_HEADER_LEN + 16 + 3);
+    assert_eq!(
+        u16::from_le_bytes(f[10..12].try_into().unwrap()),
+        W_A_SESSION_MESSAGE
+    );
+    assert_eq!(i32::from_le_bytes(f[4..8].try_into().unwrap()), 777);
+    assert_eq!(i32::from_le_bytes(f[12..16].try_into().unwrap()), 2);
+    assert_eq!(i32::from_le_bytes(f[16..20].try_into().unwrap()), 19);
+    // 正文 +0x14 起即原始 16B 小端消息头，+0x1c 处为 ident
+    assert_eq!(&f[20..28], &hdr.to_bytes()[..8]);
+    assert_eq!(&f[20 + 8..20 + 10], &2005u16.to_le_bytes());
+    let parsed = parse_session_message_frame(&f).unwrap().unwrap();
+    assert_eq!(parsed.session_handle, 777);
+    assert_eq!(parsed.session_slot, 2);
+    assert_eq!(parsed.header, hdr);
+    assert_eq!(parsed.payload, b"abc");
+
+    let other = password_frame("pw");
+    assert!(parse_session_message_frame(&other).unwrap().is_none());
+    let short = make_frame(W_A_SESSION_MESSAGE, 1, &[0u8; 4], false);
+    assert!(parse_session_message_frame(&short).is_err());
+}
 
 fn m2_peer(pw: Option<&str>) -> Lfm2CompatM2Peer {
     Lfm2CompatM2Peer::new(CompatConfig {

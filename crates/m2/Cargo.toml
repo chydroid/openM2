@@ -10,6 +10,7 @@ license.workspace = true
 openm2-core.workspace = true
 openm2-db.workspace = true
 openm2-login.workspace = true
+openm2-proto.workspace = true
 # BK-06：引擎事件循环接入 WASM 插件注册表（PluginRegistry）。
 openm2-script.workspace = true
 openm2-plugin-sdk.workspace = true

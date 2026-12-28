@@ -4,6 +4,7 @@
 //! 选角/聊天/攻击分支 T05–T07 扩展；定时器轮 P3。
 
 pub mod aoi;
+pub mod backend_lfm2;
 pub mod castle;
 pub mod chat;
 pub mod combat;
