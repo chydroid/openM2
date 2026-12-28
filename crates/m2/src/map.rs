@@ -97,7 +97,7 @@ impl Map {
 }
 
 /// 地图集合（名字统一小写：资源名大小写规范化，§2.5）。
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 pub struct MapSet {
     maps: HashMap<String, Map>,
 }

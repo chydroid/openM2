@@ -114,36 +114,54 @@ pub async fn serve<F>(
 where
     F: Fn(&BackendHub, SessionMessageFrame) + Send + Sync + 'static,
 {
+    serve_with_disconnect(cfg, bind, on_message, |_| {}).await
+}
+
+/// 同 [`serve`]，并在连接结束（含版本/口令拒绝提前断开）时回调 `on_disconnect` 通知本连接绑定过的会话句柄。
+pub async fn serve_with_disconnect<F, D>(
+    cfg: Lfm2BackendConfig,
+    bind: &str,
+    on_message: F,
+    on_disconnect: D,
+) -> io::Result<(std::net::SocketAddr, BackendHub)>
+where
+    F: Fn(&BackendHub, SessionMessageFrame) + Send + Sync + 'static,
+    D: Fn(&[i32]) + Send + Sync + 'static,
+{
     let listener = TcpListener::bind(bind).await?;
     let local = listener.local_addr()?;
     let peer = Arc::new(cfg.peer());
     let sync_block = Arc::new(cfg.config_sync_block);
     let hub = BackendHub::default();
     let cb = Arc::new(on_message);
+    let dc = Arc::new(on_disconnect);
     let accept_hub = hub.clone();
     tokio::spawn(async move {
         while let Ok((stream, _)) = listener.accept().await {
             let p = peer.clone();
             let cb = cb.clone();
+            let dc = dc.clone();
             let h = accept_hub.clone();
             let sb = sync_block.clone();
             tokio::spawn(async move {
-                let _ = handle_conn(stream, p, h, cb, sb).await;
+                let _ = handle_conn(stream, p, h, cb, dc, sb).await;
             });
         }
     });
     Ok((local, hub))
 }
 
-async fn handle_conn<F>(
+async fn handle_conn<F, D>(
     stream: TcpStream,
     peer: Arc<Lfm2CompatM2Peer>,
     hub: BackendHub,
     on_message: Arc<F>,
+    on_disconnect: Arc<D>,
     sync_block: Arc<Option<[u8; CONFIG_SYNC_LEN]>>,
 ) -> io::Result<()>
 where
     F: Fn(&BackendHub, SessionMessageFrame) + Send + Sync + 'static,
+    D: Fn(&[i32]) + Send + Sync + 'static,
 {
     let (mut rd, mut wr) = stream.into_split();
     let (tx, mut rx) = mpsc::unbounded_channel::<Vec<u8>>();
@@ -156,7 +174,24 @@ where
         let _ = wr.shutdown().await;
     });
 
-    let result = run_reader(&mut rd, &tx, &peer, &hub, &on_message, &sync_block).await;
+    let mut bound_handles = Vec::new();
+    let result = run_reader(
+        &mut rd,
+        &tx,
+        &peer,
+        &hub,
+        &on_message,
+        &sync_block,
+        &mut bound_handles,
+    )
+    .await;
+    {
+        let mut routes = hub.routes.lock().unwrap();
+        for h in &bound_handles {
+            remove_owned_route(&mut routes, *h, &tx);
+        }
+    }
+    on_disconnect(&bound_handles);
     writer.abort();
     result
 }
@@ -168,6 +203,7 @@ async fn run_reader<F>(
     hub: &BackendHub,
     on_message: &Arc<F>,
     sync_block: &Option<[u8; CONFIG_SYNC_LEN]>,
+    bound_handles: &mut Vec<i32>,
 ) -> io::Result<()>
 where
     F: Fn(&BackendHub, SessionMessageFrame) + Send + Sync + 'static,
@@ -179,7 +215,6 @@ where
         .as_deref()
         .unwrap_or("")
         .is_empty();
-    let mut bound_handles = Vec::new();
     let mut buf = [0u8; 8192];
     loop {
         let n = rd.read(&mut buf).await?;
@@ -208,11 +243,8 @@ where
                         match peer.check_gate_version(hdr.arg0) {
                             M2Action::RejectGateVersion { notice_frame } => {
                                 let _ = tx.send(notice_frame);
+                                // handle_conn 返回即 abort 写任务，留出短暂窗口让通知帧先发出。
                                 tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-                                let mut routes = hub.routes.lock().unwrap();
-                                for h in &bound_handles {
-                                    remove_owned_route(&mut routes, *h, tx);
-                                }
                                 return Ok(());
                             }
                             _ => continue,
@@ -272,25 +304,11 @@ where
                     let _ = tx.send(notice_frame);
                     // handle_conn 返回即 abort 写任务，留出短暂窗口让通知帧先发出。
                     tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-                    let mut routes = hub.routes.lock().unwrap();
-                    for h in &bound_handles {
-                        remove_owned_route(&mut routes, *h, tx);
-                    }
                     return Ok(());
                 }
-                M2Action::RejectPassword => {
-                    let mut routes = hub.routes.lock().unwrap();
-                    for h in &bound_handles {
-                        remove_owned_route(&mut routes, *h, tx);
-                    }
-                    return Ok(());
-                }
+                M2Action::RejectPassword => return Ok(()),
             }
         }
-    }
-    let mut routes = hub.routes.lock().unwrap();
-    for h in bound_handles {
-        remove_owned_route(&mut routes, h, tx);
     }
     Ok(())
 }

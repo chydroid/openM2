@@ -1026,6 +1026,11 @@ impl EngineHandle {
     pub async fn send(&self, msg: EngineMsg) -> Result<(), mpsc::error::SendError<EngineMsg>> {
         self.tx.send(msg).await
     }
+
+    /// 非阻塞投递（供同步网络回调使用；队列满或 actor 退出时返回错误由调用方决定记录/丢弃）。
+    pub fn try_send(&self, msg: EngineMsg) -> Result<(), mpsc::error::TrySendError<EngineMsg>> {
+        self.tx.try_send(msg)
+    }
 }
 
 /// 启动 actor：输入 mpsc + 输出 broadcast 式 mpsc（P2 单订阅者；多网关扇出 P3）。

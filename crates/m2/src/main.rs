@@ -55,7 +55,7 @@ async fn main() {
         maps.insert(Map::parse("0", "OPENM2MAP 8 8\n........\n........\n........\n........\n........\n........\n........\n........\n").expect("builtin map"));
         println!("no maps dir; using builtin self-test map 0");
     }
-    let mut engine = Engine::new(maps);
+    let mut engine = Engine::new(maps.clone());
     let id = engine.alloc_entity();
     let ev = engine.handle(EngineMsg::Enter {
         id,
@@ -107,15 +107,30 @@ async fn main() {
         {
             cfg = cfg.with_min_gate_version(v);
         }
-        let (addr, _hub) = openm2_m2::backend_lfm2::serve(cfg, bind, |_hub, m| {
-            eprintln!(
-                "lfm2-backend: slot={} handle={} ident={} payload_len={}",
-                m.session_slot,
-                m.session_handle,
-                m.header.ident,
-                m.payload.len()
-            );
-        })
+        // 常驻引擎 actor：消费事件输出避免 out_tx 满/订阅者断开导致 actor 提前退出。
+        let (eng_handle, mut eng_rx, _eng_task) =
+            openm2_m2::spawn(Engine::new(maps.clone()), 256, 256);
+        tokio::spawn(async move { while eng_rx.recv().await.is_some() {} });
+        let bridge = std::sync::Arc::new(openm2_m2::cm::CmSessionBridge::new(eng_handle));
+        let msg_bridge = bridge.clone();
+        let (addr, _hub) = openm2_m2::backend_lfm2::serve_with_disconnect(
+            cfg,
+            bind,
+            move |_hub, m| {
+                if !msg_bridge.on_message(&m) {
+                    eprintln!(
+                        "lfm2-backend: slot={} handle={} ident={} payload_len={}",
+                        m.session_slot,
+                        m.session_handle,
+                        m.header.ident,
+                        m.payload.len()
+                    );
+                }
+            },
+            move |handles| {
+                bridge.on_disconnect(handles);
+            },
+        )
         .await
         .expect("bind lfm2 backend");
         println!("lfm2-backend listening on {addr}");

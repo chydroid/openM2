@@ -1,0 +1,275 @@
+//! LFM2 客户端上行 `CM_` 业务消息（`w_a=5` 内嵌 `MessageHeader`）→ `EngineMsg` 映射。
+//!
+//! 证据（`M2Server_unpacked.exe` VA）：
+//! - M2 收包 `w_a=5` 分支（`0xda69c4..0xda6a6c`）把 16 字节小端 `MessageHeader` 原样交
+//!   `ProcessUserMessage`（`0xb06920`），`ident` 取 `hdr+8`（`WORD [hdr+8]`）。
+//! - 入队构造函数 `0xd62cb0` 记录槽位映射（`rbp` 在 `sub rsp,0x50` 后建立）：`r8w` → `rec+0`（ident），
+//!   `r9` → `rec+0x8`（`d62d8d`），栈第 5 参 `[rsp+0x20]` → `rec+0x10`（`d62d9c`），栈第 6 参
+//!   `[rsp+0x28]` → `rec+0x18`（`d62dab`）。
+//! - 顶层 `ProcessUserMessage`（`0xb06920`）不同 `ident` 落入的入队块参数装载顺序不同，必须逐块核对：
+//!   - `3010/3009` 块 `0xb0737d` 与 `3012` 块 `0xb06ed9`：`r9=[hdr+0xc]=w_b`、栈 5=`w_a`、栈 6=`w_c`，调用 `0xd63340`
+//!     （其 `0xd6376f..0xd637bb` 原样转发给 `0xd62cb0`），故 `rec+0x8=w_b`、`rec+0x10=w_a`、`rec+0x18=w_c`。
+//!   - `1003/1004` 块 `0xb07143`：调用 `0xbab7f0` 组装 TMethod 局部消息（`lea rdx,[rbp+0x48]` 交 VMT+0x110
+//!     → `0xbab390` → handler），布局为 `rec+0x8=r9=w_c`、`rec+0x10=栈5=QWORD[hdr](recog)`、
+//!     `rec+0x18=栈6=w_a`、`rec+0x20=栈7=w_b`（`0xbab82f..0xbab854`）。
+//!   - `1001` 等默认块 `0xb07d5a` 直调 `0xd62cb0`：`rec+0x8=w_c`、`rec+0x10=recog`、`rec+0x18=w_a`。
+//! - 业务 handler 读取端证据：
+//!   - `walk_3010`（`0xbedcc0`，`[走路超速]`）：读 `rec+0x10` 与 `rec+0x18` 为目标 X/Y
+//!     （`0xbedd58`、`0xbedd60`），读 `rec+0x8` 为方向参数（`0xbedd68`）交 `0xbeda80`；
+//!     `0xbeda80` 校验方向值 `<= 7`（`0xbedaa3 cmp eax,7; ja` 拒绝），位掩码表 `0xbedcb0` 为 `0xff`。
+//!   - `run_3012`（`0xbf04d0`，`[跑步复位]`）：同样读 `rec+0x10`、`rec+0x18`、`rec+0x8`
+//!     （`0xbf056d..0xbf0582`）。
+//!   - `takeoff_1004`（`0xc02060`，`@TakeOff`/`@BeginTakeOff`）：读 `rec+0x18` 低字节作装备槽索引
+//!     （`0xc020f1 movzx rax,BYTE PTR [rax+0x18]`），经 `0xb07143` 路径该字段即 `w_a`。
+//!
+//! OpenM2 `w_a=5` 内嵌 `MessageHeader` 对应关系：走/跑 `w_a`=目标 X、`w_c`=目标 Y、`w_b` 低字节为方向
+//! （强制 `0..=7`）；卸下装备槽取 `w_a & 0xff`（低字节，且小于 `SLOT_COUNT`）。
+//!
+//! 仅映射字段完全闭环的分支；攻击（`3009`/`0xbc1`，`[攻击超速]`）、拾取（`1001`）、穿戴（`1003`）
+//! 在 LFM2 中以目标坐标/对象句柄寻址，而 OpenM2 `EngineMsg` 需要本地 `MobId` / 物品实例 ID，
+//! 在坐标→本地 ID 查询接口与线协议互证前归为 [`CmOutcome::Deferred`]，不臆造映射。
+
+use std::collections::HashMap;
+use std::sync::Mutex;
+use std::time::Instant;
+
+use openm2_core::{Direction, EntityId};
+use openm2_proto::{MessageHeader, SessionMessageFrame};
+
+use crate::engine::{EngineHandle, EngineMsg};
+use crate::item::SLOT_COUNT;
+use crate::speed::MoveKind;
+
+/// `CM_HIT`（`0xbc1`）：攻击（含 `[攻击超速]`、`[攻击复位]`）。
+pub const CM_HIT: u16 = 3009;
+/// `CM_WALK`（`0xbc2`）：走路（含 `[走路超速]`、`[走路复位]`）。
+pub const CM_WALK: u16 = 3010;
+/// `CM_RUN`（`0xbc4`）：跑步（含 `[跑步复位]`）。
+pub const CM_RUN: u16 = 3012;
+/// `CM_TAKE_OFF`（`0x3ec`）：卸下装备（`@TakeOff` / `@TakeOffEx`）。
+pub const CM_TAKE_OFF: u16 = 1004;
+/// `CM_PICK_UP`（`0x3e9`）：拾取地面物品（`@PickUpItem`）。
+pub const CM_PICK_UP: u16 = 1001;
+/// `CM_EQUIP`（`0x3eb`）：穿戴装备（`@BeginTakeOn`）。
+pub const CM_EQUIP: u16 = 1003;
+
+/// `CM_` 上行消息映射结果。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CmOutcome {
+    /// 可投递给引擎的已确证消息。
+    Engine(EngineMsg),
+    /// `ident` 已取证，但目标对象 ID 解析或实机字段仍需补证，暂不投递。
+    Deferred(&'static str),
+    /// 非本模块覆盖的 `ident`（由调用方交其它业务层或按原版默认分支忽略）。
+    Unhandled,
+    /// 已覆盖 `ident` 但头参数非法（如方向字节 > 7、装备槽越界）。
+    Rejected(&'static str),
+}
+
+/// 解析 `w_a=5` 业务帧为 `EngineMsg` 映射结果；`entity` 为该会话句柄绑定的玩家实体 ID。
+pub fn decode_session_message(
+    entity: EntityId,
+    sm: &SessionMessageFrame,
+    now_ms: u64,
+) -> CmOutcome {
+    decode_engine_msg(entity, &sm.header, now_ms)
+}
+
+/// 按 `ident` 映射单条 `CM_` 消息头；`now_ms` 由调用方注入单调时钟（用于 `SpeedDetector`）。
+pub fn decode_engine_msg(entity: EntityId, header: &MessageHeader, now_ms: u64) -> CmOutcome {
+    match header.ident {
+        CM_WALK | CM_RUN => {
+            // 原版 0xbeda80 要求方向值 0..=7，越界直接拒绝执行。
+            let Some(dir) = u8::try_from(header.w_b).ok().and_then(Direction::from_u8) else {
+                return CmOutcome::Rejected("direction-out-of-range");
+            };
+            let kind = if header.ident == CM_WALK {
+                MoveKind::Walk
+            } else {
+                MoveKind::Run
+            };
+            CmOutcome::Engine(EngineMsg::Move {
+                id: entity,
+                dir,
+                kind,
+                now_ms,
+            })
+        }
+        CM_TAKE_OFF => {
+            // 0xb07143 -> 0xbab7f0 路径下 rec+0x18 装载自 w_a（非 w_c）。
+            let slot = usize::from(header.w_a & 0xff);
+            if slot >= SLOT_COUNT {
+                return CmOutcome::Rejected("equip-slot-out-of-range");
+            }
+            CmOutcome::Engine(EngineMsg::TakeOff { id: entity, slot })
+        }
+        CM_HIT => CmOutcome::Deferred("CM_HIT target coordinates -> local MobId mapping pending"),
+        CM_PICK_UP => {
+            CmOutcome::Deferred("CM_PICK_UP coordinates -> ground item handle mapping pending")
+        }
+        CM_EQUIP => {
+            CmOutcome::Deferred("CM_EQUIP payload item index -> local instance ID mapping pending")
+        }
+        _ => CmOutcome::Unhandled,
+    }
+}
+
+/// 会话句柄 ↔ 引擎玩家实体绑定桥：把已绑定会话的 `w_a=5` 上行帧映射为非阻塞引擎消息投递。
+///
+/// 未绑定会话直接忽略（不臆造进图地图或坐标）；连接断开时清理绑定并投递 `EngineMsg::Leave`。
+pub struct CmSessionBridge {
+    engine: EngineHandle,
+    started: Instant,
+    bindings: Mutex<HashMap<i32, EntityId>>,
+}
+
+impl CmSessionBridge {
+    pub fn new(engine: EngineHandle) -> Self {
+        Self {
+            engine,
+            started: Instant::now(),
+            bindings: Mutex::new(HashMap::new()),
+        }
+    }
+
+    pub fn bind(&self, session_handle: i32, entity: EntityId) {
+        self.bindings.lock().unwrap().insert(session_handle, entity);
+    }
+
+    pub fn unbind(&self, session_handle: i32) -> Option<EntityId> {
+        self.bindings.lock().unwrap().remove(&session_handle)
+    }
+
+    pub fn bound_entity(&self, session_handle: i32) -> Option<EntityId> {
+        self.bindings.lock().unwrap().get(&session_handle).copied()
+    }
+
+    pub fn now_ms(&self) -> u64 {
+        self.started.elapsed().as_millis() as u64
+    }
+
+    /// 处理一条已认证会话上行消息；返回是否向引擎投递了 `EngineMsg`。
+    pub fn on_message(&self, sm: &SessionMessageFrame) -> bool {
+        let entity = match self.bound_entity(sm.session_handle) {
+            Some(e) => e,
+            None => return false,
+        };
+        if let CmOutcome::Engine(msg) = decode_session_message(entity, sm, self.now_ms()) {
+            return self.engine.try_send(msg).is_ok();
+        }
+        false
+    }
+
+    /// 连接断开时清理这些会话句柄的绑定，并对已绑定实体发送 `Leave`。
+    pub fn on_disconnect(&self, session_handles: &[i32]) {
+        for h in session_handles {
+            if let Some(id) = self.unbind(*h) {
+                let _ = self.engine.try_send(EngineMsg::Leave { id });
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn hdr(ident: u16, w_a: u16, w_b: u16, w_c: u16) -> MessageHeader {
+        MessageHeader {
+            ident,
+            w_a,
+            w_b,
+            w_c,
+            ..MessageHeader::default()
+        }
+    }
+
+    #[test]
+    fn walk_and_run_map_to_timed_move_with_direction() {
+        let id = EntityId(7);
+        for (ident, kind) in [(CM_WALK, MoveKind::Walk), (CM_RUN, MoveKind::Run)] {
+            for raw_dir in 0u16..8 {
+                let out = decode_engine_msg(id, &hdr(ident, 120, raw_dir, 88), 1234);
+                assert_eq!(
+                    out,
+                    CmOutcome::Engine(EngineMsg::Move {
+                        id,
+                        dir: Direction::ALL[raw_dir as usize],
+                        kind,
+                        now_ms: 1234,
+                    })
+                );
+            }
+            assert_eq!(
+                decode_engine_msg(id, &hdr(ident, 120, 8, 88), 1234),
+                CmOutcome::Rejected("direction-out-of-range")
+            );
+        }
+    }
+
+    #[test]
+    fn take_off_uses_low_byte_of_w_a_and_checks_slot_count() {
+        let id = EntityId(9);
+        // w_a=0x0103（低字节 3 有效，高字节忽略），w_c 不同不影响槽位。
+        assert_eq!(
+            decode_engine_msg(id, &hdr(CM_TAKE_OFF, 0x0103, 0, 0xffff), 0),
+            CmOutcome::Engine(EngineMsg::TakeOff { id, slot: 3 })
+        );
+        assert_eq!(
+            decode_engine_msg(id, &hdr(CM_TAKE_OFF, SLOT_COUNT as u16, 0, 0), 0),
+            CmOutcome::Rejected("equip-slot-out-of-range")
+        );
+        assert_eq!(
+            decode_engine_msg(id, &hdr(CM_TAKE_OFF, 0x0100 | 0x0d, 0, 0), 0),
+            CmOutcome::Rejected("equip-slot-out-of-range")
+        );
+    }
+
+    #[test]
+    fn attack_pickup_equip_are_deferred_and_unknown_ignored() {
+        let id = EntityId(1);
+        for ident in [CM_HIT, CM_PICK_UP, CM_EQUIP] {
+            assert!(matches!(
+                decode_engine_msg(id, &hdr(ident, 10, 5, 10), 0),
+                CmOutcome::Deferred(_)
+            ));
+        }
+        assert_eq!(
+            decode_engine_msg(id, &hdr(2001, 0, 0, 0), 0),
+            CmOutcome::Unhandled
+        );
+    }
+
+    #[tokio::test]
+    async fn session_bridge_routes_only_bound_sessions_and_leaves_on_disconnect() {
+        let mut maps = crate::map::MapSet::default();
+        maps.insert(
+            crate::map::Map::parse("0", "OPENM2MAP 8 8\n........\n........\n........\n........\n........\n........\n........\n........\n")
+                .unwrap(),
+        );
+        let mut engine = crate::engine::Engine::new(maps);
+        let entity = engine.alloc_entity();
+        engine.handle(EngineMsg::Enter {
+            id: entity,
+            map: "0".into(),
+            at: openm2_core::MapPoint::new(1, 1),
+        });
+        let (handle, mut out_rx, _task) = crate::engine::spawn(engine, 16, 16);
+        let bridge = CmSessionBridge::new(handle);
+        let sm = |ident: u16| SessionMessageFrame {
+            session_handle: 42,
+            session_slot: 1,
+            header: hdr(ident, 2, 2, 2),
+            payload: Vec::new(),
+        };
+        assert!(!bridge.on_message(&sm(CM_WALK)));
+        bridge.bind(42, entity);
+        assert!(bridge.on_message(&sm(CM_WALK)));
+        let ev = out_rx.recv().await;
+        assert!(ev.is_some());
+        bridge.on_disconnect(&[42]);
+        assert_eq!(bridge.bound_entity(42), None);
+        assert!(!bridge.on_message(&sm(CM_WALK)));
+        drop(bridge);
+    }
+}

@@ -7,6 +7,7 @@ pub mod aoi;
 pub mod backend_lfm2;
 pub mod castle;
 pub mod chat;
+pub mod cm;
 pub mod combat;
 pub mod engine;
 pub mod gold;
