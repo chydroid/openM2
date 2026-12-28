@@ -22,7 +22,9 @@ use tokio::sync::mpsc;
 #[derive(Debug, Clone)]
 pub struct Lfm2BackendConfig {
     pub gate_password: Option<String>,
-    /// 口令认证通过后下发给 RunGate 的可选 44 字节配置同步块（`w_a=16`）；默认关闭。
+    /// 下发给 RunGate 的 44 字节配置同步块（`w_a=16`）。
+    /// 收到显式空 `w_a=16` 请求时若为 `None` 回退全零块（原版 `N=0` 空配置，`0xda5f70`）；
+    /// 口令认证通过时的主动预推送仍需 `Some`（原版口令认证本身不推送配置块）。
     pub config_sync_block: Option<[u8; CONFIG_SYNC_LEN]>,
     /// `w_a=15` 版本上报（`word1=10`）要求的最低网关日期版本；默认 0 表示不额外限制。
     pub min_gate_version: i32,
@@ -277,9 +279,11 @@ where
                         }
                     }
                     W_A_CONFIG_SYNC if hdr.body_len == 0 => {
-                        // RunGate 启动发空 `w_a=16` 请求配置块（`0x49bd99`），M2 `0xdaa61d` 回配置块。
-                        if authed && let Some(block) = sync_block {
-                            let _ = tx.send(config_sync_frame(block));
+                        // RunGate 启动发空 `w_a=16` 请求配置块（`0x49bd99`），M2 `0xdaa61d` 无条件回配置块。
+                        // 未显式配置时回 44B 全零块（原版全局配置块计数 N=0，RunGate 0x4d6d70 初值全零）。
+                        if authed {
+                            let block = sync_block.unwrap_or([0u8; CONFIG_SYNC_LEN]);
+                            let _ = tx.send(config_sync_frame(&block));
                         }
                         continue;
                     }

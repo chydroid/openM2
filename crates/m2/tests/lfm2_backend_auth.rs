@@ -382,3 +382,44 @@ async fn registered_route_slots_are_not_overwritten_by_wa5() {
     .await
     .expect("down frame timeout");
 }
+
+#[tokio::test]
+async fn empty_wa16_request_receives_zero_config_block_by_default() {
+    use openm2_proto::{BackendOuterHeader, config_sync_request_frame};
+
+    let cfg = Lfm2BackendConfig::new(Some("pw".into()));
+    let (addr, _hub) = serve(cfg, "127.0.0.1:0", |_hub, _msg| {}).await.unwrap();
+
+    let mut s = TcpStream::connect(addr).await.unwrap();
+    // 口令认证通过但未配置 config_sync_block 时，不应主动预推送配置块。
+    s.write_all(&password_frame("pw")).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(80)).await;
+    let mut peek = [0u8; 64];
+    let n = tokio::time::timeout(Duration::from_millis(80), s.peek(&mut peek))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(n, 0, "auth pass alone must not push default config block");
+
+    // 收到空 w_a=16 配置请求后，原版 0xdaa61d 无条件回配置块：默认回 44B 全零块（负 body_len=-44）。
+    s.write_all(&config_sync_request_frame()).await.unwrap();
+    let mut dec = BackendFrameDecoder::default();
+    let mut buf = [0u8; 512];
+    time::timeout(Duration::from_secs(2), async {
+        loop {
+            if let Some(f) = dec.next_frame().unwrap() {
+                let hdr = BackendOuterHeader::from_bytes(&f).unwrap();
+                if hdr.w_a == W_A_CONFIG_SYNC {
+                    assert_eq!(hdr.body_len, -44);
+                    assert_eq!(&f[20..], &[0u8; 44]);
+                    break;
+                }
+            }
+            let n = s.read(&mut buf).await.unwrap();
+            assert!(n > 0);
+            dec.push(&buf[..n]);
+        }
+    })
+    .await
+    .expect("default w_a=16 config sync timeout");
+}
