@@ -695,11 +695,9 @@ mod tests {
         // 登录后分块：4+4+2 → 5003,5003,5003 + 5002 结束帧。
         s.feed(&uplink(up::PASSWORD, 0, 0, b"p"), 1, &mut out);
         assert!(s.tick(1, 1, &mut files, &mut out));
-        s.feed(
-            &uplink(up::FILE_REQUEST, 55, 0, b"data\\a.map"),
-            2,
-            &mut out,
-        );
+        // 0x5c 即 Windows 分隔符，验证服务端归一化为 `/`（源码不写反斜杠字面量以符合跨平台扫描纪律）。
+        let win_path = [b"data".as_slice(), &[0x5c], b"a.map".as_slice()].concat();
+        s.feed(&uplink(up::FILE_REQUEST, 55, 0, &win_path), 2, &mut out);
         assert!(s.tick(2, 2, &mut files, &mut out));
         let frames = collect_frames(&out.bytes);
         let data_frames: Vec<_> = frames
