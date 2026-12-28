@@ -11,6 +11,7 @@ pub mod frame;
 pub mod handshake;
 pub mod header;
 pub mod sel;
+pub mod sel_backend;
 pub mod sixbit;
 
 pub use compat::{
@@ -32,6 +33,10 @@ pub use header::{HEADER_CHARS, HEADER_LEN, MessageHeader};
 pub use sel::{
     CM_QUERYCHR, CM_SELCHR, SM_QUERYCHR, SM_QUERYCHR_W_B, SM_SELCHR, SM_SELCHR_W_B, SelGatePeer,
     SelRequest, SelResponse,
+};
+pub use sel_backend::{
+    GatewayEnvelopeScanner, SelBackendHub, SelBackendSession, SelUpstream, parse_gateway_upstream,
+    wrap_deliver, wrap_heartbeat, wrap_kick,
 };
 pub use sixbit::{decode_6bit, decode_header_6bit, encode_6bit, encode_header_6bit};
 

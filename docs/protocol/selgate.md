@@ -120,3 +120,16 @@ OpenM2 实现：`crates/proto/src/sel.rs`（`SelRequest`/`SelResponse`/`SelGateP
 | `%+-<cid>$` | 找到会话后调用 `0x4772fc` 关闭对应客户端连接 | `GatewayDownstream::Kick` 关闭本地路由会话 |
 | `%+…$` | 仅刷新后端连接活跃时间（`0xc01c0 = now`） | 忽略，不转发客户端 |
 正文角色名/账号字段尚未确证，故模块不臆造正文布局。
+
+## 8. 后端侧实现与端口拓扑复核（:5100）
+
+- 拓扑复核：`SelGate/Config.ini` 的 `ServerPort=5100` 指向角色后端而非游戏主逻辑口；
+  `DBServer` 脱壳镜像（`.sinocode/dump_DBServer/DBServer_unpacked.exe`）偏移 `0x1e1ce8`
+  的对象默认字段序列含 `5100 (0x13ec)`（紧邻 `6000`、`5600`），与 DBServer 网关服务
+  端口对应。因此「原版 SelGate ↔ OpenM2 后端 :5100」方向由后端侧模块直接承接。
+- 后端侧实现：`crates/proto/src/sel_backend.rs`
+  - `GatewayEnvelopeScanner`：按 `%` 起始、`$` 定界增量切分（上限 `MAX_FRAME_LEN`，垃圾前缀与超长段丢弃）；
+  - `parse_gateway_upstream`：解析 `%O<cid>/<ip>/<ip>$`、`%A<cid>/#1…!$`（还原 `#…!` 并解 `ClientFrame`）、`%X<cid>$`；
+  - 下行封装：`wrap_deliver`（`%<cid>/<body>$`）、`wrap_kick`（`%+-<cid>$`）、`wrap_heartbeat`（`%+<n>$`）；
+  - `SelBackendHub`：维护网关连接会话表、超时踢线与选角裁决（复用 `SelGatePeer`，不臆造未确证角色正文布局）。
+
