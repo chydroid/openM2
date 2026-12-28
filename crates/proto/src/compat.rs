@@ -268,9 +268,12 @@ pub fn password_frame(password: &str) -> Vec<u8> {
     )
 }
 
-/// 构造版本不配套通知帧（`w_a=15`，外层 `arg0 = min_gate_version`，对应 `0x49ee5d`）。
+/// 构造版本不配套通知帧（`w_a=15`、`word1=10`、外层 `arg0 = min_gate_version`，
+/// 对应原版 M2 `0xda5f10` 组包参数 `r9d=0xa` 与 RunGate 第二分发表 `0x49ee5d`）。
 pub fn version_mismatch_frame(min_gate_version: i32) -> Vec<u8> {
-    make_frame(W_A_VERSION_MISMATCH, min_gate_version, &[], false)
+    let mut frame = make_frame(W_A_VERSION_MISMATCH, min_gate_version, &[], false);
+    frame[8..10].copy_from_slice(&W_A_GATE_VERSION_REPORT_WORD1.to_le_bytes());
+    frame
 }
 
 /// 构造配置块同步帧（`w_a=16`）：`body_len = -44`（满足 `0x49e5e3` 负长度要求与 `0x49e5f8` 阈值）。

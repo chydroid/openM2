@@ -793,6 +793,16 @@ impl Engine {
                         reason: "not-in-world",
                     }];
                 }
+                if self
+                    .item_owners
+                    .get(&instance)
+                    .is_some_and(|owner| *owner != id)
+                {
+                    return vec![EngineEvent::MoveRejected {
+                        id,
+                        reason: "not-item-owner",
+                    }];
+                }
                 let Some(inst) = self.instances.get(&instance) else {
                     return vec![EngineEvent::MoveRejected {
                         id,
@@ -987,7 +997,7 @@ impl Engine {
         self.mutes.remove(&id);
         self.combat.remove(&id);
         self.equips.remove(&id);
-        self.item_owners.retain(|_, owner| *owner != id);
+        // item_owners 生命周期与 instances 一致：离场时背包实例仍保留，归属记录同步保留。
         self.social.on_leave(id);
         events
     }
@@ -2474,6 +2484,17 @@ mod tests {
                 attrs: Default::default(),
             },
         );
+        // 他人实例不可穿戴（跨人越权保护）
+        assert_eq!(
+            e.handle(EngineMsg::Equip {
+                id: other,
+                instance: 500,
+            }),
+            vec![EngineEvent::MoveRejected {
+                id: other,
+                reason: "not-item-owner"
+            }]
+        );
         assert!(matches!(
             e.handle(EngineMsg::Equip { id, instance: 500 })[0],
             EngineEvent::Equipped { .. }
@@ -2511,6 +2532,7 @@ mod tests {
         );
         assert!(!e.instances.contains_key(&500));
         assert!(!e.item_owners.contains_key(&500));
-        assert_eq!(e.ground.item_at("0", MapPoint::new(2, 3), 400), Some(2));
+        // item_at 返回同点最小地面句柄：部分丢弃 4 个生成地面句柄 1，整件丢弃 6 个生成句柄 2。
+        assert_eq!(e.ground.item_at("0", MapPoint::new(2, 3), 400), Some(1));
     }
 }

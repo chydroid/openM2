@@ -254,6 +254,9 @@ fn backend_stream_decoder_resync_and_partial() {
     let mut dec = BackendFrameDecoder::default();
     let f1 = password_frame("one");
     let f2 = version_mismatch_frame(20100705);
+    let fh2 = BackendOuterHeader::from_bytes(&f2).unwrap();
+    assert_eq!(fh2.word1, W_A_GATE_VERSION_REPORT_WORD1);
+    assert_eq!(fh2.arg0, 20100705);
     let f3 = config_sync_frame(&[0u8; CONFIG_SYNC_LEN]);
     // 前缀噪声 + 半包 + 粘包
     dec.push(b"\x00\x01garbage");
