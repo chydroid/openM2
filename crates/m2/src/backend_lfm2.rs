@@ -339,23 +339,25 @@ where
             match parse_session_message_frame(&frame) {
                 Ok(Some(sm)) => {
                     if authed {
+                        // 原版 `0xda6892..0xda696b`：已登记会话只用 `arg0`/`arg2` 定位槽位，
+                        // 会话登记的网关槽号（`gate_slot`）与 M2 槽号不会被 `w_a=5` 头字段改写。
+                        // 对未走 `w_a=1` 的旧式上行 `w_a=5` 仍保留首次建回退路由兼容。
                         {
                             let mut routes = hub.routes.lock().unwrap();
-                            let gate_slot = routes
+                            if !routes
                                 .get(&sm.session_handle)
-                                .filter(|r| r.tx.same_channel(tx))
-                                .map_or(
-                                    sm.session_slot.saturating_sub(1).clamp(0, 999) as u16,
-                                    |r| r.gate_slot,
+                                .is_some_and(|r| r.tx.same_channel(tx))
+                            {
+                                remove_owned_route(&mut routes, sm.session_handle, tx);
+                                routes.insert(
+                                    sm.session_handle,
+                                    SessionRoute {
+                                        gate_slot: sm.gate_slot,
+                                        m2_session_slot: sm.session_slot.max(1),
+                                        tx: tx.clone(),
+                                    },
                                 );
-                            routes.insert(
-                                sm.session_handle,
-                                SessionRoute {
-                                    gate_slot,
-                                    m2_session_slot: sm.session_slot.max(1),
-                                    tx: tx.clone(),
-                                },
-                            );
+                            }
                         }
                         if !bound_handles.contains(&sm.session_handle) {
                             bound_handles.push(sm.session_handle);

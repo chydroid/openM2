@@ -327,3 +327,58 @@ async fn malformed_frames_do_not_drop_shared_connection() {
     assert_eq!(calls.load(Ordering::SeqCst), 1);
     assert_eq!(hub.session_count(), 1);
 }
+
+#[tokio::test]
+async fn registered_route_slots_are_not_overwritten_by_wa5() {
+    use openm2_proto::{BackendOuterHeader, session_open_frame, session_up_frame};
+
+    let cfg = Lfm2BackendConfig::new(None);
+    let (addr, hub) = serve(cfg, "127.0.0.1:0", |_hub, _sm| {}).await.unwrap();
+
+    let mut s = TcpStream::connect(addr).await.unwrap();
+    s.write_all(&session_open_frame(7, 99, "127.0.0.1"))
+        .await
+        .unwrap();
+
+    let mut dec = BackendFrameDecoder::default();
+    let mut buf = [0u8; 256];
+    let m2_slot = time::timeout(Duration::from_secs(2), async {
+        loop {
+            if let Some(f) = dec.next_frame().unwrap() {
+                let hdr = BackendOuterHeader::from_bytes(&f).unwrap();
+                if hdr.w_a == openm2_proto::W_A_SLOT_FIELD_WRITE {
+                    assert_eq!(hdr.word1, 7);
+                    assert_eq!(hdr.arg0, 99);
+                    break hdr.arg2;
+                }
+            }
+            let n = s.read(&mut buf).await.unwrap();
+            assert!(n > 0);
+            dec.push(&buf[..n]);
+        }
+    })
+    .await
+    .expect("w_a=6 ack timeout");
+
+    // 先收到一条外层 word1=999 的 w_a=5（伪造或异常槽号），已登记的 gate_slot=7 不应被覆盖。
+    let spoofed = session_up_frame(999, 99, m2_slot, &sample_header(), b"x");
+    s.write_all(&spoofed).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(80)).await;
+
+    assert!(hub.send_to_session(99, &sample_header(), b"down"));
+    time::timeout(Duration::from_secs(2), async {
+        loop {
+            if let Some(f) = dec.next_frame().unwrap() {
+                if openm2_proto::down_frame_gate_slot(&f).unwrap() == Some(7) {
+                    break;
+                }
+                panic!("unexpected down gate_slot in frame");
+            }
+            let n = s.read(&mut buf).await.unwrap();
+            assert!(n > 0);
+            dec.push(&buf[..n]);
+        }
+    })
+    .await
+    .expect("down frame timeout");
+}
