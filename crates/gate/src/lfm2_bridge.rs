@@ -151,20 +151,33 @@ async fn run_pipe(
     let mut scanner = FrameScanner::new();
     let mut decoder = BackendFrameDecoder::default();
     let compat_peer = Lfm2CompatGatePeer::new(0);
+    let mut client_eof = false;
+    let mut up_eof = false;
     loop {
+        if client_eof && up_eof {
+            return Ok(());
+        }
         tokio::select! {
-            n = cr.read(&mut cbuf) => {
+            n = cr.read(&mut cbuf), if !client_eof => {
                 let n = n?;
-                if n == 0 { return Ok(()); }
+                if n == 0 {
+                    client_eof = true;
+                    uw.shutdown().await?;
+                    continue;
+                }
                 for wire in scanner.feed(&cbuf[..n]) {
                     if let Some(up_frame) = build_upstream(gate_slot, handle, &wire).map_err(invalid_data)? {
                         uw.write_all(&up_frame).await?;
                     }
                 }
             }
-            n = ur.read(&mut ubuf) => {
+            n = ur.read(&mut ubuf), if !up_eof => {
                 let n = n?;
-                if n == 0 { return Ok(()); }
+                if n == 0 {
+                    up_eof = true;
+                    cw.shutdown().await?;
+                    continue;
+                }
                 decoder.push(&ubuf[..n]);
                 while let Some(frame) = decoder.next_frame().map_err(invalid_data)? {
                     match compat_peer.on_m2_frame(&frame).map_err(invalid_data)? {
