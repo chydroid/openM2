@@ -16,6 +16,7 @@ tokio.workspace = true
 encoding_rs.workspace = true
 
 [dev-dependencies]
+openm2-m2.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
 
 [lib]
