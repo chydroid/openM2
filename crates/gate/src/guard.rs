@@ -50,6 +50,13 @@ impl IpBlocklist {
     pub fn is_empty(&self) -> bool {
         self.exact.is_empty() && self.prefixes.is_empty()
     }
+
+    /// 动态加入精确封禁 IP（`BlockIPMethod=1` 违规封禁）。
+    pub fn insert(&mut self, ip: IpAddr) {
+        if !self.exact.contains(&ip) {
+            self.exact.push(ip);
+        }
+    }
 }
 
 /// 每 IP 新建会话速率限制（`CheckNewIDOfIP`，selgate.md §2）。

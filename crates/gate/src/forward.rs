@@ -4,6 +4,7 @@
 //! 上游下发帧格式 `%<cid>/#…!$` 与网关上行帧均以 `$` 定界。CC/IP 限速与 local 模式共用。
 
 use std::collections::HashMap;
+use std::net::IpAddr;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
@@ -15,7 +16,7 @@ use openm2_proto::{gateway_close, gateway_open, gateway_wrap};
 use tokio::net::TcpStream;
 
 use crate::backend::BackendPool;
-use crate::config::GateConfig;
+use crate::config::{BlockIpMethod, GateConfig};
 use crate::guard::{IpBlocklist, NewIdRateLimiter, over_packet_size};
 
 /// 网关链路扫描：网关↔后端封包（`%O…$`/`%A…!$`/`%X…$`）统一以 `$` 收尾，
@@ -37,7 +38,7 @@ pub struct ForwardGate {
     pool: Arc<BackendPool>,
     next_conn: AtomicU32,
     routes: Arc<Mutex<HashMap<u32, SessionHandle>>>,
-    blocklist: IpBlocklist,
+    blocklist: Arc<Mutex<IpBlocklist>>,
     new_id_limiter: Mutex<NewIdRateLimiter>,
 }
 
@@ -49,7 +50,7 @@ impl ForwardGate {
             pool: Arc::new(BackendPool::new(upstream, 1)),
             next_conn: AtomicU32::new(1),
             routes: Arc::new(Mutex::new(HashMap::new())),
-            blocklist: IpBlocklist::default(),
+            blocklist: Arc::new(Mutex::new(IpBlocklist::default())),
             new_id_limiter: Mutex::new(NewIdRateLimiter::new(
                 new_id_rate,
                 std::time::Duration::from_secs(10),
@@ -59,8 +60,18 @@ impl ForwardGate {
 
     /// 设置 IP 黑名单（selgate.md §3）。
     pub fn with_blocklist(mut self, bl: IpBlocklist) -> Self {
-        self.blocklist = bl;
+        self.blocklist = Arc::new(Mutex::new(bl));
         self
+    }
+
+    /// 违规踢线处置：按 BlockIPMethod 决定是否先把来源 IP 封入黑名单，再关闭会话。
+    fn punish_violation(&self, handle: &SessionHandle, peer_ip: IpAddr) {
+        if self.cfg.block_ip_method == BlockIpMethod::Blocklist
+            && let Ok(mut bl) = self.blocklist.lock()
+        {
+            bl.insert(peer_ip);
+        }
+        handle.close();
     }
 
     /// 启动：连接上游（池，断线自动重连）+ accept 循环。返回监听地址。
@@ -122,9 +133,16 @@ impl ForwardGate {
     }
 
     async fn handle_conn(&self, stream: TcpStream, pool: Arc<BackendPool>) {
-        // 黑名单：命中即拒（BlockIPMethod=disconnect 语义）
-        if let Ok(peer) = stream.peer_addr()
-            && self.blocklist.is_blocked(peer.ip())
+        let peer_ip_addr = stream
+            .peer_addr()
+            .map(|a| a.ip())
+            .unwrap_or(IpAddr::from([127, 0, 0, 1]));
+        // 黑名单：命中即拒（静态列表 + BlockIPMethod=Blocklist 动态封禁）
+        if self
+            .blocklist
+            .lock()
+            .map(|bl| bl.is_blocked(peer_ip_addr))
+            .unwrap_or(false)
         {
             return;
         }
@@ -138,10 +156,7 @@ impl ForwardGate {
         {
             return;
         }
-        let peer_ip = stream
-            .peer_addr()
-            .map(|a| a.ip().to_string())
-            .unwrap_or_else(|_| "127.0.0.1".to_string());
+        let peer_ip = peer_ip_addr.to_string();
         let conn_id = self.next_conn.fetch_add(1, Ordering::SeqCst);
         let (handle, mut inbound) = spawn_session(stream, SessionConfig::default());
         self.routes.lock().unwrap().insert(conn_id, handle.clone());
@@ -165,7 +180,7 @@ impl ForwardGate {
             match first {
                 Ok(Some(wire)) => {
                     if !self
-                        .forward_wire(&handle, &mut bucket, conn_id, &pool, &wire)
+                        .forward_wire(&handle, &mut bucket, conn_id, &pool, &wire, peer_ip_addr)
                         .await
                     {
                         self.routes.lock().unwrap().remove(&conn_id);
@@ -184,7 +199,7 @@ impl ForwardGate {
         }
         while let Some(wire) = inbound.recv().await {
             if !self
-                .forward_wire(&handle, &mut bucket, conn_id, &pool, &wire)
+                .forward_wire(&handle, &mut bucket, conn_id, &pool, &wire, peer_ip_addr)
                 .await
             {
                 break;
@@ -203,13 +218,14 @@ impl ForwardGate {
         conn_id: u32,
         pool: &BackendPool,
         wire: &[u8],
+        peer_ip_addr: IpAddr,
     ) -> bool {
         if !bucket.try_acquire(Instant::now()) {
-            handle.close();
+            self.punish_violation(handle, peer_ip_addr);
             return false;
         }
         if over_packet_size(wire.len(), self.cfg.max_packet_size) {
-            handle.close();
+            self.punish_violation(handle, peer_ip_addr);
             return false;
         }
         let wrapped = gateway_wrap(conn_id, wire);
@@ -408,5 +424,37 @@ mod tests {
         let _ = second.write_all(&frame).await;
         let got = read_to_end(&mut second).await;
         assert!(got.is_empty(), "rate-limited connection must get no echo");
+    }
+
+    #[tokio::test]
+    async fn block_ip_method_blocklist_bans_offending_ip() {
+        let up = mock_upstream().await;
+        let cfg = GateConfig {
+            listen: "127.0.0.1:0".to_string(),
+            cc_burst: 0,
+            max_packet_size: 30,
+            block_ip_method: BlockIpMethod::Blocklist,
+            ..Default::default()
+        };
+        let gate = Arc::new(ForwardGate::new(cfg, up.to_string()));
+        let addr = gate.start().await.unwrap();
+
+        // 首个连接发超尺寸帧被踢线，同时触发 BlockIpMethod=1 把 127.0.0.1 加入动态黑名单
+        let mut offender = TcpStream::connect(addr).await.unwrap();
+        let big = ClientFrame::new(MessageHeader::new(2000), vec![b'x'; 64]).to_wire();
+        let _ = offender.write_all(&big).await;
+        let got = read_to_end(&mut offender).await;
+        assert!(got.is_empty());
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+
+        // 同 IP 后续新连接应被黑名单直接拒绝，即使发送合法小帧也无回包
+        let mut next = TcpStream::connect(addr).await.unwrap();
+        let small = ClientFrame::new(MessageHeader::new(2000), b"").to_wire();
+        let _ = next.write_all(&small).await;
+        let got = read_to_end(&mut next).await;
+        assert!(
+            got.is_empty(),
+            "dynamically blacklisted ip must be rejected"
+        );
     }
 }

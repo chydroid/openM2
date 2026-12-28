@@ -75,6 +75,10 @@ OpenM2 基线（P2-T03 验收项，逐项测试）：
    `new_id_rate_per_ip` 映射到 `GateConfig::new_id_rate_per_ip`（关闭或值为 0 时不限制），
    `ForwardGate` 接入时用 `NewIdRateLimiter` 按 IP 统计 10s 滑动窗口内的连接尝试，超阈值直接拒绝接入。
    注：10s 窗口长度为 OpenM2 取值，原版窗口时长未由字符串直接确证；断开连接不扣减窗口记录以防快速重连绕过。
+8. 违规处置方式（BlockIPMethod）：`0`（Disconnect，默认）命中 CC 令牌桶超限或超尺寸封包时仅关闭当前会话；
+   `1`（Blocklist）在关闭会话的同时把来源 IP 动态加入运行期 `IpBlocklist`（不持久化写回 txt），后续同 IP 连接在 accept 后立即拒绝。
+   `openm2-gate --mode sel|run` 未显式指定 `--blocklist`/`--blockarea` 时，自动加载 `--ini` 所在目录的
+   `BlockIPList.txt` 与 `BlockIPAreaList.txt`（对齐原版 `.\BlockIPList.txt` 约定）。
 
 ## 5. 未知项（待补证据）
 

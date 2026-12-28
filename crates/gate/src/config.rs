@@ -22,6 +22,8 @@ pub struct GateConfig {
     pub null_session_ms: u64,
     /// 每 IP 在 10s 窗口内允许的新建会话数上限（CheckNewIDOfIP；0=不检测）。
     pub new_id_rate_per_ip: usize,
+    /// 违规处置方式（BlockIPMethod：0=仅断开，1=加入黑名单后断开）。
+    pub block_ip_method: BlockIpMethod,
 }
 
 impl Default for GateConfig {
@@ -37,6 +39,7 @@ impl Default for GateConfig {
             max_packet_size: 0,
             null_session_ms: 0,
             new_id_rate_per_ip: 0,
+            block_ip_method: BlockIpMethod::Disconnect,
         }
     }
 }
@@ -251,6 +254,7 @@ impl GateIniConfig {
         } else {
             0
         };
+        cfg.block_ip_method = self.block_ip_method;
         cfg
     }
 }
@@ -375,12 +379,17 @@ GatePort1=7001
             }
         );
         assert_eq!(cfg.block_ip_method, BlockIpMethod::Blocklist);
+        assert_eq!(
+            cfg.to_gate_config().block_ip_method,
+            BlockIpMethod::Blocklist
+        );
         // 开关门控阈值：关 → 0（不限/不检测）
         let run = cfg.to_gate_config();
         assert_eq!(run.cc_burst, 20); // DefenceCCPacket=1 → MaxClientPacketCount 生效
         assert_eq!(run.max_packet_size, 0); // KickOverPacketSize=0 → 不限尺寸
         assert_eq!(run.null_session_ms, 0); // CheckNullSession=0 → 不检测
         assert_eq!(run.new_id_rate_per_ip, 0); // CheckNewIDOfIP=0 → 不限制新会话
+        assert_eq!(run.block_ip_method, BlockIpMethod::Blocklist); // flipped BlockIPMethod=1
         // 逐开关独立性：只开 CC，其余保持出厂
         let cc_only = SEL_SAMPLE.replace("DefenceCCPacket=0", "DefenceCCPacket=1");
         let run = GateIniConfig::from_ini_str(&cc_only).to_gate_config();

@@ -117,12 +117,25 @@ async fn main() {
     }
     let result = match upstream {
         Some(up) => {
-            let read_opt = |p: Option<String>| -> String {
-                p.map(|f| std::fs::read_to_string(&f).unwrap_or_default())
-                    .unwrap_or_default()
+            // sel/run 模式未显式传 --blocklist/--blockarea 时，默认读取 --ini 同目录的
+            // BlockIPList.txt / BlockIPAreaList.txt（对齐原版 `.\BlockIPList.txt` 约定）。
+            let read_list = |flag: &str, fname: &str| -> String {
+                if let Some(p) = arg(flag) {
+                    return std::fs::read_to_string(p).unwrap_or_default();
+                }
+                if mode != "login"
+                    && let Some(dir) = arg("--ini")
+                        .as_deref()
+                        .and_then(|p| std::path::Path::new(p).parent())
+                {
+                    return std::fs::read_to_string(dir.join(fname)).unwrap_or_default();
+                }
+                String::new()
             };
-            let bl =
-                IpBlocklist::parse(&read_opt(arg("--blocklist")), &read_opt(arg("--blockarea")));
+            let bl = IpBlocklist::parse(
+                &read_list("--blocklist", "BlockIPList.txt"),
+                &read_list("--blockarea", "BlockIPAreaList.txt"),
+            );
             let gate = Arc::new(ForwardGate::new(cfg, up.clone()).with_blocklist(bl));
             gate.start()
                 .await
