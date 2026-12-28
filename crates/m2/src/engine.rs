@@ -70,6 +70,8 @@ pub enum EngineMsg {
     },
     /// 物理攻击怪物（P5-T02：引擎内裁决命中/伤害/幸运，替代外部算好的 MobHit）。
     Attack { id: EntityId, mob: MobId },
+    /// 按目标坐标攻击怪物（CM_HIT：引擎内解析坐标到 MobId，无目标返回 MoveRejected）。
+    AttackAt { id: EntityId, x: i32, y: i32 },
     /// 施法（P5-T02：MP 校验；伤害/治疗/盾/物理增强按 MagicKind 分派）。
     Spell {
         id: EntityId,
@@ -83,6 +85,8 @@ pub enum EngineMsg {
         ground: u64,
         now_ms: u64,
     },
+    /// 拾取玩家当前坐标处的地面物品（CM_PICK_UP：原版 0xbfdda8 读取自身坐标寻址）。
+    PickUpHere { id: EntityId, now_ms: u64 },
     /// 穿戴装备（P5-T03：等级/槽位校验）。
     Equip { id: EntityId, instance: u64 },
     /// 卸下装备。
@@ -533,6 +537,21 @@ impl Engine {
                 );
                 Vec::new()
             }
+            EngineMsg::AttackAt { id, x, y } => {
+                let Some(map) = self.map_of(id).map(str::to_owned) else {
+                    return vec![EngineEvent::MoveRejected {
+                        id,
+                        reason: "not-in-world",
+                    }];
+                };
+                let Some(mob) = self.mobs.mob_at(&map, MapPoint::new(x, y)) else {
+                    return vec![EngineEvent::MoveRejected {
+                        id,
+                        reason: "no-mob-at-pos",
+                    }];
+                };
+                self.handle_inner(EngineMsg::Attack { id, mob })
+            }
             EngineMsg::Attack { id, mob } => {
                 if !self.entities.contains_key(&id) {
                     return vec![EngineEvent::MoveRejected {
@@ -686,6 +705,24 @@ impl Engine {
                         events
                     }
                 }
+            }
+            EngineMsg::PickUpHere { id, now_ms } => {
+                let Some(map) = self.map_of(id).map(str::to_owned) else {
+                    return vec![EngineEvent::MoveRejected {
+                        id,
+                        reason: "not-in-world",
+                    }];
+                };
+                let pos = self
+                    .position(id)
+                    .expect("map_of and position share entities");
+                let Some(ground) = self.ground.item_at(&map, pos, now_ms) else {
+                    return vec![EngineEvent::MoveRejected {
+                        id,
+                        reason: "no-ground-at-pos",
+                    }];
+                };
+                self.handle_inner(EngineMsg::PickUp { id, ground, now_ms })
             }
             EngineMsg::PickUp { id, ground, now_ms } => {
                 if !self.entities.contains_key(&id) {
@@ -2201,5 +2238,91 @@ mod tests {
             "single-actor throughput degraded: {elapsed:?}"
         );
         assert_eq!(e.ticks(), rounds);
+    }
+
+    #[test]
+    fn attack_at_and_pick_up_here_resolve_by_coordinate() {
+        let mut maps = MapSet::default();
+        maps.insert(
+            Map::parse(
+                "0",
+                "OPENM2MAP 16 16\n................\n................\n................\n................\n................\n................\n................\n................\n................\n................\n................\n................\n................\n................\n................\n................\n",
+            )
+            .unwrap(),
+        );
+        let mut e = Engine::new(maps);
+        e.mobs_mut().add_rule(crate::mob::MonGenRule {
+            map: "0".into(),
+            center: MapPoint::new(4, 4),
+            radius: 0,
+            count: 1,
+            respawn_ticks: 1000,
+            template: crate::mob::MobTemplate {
+                name: "Scarecrow".into(),
+                hp: 5000,
+                damage: 0,
+                aggressive: false,
+                aggro_radius: 0,
+                patrol_radius: 0,
+                move_every: 100,
+            },
+        });
+        e.drops_mut().push(DropRule {
+            monster: "Scarecrow".into(),
+            std_idx: 7,
+            chance_n: 1,
+            count: 1,
+        });
+        let id = e.alloc_entity();
+        e.handle(EngineMsg::Enter {
+            id,
+            map: "0".into(),
+            at: MapPoint::new(3, 4),
+        });
+        e.handle(EngineMsg::Tick { seq: 1 });
+
+        // AttackAt hits the live mob at (4,4) and misses cleanly at empty (9,9).
+        let hit_ev = e.handle(EngineMsg::AttackAt { id, x: 4, y: 4 });
+        assert!(
+            hit_ev
+                .iter()
+                .any(|x| matches!(x, EngineEvent::Struck { .. }))
+        );
+        assert_eq!(
+            e.handle(EngineMsg::AttackAt { id, x: 9, y: 9 }),
+            vec![EngineEvent::MoveRejected {
+                id,
+                reason: "no-mob-at-pos"
+            }]
+        );
+
+        // Spawn a ground item directly at the player's position; PickUpHere ignores header coords.
+        let gid = e.ground.spawn("0", MapPoint::new(3, 4), 7, 1, 0, e.ticks());
+        assert!(gid > 0);
+        let wrong_pos = e.handle(EngineMsg::AttackAt { id, x: 15, y: 15 });
+        assert!(
+            wrong_pos
+                .iter()
+                .all(|x| !matches!(x, EngineEvent::Struck { .. }))
+        );
+        let picked = e.handle(EngineMsg::PickUpHere {
+            id,
+            now_ms: e.ticks(),
+        });
+        assert!(
+            picked
+                .iter()
+                .any(|x| matches!(x, EngineEvent::PickedUp { id: pid, .. } if *pid == id))
+        );
+        assert_eq!(
+            e.handle(EngineMsg::PickUpHere {
+                id,
+                now_ms: e.ticks()
+            }),
+            vec![EngineEvent::MoveRejected {
+                id,
+                reason: "no-ground-at-pos"
+            }]
+        );
     }
 }

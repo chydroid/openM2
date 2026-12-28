@@ -291,6 +291,15 @@ impl GroundWorld {
         n
     }
 
+    /// 按地图与坐标查找未过期地面物品（同点多个时取最小实例 id，保证确定性）。
+    pub fn item_at(&self, map: &str, pos: MapPoint, now: u64) -> Option<u64> {
+        self.items
+            .iter()
+            .filter(|(_, g)| g.map == map && g.pos == pos && now < g.expire_at)
+            .map(|(&id, _)| id)
+            .min()
+    }
+
     pub fn len(&self) -> usize {
         self.items.len()
     }

@@ -131,6 +131,15 @@ impl MobWorld {
             .map(|m| m.at)
     }
 
+    /// 按地图与坐标查找存活怪物（同点多只时取最小 `MobId`，保证确定性）。
+    pub fn mob_at(&self, map: &str, pos: MapPoint) -> Option<MobId> {
+        self.mobs
+            .iter()
+            .filter(|(_, m)| m.respawn_at == 0 && m.at == pos && self.rules[m.rule].map == map)
+            .map(|(&id, _)| id)
+            .min()
+    }
+
     /// 怪物模板名（掉落表按名匹配；死亡占位期仍可查）。
     pub fn name_of(&self, mob: MobId) -> Option<&str> {
         self.mobs

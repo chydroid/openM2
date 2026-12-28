@@ -21,13 +21,16 @@
 //!     （`0xbf056d..0xbf0582`）。
 //!   - `takeoff_1004`（`0xc02060`，`@TakeOff`/`@BeginTakeOff`）：读 `rec+0x18` 低字节作装备槽索引
 //!     （`0xc020f1 movzx rax,BYTE PTR [rax+0x18]`），经 `0xb07143` 路径该字段即 `w_a`。
+//!   - `attack_3009`（`0xbf28d0..0xbf292d`，`[攻击超速]`）：读 `rec+0x10`/`rec+0x18` 作目标 X/Y
+//!     （`0xbf28fd`/`0xbf2905`）交 `0xbf21a0`，经 `0xb0737d` 块对应 `w_a`/`w_c`。
+//!   - `pickup_1001`（`0xbfdbd0`，`@PickUpItem`）：`0xbfdd17..0xbfddb2` 读取自身对象坐标
+//!     `TPlayObject+0x34/+0x38` 在地图上寻址地面物品，不使用消息头坐标。
 //!
 //! OpenM2 `w_a=5` 内嵌 `MessageHeader` 对应关系：走/跑 `w_a`=目标 X、`w_c`=目标 Y、`w_b` 低字节为方向
-//! （强制 `0..=7`）；卸下装备槽取 `w_a & 0xff`（低字节，且小于 `SLOT_COUNT`）。
+//! （强制 `0..=7`）；卸下装备槽取 `w_a & 0xff`（低字节，且小于 `SLOT_COUNT`）；攻击 `w_a`/`w_c` 为
+//! 目标坐标交引擎 `AttackAt` 解析 `MobId`；拾取由引擎 `PickUpHere` 按玩家当前位置查找地面物品。
 //!
-//! 仅映射字段完全闭环的分支；攻击（`3009`/`0xbc1`，`[攻击超速]`）、拾取（`1001`）、穿戴（`1003`）
-//! 在 LFM2 中以目标坐标/对象句柄寻址，而 OpenM2 `EngineMsg` 需要本地 `MobId` / 物品实例 ID，
-//! 在坐标→本地 ID 查询接口与线协议互证前归为 [`CmOutcome::Deferred`]，不臆造映射。
+//! 穿戴（`1003`）仍因载荷物品索引到本地实例 ID 的寻址未闭环而归为 [`CmOutcome::Deferred`]，不臆造映射。
 
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -103,10 +106,12 @@ pub fn decode_engine_msg(entity: EntityId, header: &MessageHeader, now_ms: u64) 
             }
             CmOutcome::Engine(EngineMsg::TakeOff { id: entity, slot })
         }
-        CM_HIT => CmOutcome::Deferred("CM_HIT target coordinates -> local MobId mapping pending"),
-        CM_PICK_UP => {
-            CmOutcome::Deferred("CM_PICK_UP coordinates -> ground item handle mapping pending")
-        }
+        CM_HIT => CmOutcome::Engine(EngineMsg::AttackAt {
+            id: entity,
+            x: i32::from(header.w_a),
+            y: i32::from(header.w_c),
+        }),
+        CM_PICK_UP => CmOutcome::Engine(EngineMsg::PickUpHere { id: entity, now_ms }),
         CM_EQUIP => {
             CmOutcome::Deferred("CM_EQUIP payload item index -> local instance ID mapping pending")
         }
@@ -226,14 +231,25 @@ mod tests {
     }
 
     #[test]
-    fn attack_pickup_equip_are_deferred_and_unknown_ignored() {
+    fn attack_and_pickup_map_to_engine_coordinate_queries() {
         let id = EntityId(1);
-        for ident in [CM_HIT, CM_PICK_UP, CM_EQUIP] {
-            assert!(matches!(
-                decode_engine_msg(id, &hdr(ident, 10, 5, 10), 0),
-                CmOutcome::Deferred(_)
-            ));
-        }
+        assert_eq!(
+            decode_engine_msg(id, &hdr(CM_HIT, 120, 7, 88), 500),
+            CmOutcome::Engine(EngineMsg::AttackAt { id, x: 120, y: 88 })
+        );
+        assert_eq!(
+            decode_engine_msg(id, &hdr(CM_PICK_UP, 0xffff, 0, 0), 777),
+            CmOutcome::Engine(EngineMsg::PickUpHere { id, now_ms: 777 })
+        );
+    }
+
+    #[test]
+    fn equip_is_deferred_and_unknown_ignored() {
+        let id = EntityId(1);
+        assert!(matches!(
+            decode_engine_msg(id, &hdr(CM_EQUIP, 10, 5, 10), 0),
+            CmOutcome::Deferred(_)
+        ));
         assert_eq!(
             decode_engine_msg(id, &hdr(2001, 0, 0, 0), 0),
             CmOutcome::Unhandled
