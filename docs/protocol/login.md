@@ -286,7 +286,10 @@ LoginSrv 内嵌 SQLite 账号库（`SqliteAccountDB.pas` 路径串@0x4f5eb8/0x4f
 `openm2-m2 --lfm2-backend <addr> --ids <ids_addr> [--server <名>]` 进入常驻 IDS 在线人数上报（`server` 默认 `"z0"`，与区服默认名一致）
 （`crates/m2/src/ids_link.rs`：`OnlineTracker` 从 `EngineEvent::Entered/Left/Kicked` 统计去重在线实体数，
 `spawn_online_reporter` 连接建立即上报一次并按周期（10s）上报，断线后每 5s 自动重连 LoginSrv）；
-库侧另提供 `check_account` / `certified_from_check_response` 供进图前查询账号认证标记。
+库侧另提供 `check_account` / `certified_from_check_response` 供进图前查询账号认证标记；
+选角编排层 `SelService::with_ids_check(ids_addr)`（`crates/m2/src/sel.rs`）在配置 IDS 地址后，
+`select` 会在产出 `EngineMsg::Enter` 前查询账号名并向 IDS 发起 `check`（3s 超时），
+未认证返回 `SelError::NotCertified` 拒绝进图，未配置 `ids_addr` 时保持原有离线行为不变。
 
 黄金回放：`tests/replay/login/ids_0001_certify_online.jsonl`（认证→校验→双区
 上报→汇总→ping）与 `ids_0002_errors.jsonl`（坏 JSON/未知 op/未知账号/缺字段），

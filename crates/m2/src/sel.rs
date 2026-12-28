@@ -22,6 +22,10 @@ pub enum SelError {
     BadAppearance,
     #[error("character not found")]
     NotFound,
+    #[error("account not certified by IDS")]
+    NotCertified,
+    #[error("ids check failed: {0}")]
+    Ids(String),
 }
 
 /// 选角结果：进图消息 + 角色快照。
@@ -35,6 +39,8 @@ pub struct Selected {
 pub struct SelService {
     chars: CharacterStore,
     moderation: Moderation,
+    /// 可选 IDS 地址：配置后 `select` 进图前必须经 `check` 确认账号已通过 LoginSrv 认证。
+    ids_addr: Option<String>,
 }
 
 impl SelService {
@@ -42,12 +48,19 @@ impl SelService {
         Self {
             chars,
             moderation: Moderation::default(),
+            ids_addr: None,
         }
     }
 
     /// 加载名字过滤/拒绝列表（P3-T02 F7.9/F7.10）。
     pub fn with_moderation(mut self, moderation: Moderation) -> Self {
         self.moderation = moderation;
+        self
+    }
+
+    /// 配置进图前 IDS `check` 校验地址（`login.md` §8：M2 进图前校验账号认证标记）。
+    pub fn with_ids_check(mut self, ids_addr: impl Into<String>) -> Self {
+        self.ids_addr = Some(ids_addr.into());
         self
     }
 
@@ -120,6 +133,23 @@ impl SelService {
             .get_for_account(id, account)
             .await
             .map_err(|_| SelError::NotFound)?;
+        if let Some(ids_addr) = &self.ids_addr {
+            let name = self.chars.account_name(account).await?;
+            let check = async {
+                let mut client = openm2_login::IdsClient::connect(ids_addr)
+                    .await
+                    .map_err(|e| SelError::Ids(e.to_string()))?;
+                crate::ids_link::check_account(&mut client, &name)
+                    .await
+                    .map_err(|e| SelError::Ids(e.to_string()))
+            };
+            let certified = tokio::time::timeout(std::time::Duration::from_secs(3), check)
+                .await
+                .map_err(|_| SelError::Ids("check timeout".to_string()))??;
+            if !certified {
+                return Err(SelError::NotCertified);
+            }
+        }
         let enter = EngineMsg::Enter {
             id: entity,
             map: c.map.clone(),
@@ -271,5 +301,43 @@ mod tests {
             Err(SelError::NotFound)
         ));
         assert!(sel.query(acc).await.unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn ids_check_gates_select_until_certified() {
+        let store = openm2_db::AccountStore::open_memory().await.unwrap();
+        let acc = store
+            .create(NewAccount {
+                name: "idsgate01",
+                password: "pw-123456",
+                quiz1: "",
+                answer1: "",
+                quiz2: "",
+                answer2: "",
+                reg_ip: "127.0.0.1",
+                reg_time: 1,
+            })
+            .await
+            .unwrap();
+        let ids = openm2_login::IdsService::new(store.clone());
+        let server = openm2_login::IdsServer::bind("127.0.0.1:0", ids.clone())
+            .await
+            .unwrap();
+        let addr = server.local_addr().unwrap().to_string();
+        let task = tokio::spawn(server.serve());
+
+        let sel =
+            SelService::new(CharacterStore::from_pool(store.pool().clone())).with_ids_check(addr);
+        let cid = sel.create(acc, "Hero", 0, 0, 1, 100).await.unwrap();
+        // 未登录认证前拒绝进图
+        assert!(matches!(
+            sel.select(acc, cid, EntityId(1)).await,
+            Err(SelError::NotCertified)
+        ));
+        // LoginSrv 标记认证后放行进图
+        ids.certify_account("idsgate01");
+        let s = sel.select(acc, cid, EntityId(1)).await.unwrap();
+        assert_eq!(s.entity, EntityId(1));
+        task.abort();
     }
 }

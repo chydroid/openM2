@@ -78,6 +78,17 @@ impl CharacterStore {
         Self { pool }
     }
 
+    /// 查询账号名（供选角进图前的 IDS `check` 认证校验定位账号）。
+    pub async fn account_name(
+        &self,
+        account_id: openm2_core::AccountId,
+    ) -> Result<String, DbError> {
+        Ok(sqlx::query_scalar("SELECT name FROM account WHERE id = ?")
+            .bind(account_id.0 as i64)
+            .fetch_one(&self.pool)
+            .await?)
+    }
+
     /// 建角：名字冲突/超上限 → AlreadyExists / LimitReached。
     pub async fn create(&self, new: NewCharacter<'_>) -> Result<CharacterId, DbError> {
         let count: i64 = sqlx::query_scalar(
