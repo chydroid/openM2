@@ -88,6 +88,11 @@ impl EquipSet {
         self.slots.get(slot).copied().flatten()
     }
 
+    /// 指定实例是否正在装备槽中穿戴。
+    pub fn slots_contains(&self, instance: u64) -> bool {
+        self.slots.iter().flatten().any(|&id| id == instance)
+    }
+
     /// 聚合装备属性（损坏装备 dura=0 属性失效，item.md §2）。
     pub fn aggregate(
         &self,

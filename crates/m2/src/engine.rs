@@ -91,6 +91,13 @@ pub enum EngineMsg {
     Equip { id: EntityId, instance: u64 },
     /// 卸下装备。
     TakeOff { id: EntityId, slot: usize },
+    /// 丢弃背包物品到地面（CM_DROP：instance=recog 实例序列号，count=w_a；count=0 或超量整件丢弃）。
+    Drop {
+        id: EntityId,
+        instance: u64,
+        count: u32,
+        now_ms: u64,
+    },
     /// 定时心跳（P2 仅计数；定时器轮 P3 扩展）。
     Tick { seq: u64 },
     /// 关闭消息泵。
@@ -193,6 +200,13 @@ pub enum EngineEvent {
         slot: usize,
         instance: u64,
     },
+    /// 丢弃生效（部分丢弃时实例仍在背包，count 为本次落到地面的数量）。
+    Dropped {
+        id: EntityId,
+        instance: u64,
+        std_idx: u32,
+        count: u32,
+    },
     Ticked {
         seq: u64,
     },
@@ -246,6 +260,8 @@ pub struct Engine {
     equips: HashMap<EntityId, EquipSet>,
     equip_defs: std::collections::BTreeMap<u32, EquipDef>,
     instances: std::collections::BTreeMap<u64, openm2_core::item::ItemInstance>,
+    /// 实例 → 归属玩家（拾取/显式发放时登记；丢弃或玩家离场时清理）。
+    item_owners: HashMap<u64, EntityId>,
     next_instance: u64,
     ground: GroundWorld,
     drops: Vec<DropRule>,
@@ -275,6 +291,7 @@ impl Engine {
             equips: HashMap::new(),
             equip_defs: std::collections::BTreeMap::new(),
             instances: std::collections::BTreeMap::new(),
+            item_owners: HashMap::new(),
             next_instance: 0,
             ground: GroundWorld::default(),
             drops: Vec::new(),
@@ -328,6 +345,11 @@ impl Engine {
         &mut self,
     ) -> &mut std::collections::BTreeMap<u64, openm2_core::item::ItemInstance> {
         &mut self.instances
+    }
+
+    /// 记录实例归属（IO 层注入背包或测试构造时使用；拾取路径自动登记）。
+    pub fn set_item_owner(&mut self, instance: u64, owner: EntityId) {
+        self.item_owners.insert(instance, owner);
     }
 
     pub fn drops_mut(&mut self) -> &mut Vec<DropRule> {
@@ -745,6 +767,7 @@ impl Engine {
                         };
                         if let Ok(inst) = make_instance(iid, &std, g.count) {
                             self.instances.insert(iid, inst);
+                            self.item_owners.insert(iid, id);
                         }
                         vec![EngineEvent::PickedUp {
                             id,
@@ -812,6 +835,63 @@ impl Engine {
                         reason: "slot-empty",
                     }],
                 }
+            }
+            EngineMsg::Drop {
+                id,
+                instance,
+                count,
+                now_ms,
+            } => {
+                let Some(loc) = self.entities.get(&id).cloned() else {
+                    return vec![EngineEvent::MoveRejected {
+                        id,
+                        reason: "not-in-world",
+                    }];
+                };
+                if self.item_owners.get(&instance) != Some(&id) {
+                    return vec![EngineEvent::MoveRejected {
+                        id,
+                        reason: "not-item-owner",
+                    }];
+                }
+                if self
+                    .equips
+                    .get(&id)
+                    .is_some_and(|set| set.slots_contains(instance))
+                {
+                    return vec![EngineEvent::MoveRejected {
+                        id,
+                        reason: "item-equipped",
+                    }];
+                }
+                let Some(inst) = self.instances.get(&instance) else {
+                    return vec![EngineEvent::MoveRejected {
+                        id,
+                        reason: "no-such-instance",
+                    }];
+                };
+                let drop_count = if count == 0 || count >= inst.count {
+                    inst.count
+                } else {
+                    count
+                };
+                let std_idx = inst.std_idx;
+                if count == 0 || count >= inst.count {
+                    self.instances.remove(&instance);
+                    self.item_owners.remove(&instance);
+                } else if let Some(inst) = self.instances.get_mut(&instance) {
+                    inst.count -= drop_count;
+                }
+                let map = loc.map;
+                let at = loc.at;
+                self.ground
+                    .spawn(&map, at, std_idx, drop_count, id.0, now_ms);
+                vec![EngineEvent::Dropped {
+                    id,
+                    instance,
+                    std_idx,
+                    count: drop_count,
+                }]
             }
             EngineMsg::Tick { seq } => {
                 self.ticks += 1;
@@ -907,6 +987,7 @@ impl Engine {
         self.mutes.remove(&id);
         self.combat.remove(&id);
         self.equips.remove(&id);
+        self.item_owners.retain(|_, owner| *owner != id);
         self.social.on_leave(id);
         events
     }
@@ -2324,5 +2405,112 @@ mod tests {
                 reason: "no-ground-at-pos"
             }]
         );
+    }
+
+    #[test]
+    fn drop_partial_full_equipped_and_owner_checks() {
+        use openm2_core::item::StdItem;
+        let mut e = engine();
+        let id = e.alloc_entity();
+        let other = e.alloc_entity();
+        e.handle(EngineMsg::Enter {
+            id,
+            map: "0".into(),
+            at: MapPoint::new(2, 3),
+        });
+        e.handle(EngineMsg::Enter {
+            id: other,
+            map: "0".into(),
+            at: MapPoint::new(2, 3),
+        });
+        let std = StdItem {
+            std_idx: 42,
+            name: "Potion".into(),
+            weight: 1,
+            dura_max: 0,
+            stackable: true,
+            overlap: 99,
+        };
+        e.instances_mut()
+            .insert(500, make_instance(500, &std, 10).unwrap());
+        e.set_item_owner(500, id);
+
+        // 非归属玩家丢弃被拒
+        assert_eq!(
+            e.handle(EngineMsg::Drop {
+                id: other,
+                instance: 500,
+                count: 0,
+                now_ms: 100,
+            }),
+            vec![EngineEvent::MoveRejected {
+                id: other,
+                reason: "not-item-owner"
+            }]
+        );
+        // 部分丢弃 4 个，背包剩 6 个
+        assert_eq!(
+            e.handle(EngineMsg::Drop {
+                id,
+                instance: 500,
+                count: 4,
+                now_ms: 200,
+            }),
+            vec![EngineEvent::Dropped {
+                id,
+                instance: 500,
+                std_idx: 42,
+                count: 4,
+            }]
+        );
+        assert_eq!(e.instances.get(&500).unwrap().count, 6);
+        // 已穿戴实例禁止直接丢弃
+        e.equip_defs_mut().insert(
+            42,
+            crate::item::EquipDef {
+                std_idx: 42,
+                slot: 3,
+                need_level: 1,
+                attrs: Default::default(),
+            },
+        );
+        assert!(matches!(
+            e.handle(EngineMsg::Equip { id, instance: 500 })[0],
+            EngineEvent::Equipped { .. }
+        ));
+        assert_eq!(
+            e.handle(EngineMsg::Drop {
+                id,
+                instance: 500,
+                count: 0,
+                now_ms: 300,
+            }),
+            vec![EngineEvent::MoveRejected {
+                id,
+                reason: "item-equipped"
+            }]
+        );
+        assert!(matches!(
+            e.handle(EngineMsg::TakeOff { id, slot: 3 })[0],
+            EngineEvent::TakenOff { .. }
+        ));
+        // count=0 整件丢弃剩余 6 个
+        assert_eq!(
+            e.handle(EngineMsg::Drop {
+                id,
+                instance: 500,
+                count: 0,
+                now_ms: 400,
+            }),
+            vec![EngineEvent::Dropped {
+                id,
+                instance: 500,
+                std_idx: 42,
+                count: 6,
+            }]
+        );
+        assert!(!e.instances.contains_key(&500));
+        assert!(!e.item_owners.contains_key(&500));
+        assert_eq!(e.ground.item_at("0", MapPoint::new(2, 3), 400), Some(2));
     }
 }

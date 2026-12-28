@@ -28,11 +28,16 @@
 //!   - `equip_1003`（`0xbff760`，`@BeginTakeOn`）：`0xbff962..0xbff996` 读 `rec+0x18` 字节作背包槽位
 //!     （`0xbff936` 先校验该字节 `<= 0x1f`，即 32 格背包）、`rec+0x10` 的 `DWORD` 作物品序列号
 //!     （`0xbffa08` 与背包项序列号字段比较）。经 `0xb07143` 块对应 `w_a & 0xff` 与 `recog`。
+//!   - `drop_1000`（`0xbfcb20`，`@DropItem`）：经默认块 `0xb07d5a` 入队，读 `rec+0x10`（`recog`）
+//!     在 `0xbfcfa9` 与背包项序列号字段匹配定位物品，读 `rec+0x18`（`w_a`）到 `edi` 作丢弃数量；
+//!     `0xbfd0ad` 起当 `count <= 0` 或 `count >= 堆叠数` 时跳整件丢弃分支 `0xbfd495`，否则在
+//!     `0xbfd1ca` 扣减 `sub [item+0x43], edi`。另有 3 秒丢弃间隔检查（`0xbfcf48 cmp 0xbb8`）。
 //!
 //! OpenM2 `w_a=5` 内嵌 `MessageHeader` 对应关系：走/跑 `w_a`=目标 X、`w_c`=目标 Y、`w_b` 低字节为方向
 //! （强制 `0..=7`）；卸下装备槽取 `w_a & 0xff`（低字节，且小于 `SLOT_COUNT`）；攻击 `w_a`/`w_c` 为
 //! 目标坐标交引擎 `AttackAt` 解析 `MobId`；拾取由引擎 `PickUpHere` 按玩家当前位置查找地面物品；
-//! 穿戴以 `recog`（非负，转 `u64`）作为引擎物品实例 ID 投递 `EngineMsg::Equip`，背包槽位校验 `< 32`。
+//! 穿戴以 `recog`（非负，转 `u64`）作为引擎物品实例 ID 投递 `EngineMsg::Equip`，背包槽位校验 `< 32`；
+//! 丢弃 `CM_DROP=1000` 以 `recog` 作实例 ID、`w_a` 作数量投递 `EngineMsg::Drop`（`0` 表示整件丢弃）。
 
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -57,6 +62,8 @@ pub const CM_TAKE_OFF: u16 = 1004;
 pub const CM_PICK_UP: u16 = 1001;
 /// `CM_EQUIP`（`0x3eb`）：穿戴装备（`@BeginTakeOn`）。
 pub const CM_EQUIP: u16 = 1003;
+/// `CM_DROP`（`0x3e8`）：丢弃背包物品（`@DropItem`）。
+pub const CM_DROP: u16 = 1000;
 
 /// `CM_` 上行消息映射结果。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -124,6 +131,17 @@ pub fn decode_engine_msg(entity: EntityId, header: &MessageHeader, now_ms: u64) 
             CmOutcome::Engine(EngineMsg::Equip {
                 id: entity,
                 instance: header.recog as u64,
+            })
+        }
+        CM_DROP => {
+            if header.recog < 0 {
+                return CmOutcome::Rejected("item-instance-negative");
+            }
+            CmOutcome::Engine(EngineMsg::Drop {
+                id: entity,
+                instance: header.recog as u64,
+                count: u32::from(header.w_a),
+                now_ms,
             })
         }
         _ => CmOutcome::Unhandled,
@@ -293,6 +311,54 @@ mod tests {
         assert_eq!(
             decode_engine_msg(id, &hdr(2001, 0, 0, 0), 0),
             CmOutcome::Unhandled
+        );
+    }
+
+    #[test]
+    fn drop_maps_recog_and_count_and_rejects_negative_recog() {
+        let id = EntityId(5);
+        assert_eq!(
+            decode_engine_msg(
+                id,
+                &MessageHeader {
+                    recog: 42,
+                    ..hdr(CM_DROP, 3, 0, 0)
+                },
+                900
+            ),
+            CmOutcome::Engine(EngineMsg::Drop {
+                id,
+                instance: 42,
+                count: 3,
+                now_ms: 900,
+            })
+        );
+        assert_eq!(
+            decode_engine_msg(
+                id,
+                &MessageHeader {
+                    recog: 42,
+                    ..hdr(CM_DROP, 0, 0, 0)
+                },
+                0
+            ),
+            CmOutcome::Engine(EngineMsg::Drop {
+                id,
+                instance: 42,
+                count: 0,
+                now_ms: 0,
+            })
+        );
+        assert_eq!(
+            decode_engine_msg(
+                id,
+                &MessageHeader {
+                    recog: -1,
+                    ..hdr(CM_DROP, 1, 0, 0)
+                },
+                0
+            ),
+            CmOutcome::Rejected("item-instance-negative")
         );
     }
 
