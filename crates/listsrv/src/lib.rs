@@ -269,8 +269,108 @@ impl ListDir {
             .map(|(_, _, b)| b.as_slice())
     }
 
+    /// LFM2 原版列表请求查找（`0x4b2e18` 调 `0x40b5b4` CompareText，ASCII 大小写不敏感）：
+    /// 兼容请求带 `.txt` 文件名或仅列表名（不带扩展名），忽略路径分隔符前缀。
+    pub fn get_lfm2(&self, name: &str) -> Option<&[u8]> {
+        let clean = name.trim().replace('\\', "/");
+        let base = clean.rsplit('/').next().unwrap_or("");
+        self.loaded
+            .iter()
+            .find(|(n, _, _)| {
+                if n.eq_ignore_ascii_case(base) {
+                    return true;
+                }
+                let stem = n.strip_suffix(".txt").or_else(|| n.strip_suffix(".TXT"));
+                stem.is_some_and(|s| s.eq_ignore_ascii_case(base))
+            })
+            .map(|(_, _, b)| b.as_slice())
+    }
+
     pub fn names(&self) -> Vec<&str> {
         self.loaded.iter().map(|(n, _, _)| n.as_str()).collect()
+    }
+}
+
+/// LFM2 `TCP列表服务器` 列表请求魔数（`+0 u32` 小端，`0x4b4497` 比较常量）。
+pub const LFM2_LIST_MAGIC: u32 = 0x5676_cf96;
+/// 请求固定头长度：`magic(4) + name_len(4)`。
+pub const LFM2_LIST_HEADER_LEN: usize = 8;
+/// 单文件名字节数防御上限（原版按 `name_len+8` 等包，净室限制异常超长头）。
+pub const LFM2_MAX_NAME_LEN: usize = 4096;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Lfm2ListError {
+    BadMagic(u32),
+    EmptyName,
+    NameTooLong(usize),
+}
+
+impl std::fmt::Display for Lfm2ListError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::BadMagic(m) => write!(f, "bad list request magic {m:#x}"),
+            Self::EmptyName => write!(f, "empty list name"),
+            Self::NameTooLong(n) => write!(f, "list name too long: {n}"),
+        }
+    }
+}
+
+impl std::error::Error for Lfm2ListError {}
+
+/// 构造 LFM2 列表请求帧：`magic(u32 LE) | name_len(u32 LE) | GBK(name)`。
+pub fn build_lfm2_list_request(name: &str) -> Vec<u8> {
+    let (gbk, _, _) = encoding_rs::GBK.encode(name);
+    let mut out = Vec::with_capacity(LFM2_LIST_HEADER_LEN + gbk.len());
+    out.extend_from_slice(&LFM2_LIST_MAGIC.to_le_bytes());
+    out.extend_from_slice(&(gbk.len() as u32).to_le_bytes());
+    out.extend_from_slice(&gbk);
+    out
+}
+
+/// 构造 LFM2 列表应答帧：`data_len(u32 LE) | raw_gbk_bytes`（`0x4b4525..0x4b4549` 两次 Send）。
+pub fn encode_lfm2_list_reply(data: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(4 + data.len());
+    out.extend_from_slice(&(data.len() as u32).to_le_bytes());
+    out.extend_from_slice(data);
+    out
+}
+
+/// 流式列表请求解码器（允许粘包/半包；消费步长 `name_len+8`，见 `0x4b4598..0x4b45b1`）。
+#[derive(Debug, Default)]
+pub struct Lfm2ListDecoder {
+    buf: Vec<u8>,
+}
+
+impl Lfm2ListDecoder {
+    pub fn push(&mut self, bytes: &[u8]) {
+        self.buf.extend_from_slice(bytes);
+    }
+
+    /// 取下一个请求的 UTF-8 列表名。
+    /// 返回 `Ok(None)` 表示半包继续等待；返回 `Err` 时调用方应直接断开（对应原版 `0x4661f8`）。
+    pub fn next_request(&mut self) -> Result<Option<String>, Lfm2ListError> {
+        if self.buf.len() < LFM2_LIST_HEADER_LEN {
+            return Ok(None);
+        }
+        let magic = u32::from_le_bytes(self.buf[0..4].try_into().unwrap());
+        if magic != LFM2_LIST_MAGIC {
+            return Err(Lfm2ListError::BadMagic(magic));
+        }
+        let name_len = u32::from_le_bytes(self.buf[4..8].try_into().unwrap()) as usize;
+        if name_len == 0 {
+            return Err(Lfm2ListError::EmptyName);
+        }
+        if name_len > LFM2_MAX_NAME_LEN {
+            return Err(Lfm2ListError::NameTooLong(name_len));
+        }
+        if self.buf.len() < LFM2_LIST_HEADER_LEN + name_len {
+            return Ok(None);
+        }
+        let name_bytes: Vec<u8> =
+            self.buf[LFM2_LIST_HEADER_LEN..LFM2_LIST_HEADER_LEN + name_len].to_vec();
+        self.buf.drain(..LFM2_LIST_HEADER_LEN + name_len);
+        let (text, _, _) = encoding_rs::GBK.decode(&name_bytes);
+        Ok(Some(text.into_owned()))
     }
 }
 
@@ -435,5 +535,43 @@ mod tests {
         server.join().unwrap();
         assert_eq!(got, gbk);
         assert_eq!(parse_list(&gbk_to_utf8(&got)).unwrap().entries.len(), 2);
+    }
+
+    #[test]
+    fn lfm2_list_codec_and_partial() {
+        let req = build_lfm2_list_request("列表一.txt");
+        let mut dec = Lfm2ListDecoder::default();
+        dec.push(&req[..6]);
+        assert_eq!(dec.next_request().unwrap(), None);
+        dec.push(&req[6..]);
+        assert_eq!(dec.next_request().unwrap().as_deref(), Some("列表一.txt"));
+        // 粘包两帧
+        let mut two = build_lfm2_list_request("a.txt");
+        two.extend_from_slice(&build_lfm2_list_request("b.txt"));
+        dec.push(&two);
+        assert_eq!(dec.next_request().unwrap().as_deref(), Some("a.txt"));
+        assert_eq!(dec.next_request().unwrap().as_deref(), Some("b.txt"));
+        // 坏魔数与空名拒绝
+        let mut bad = req.clone();
+        bad[0] ^= 0xff;
+        dec.push(&bad);
+        assert!(dec.next_request().is_err());
+        let mut dec2 = Lfm2ListDecoder::default();
+        dec2.push(&LFM2_LIST_MAGIC.to_le_bytes());
+        dec2.push(&0u32.to_le_bytes());
+        assert_eq!(dec2.next_request(), Err(Lfm2ListError::EmptyName));
+        // 应答帧长度头
+        let rep = encode_lfm2_list_reply(&[1, 2, 3]);
+        assert_eq!(rep, vec![3, 0, 0, 0, 1, 2, 3]);
+    }
+
+    #[test]
+    fn lfm2_name_lookup_case_and_stem() {
+        let mut ld = ListDir::new("nonexistent");
+        let mtime = SystemTime::now();
+        ld.loaded.push(("列表A.txt".into(), mtime, b"gbk".to_vec()));
+        assert_eq!(ld.get_lfm2("列表a.TXT"), Some(&b"gbk"[..]));
+        assert_eq!(ld.get_lfm2("列表A"), Some(&b"gbk"[..]));
+        assert_eq!(ld.get_lfm2("不存在"), None);
     }
 }

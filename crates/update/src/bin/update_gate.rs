@@ -5,9 +5,11 @@
 //! - `!serverinfo.txt` 按 GBK 解析 `IP:探活端口 关键字\t类型`；
 //! - 每条线路后台探活线程每 30s 发 12 字节 `0xad62c1c3`/`cmd=100` 探活帧并接收 `cmd=500`；
 //! - 登录器裸 TCP 连上即分配，回 `host|advertised_port`（无换行）后立即主动关闭；无线路可分配时不发字节直接断开。
-//! 附加参数：`--region <地区关键字>`（或环境变量 `OPENM2_GATE_REGION`，默认 `默认`）、`--probe-interval-ms <ms>`。
-//! 也可传 `--config <微端网关Config.ini>`：按 GBK 解析 `[Setup]` 的 `GateAddr`/`GatePort` 作为监听地址，
-//! 默认线路文件取该 `Config.ini` 同目录下的 `!serverinfo.txt`（位置参数显式指定 `serverinfo`/`listen` 时优先）。
+//!
+//! 附加参数：
+//! - `--region <地区关键字>`（或环境变量 `OPENM2_GATE_REGION`，默认 `默认`）、`--probe-interval-ms <ms>`；
+//! - `--config <微端网关Config.ini>`：按 GBK 解析 `[Setup]` 的 `GateAddr`/`GatePort` 作为监听地址，
+//!   默认线路文件取该 `Config.ini` 同目录下的 `!serverinfo.txt`（位置参数显式指定 `serverinfo`/`listen` 时优先）。
 
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -123,10 +125,10 @@ fn read_config_listen(path: &str) -> Option<String> {
             let val = v.trim();
             if key.eq_ignore_ascii_case("GateAddr") && !val.is_empty() {
                 addr = val.to_string();
-            } else if key.eq_ignore_ascii_case("GatePort") {
-                if let Ok(p) = val.parse::<u16>() {
-                    port = p;
-                }
+            } else if key.eq_ignore_ascii_case("GatePort")
+                && let Ok(p) = val.parse::<u16>()
+            {
+                port = p;
             }
         }
     }
