@@ -2,7 +2,7 @@
 //!
 //! 用法：cargo run -p xtask -- release-pack [--out <dir>] [--bins <dir>] [--skip-build] [--zones N] [--sign-key <key>] [--require-ci]
 //! 产物：dist/openm2-server-<os>/（纯开源配置与脚本，不含 LFM2 二进制/版权素材）：
-//!   bin/            服务端二进制（cargo build --release --bins 产物）
+//!   bin/            服务端二进制（cargo build --release --bin <SERVER_BINS> 产物）
 //!   config/topology.json  单区示例拓扑（与 center::Topology 契约一致）
 //!   config/center.json    受管服务清单（与 topology.service_specs 一致）
 //!   deploy/openm2-center.service  Linux systemd 单元
@@ -269,6 +269,17 @@ Windows/macOS：bin/openm2-center --config config/center.json --topology config/
 多区批量开区：cargo run -p xtask -- release-pack --zones N（N=1..=9，区 i 端口偏移 i*1000）。\n\
 管理 API 默认仅回环监听；对外暴露必须配置 --token（见 docs/ops/security-audit.md）。\n";
 
+/// 仅构建 `SERVER_BINS` 指定的 12 个服务端二进制，避免全量 `--bins` 连带编译
+/// openm2-client / xtask 等非服务端 bin 的 LTO 链接。
+fn server_build_args() -> Vec<String> {
+    let mut args = vec!["build".to_string(), "--release".to_string()];
+    for name in SERVER_BINS {
+        args.push("--bin".to_string());
+        args.push((*name).to_string());
+    }
+    args
+}
+
 /// 入口：构建 release 服务端二进制并打包示例开区包。
 pub fn run(root: &Path, args: &[String]) -> Result<(), String> {
     let mut out = root.join("dist");
@@ -311,12 +322,12 @@ pub fn run(root: &Path, args: &[String]) -> Result<(), String> {
     }
     if !skip_build {
         let status = Command::new(env!("CARGO"))
-            .args(["build", "--release", "--bins"])
+            .args(server_build_args())
             .current_dir(root)
             .status()
             .map_err(|e| format!("cargo build 启动失败: {e}"))?;
         if !status.success() {
-            return Err("cargo build --release --bins 失败".into());
+            return Err("cargo build 服务端二进制失败".into());
         }
     }
     let dir = package_zones(
@@ -421,7 +432,7 @@ pub fn package_zones(
         let src = bins.join(format!("{name}{suffix}"));
         if !src.is_file() {
             return Err(format!(
-                "二进制不存在: {}（先 cargo build --release --bins）",
+                "二进制不存在: {}（先运行 release-pack 构建或检查 --bins 目录）",
                 src.display()
             ));
         }
@@ -545,6 +556,21 @@ mod tests {
             fs::write(bins.join(format!("{name}.exe")), b"dummy").unwrap();
         }
         bins
+    }
+
+    #[test]
+    fn server_build_args_cover_only_server_bins() {
+        let args = server_build_args();
+        assert_eq!(args[0], "build");
+        assert!(args.contains(&"--release".to_string()));
+        assert!(!args.contains(&"--bins".to_string()));
+        let bins: Vec<&str> = args
+            .iter()
+            .zip(args.iter().skip(1))
+            .filter(|(a, _)| a.as_str() == "--bin")
+            .map(|(_, b)| b.as_str())
+            .collect();
+        assert_eq!(bins, SERVER_BINS.to_vec());
     }
 
     #[test]

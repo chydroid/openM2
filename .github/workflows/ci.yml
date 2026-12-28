@@ -211,7 +211,7 @@ jobs:
           # （密钥仅用于本步骤校验，不随产物上传）。
           SIGN_KEY="openm2-ci-release-verify-key"
           PACK="$(echo dist/openm2-server-*)"
-          cargo run -p xtask -- release-pack --zones 3 --sign-key "$SIGN_KEY"
+          cargo run -p xtask -- release-pack --skip-build --zones 3 --sign-key "$SIGN_KEY"
           test -f "$PACK/manifest.sig"
           cargo run -p xtask -- release-verify "$PACK" --sign-key "$SIGN_KEY"
           cargo run -p xtask -- release-verify "$PACK"
@@ -219,7 +219,7 @@ jobs:
           grep -q '"z2"' "$PACK/config/topology.json"
           grep -q 'z2-m2' "$PACK/config/center.json"
           # 恢复单区包供后续 runtime smoke 与产物上传
-          cargo run -p xtask -- release-pack --sign-key "$SIGN_KEY"
+          cargo run -p xtask -- release-pack --skip-build --sign-key "$SIGN_KEY"
           cargo run -p xtask -- release-verify "$PACK" --sign-key "$SIGN_KEY"
 
       # BK-02：三 OS 服务端运行时冒烟——打包产物 center 二进制加载真实开区配置
