@@ -70,6 +70,24 @@ M2 游戏口 7104、DB 7105。修改端口时须同时更新 `topology.json` 与
 单区基准 + `i*1000`（如 `z1` SelGate 8100/8101、RunGate 8200/8201、M2 8104、DB 8105），
 `topology.json` 与 `center.json` 同步生成，端口全局唯一由 `xtask` 单测锁定。
 
+### 1.1 与 LFM2 后端协议对接（可选实验模式，未实机验收）
+
+OpenM2 的 Gate/M2 提供显式 `--lfm2` / `--lfm2-backend` 兼容桥接，用于 RunGate↔M2
+`0xaa55aa55` 外层协议（`w_a=12` 口令、`w_a=5` 业务帧，见 `docs/protocol/m2.md` §5）。
+**默认关闭**，不影响 OpenM2 自有拓扑；`--gate-password` 由部署者显式提供（无出厂口令）。
+
+```bash
+# M2 侧：监听 Lfm2Compat 后端（示例端口 5000），口令通过参数注入
+bin/openm2-m2 --lfm2-backend 127.0.0.1:5000 --gate-password '<部署口令>'
+# RunGate 侧：桥接客户端监听口到 LFM2 后端，口令同上
+bin/openm2-gate --lfm2 --listen 127.0.0.1:7200 --upstream 127.0.0.1:5000 \
+  --gate-password '<部署口令>'
+```
+
+> 边界：M2 兼容监听当前只做拆包、口令裁决与按 `session_handle` 回写路由（`BackendHub`），
+> 具体 `CM_/SM_` `ident` 业务语义尚未实机互证，不应直接挂生产流量。原版加密 PAK 解密不在
+> 净室范围内。
+
 ## 2. Linux systemd 一键部署
 
 ```bash

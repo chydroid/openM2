@@ -99,7 +99,7 @@ async fn main() {
             .and_then(|i| args.get(i + 1))
             .cloned();
         let cfg = openm2_m2::backend_lfm2::Lfm2BackendConfig::new(pw);
-        let addr = openm2_m2::backend_lfm2::serve(cfg, bind, |m| {
+        let (addr, _hub) = openm2_m2::backend_lfm2::serve(cfg, bind, |_hub, m| {
             eprintln!(
                 "lfm2-backend: slot={} handle={} ident={} payload_len={}",
                 m.session_slot,
