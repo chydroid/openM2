@@ -108,12 +108,15 @@ OpenM2 净室重写，在**跨平台、工程化、安全、可观测、自动�
   解析入口，5 千样本冒烟无 panic）；`xtask fuzz-m2`（`Map::parse` 地图头/行宽/瓦片
   与 `Deal::parse_line` 元宝流水，2 万样本冒烟无 panic，合法地图逐格语义校验 +
   流水往返一致）；`xtask fuzz-svc`（listsrv/update/tools/center/assets/log/launchgen/gate/plugin-sdk 解析与配置生成入口，含 openwzl/openpak 容器、OWSD 声效表、filter_edit/doctor/import_bytes/ipdb 辅助、import_user_pak 展开、Topology 拓扑 JSON 往返、LoginConfig INI 与客户端 Settings JSON 解析、core 物品/方向代数与注册策略校验，2 万样本冒烟无
-  panic，**发现并修复 `convert_dbc::parse` 头截断越界 panic**）；CI `nightly-fuzz`
+  panic，**发现并修复 `convert_dbc::parse` 头截断越界 panic**）；另新增 `xtask fuzz-log`
+  （`.nlf` 二进制记录/流式分帧 + UDP 裸 GBK 日志报文 + JSON-lines）；CI `nightly-fuzz`
   任务（schedule 触发：fuzz-proto 100 万样本往返校验 + fuzz-script 20 万 +
-  fuzz-net 10 万 + fuzz-db 2 万 + fuzz-m2 2 万 + fuzz-svc 2 万）。
+  fuzz-net 10 万 + fuzz-db 2 万 + fuzz-m2 2 万 + fuzz-svc 2 万 + fuzz-log 2 万）；
+  PR/push 三 OS `build-test` 新增 `Fuzz smoke (BK-01)`（6 个入口各 2000 样本 +
+  fuzz-proto 20000 样本）。
 - **剩余**：回放语料扩展到 combat/item/castle/span 全消息族（依赖实机录制窗口）。
 - **估时**：2 pd。**验收**：fuzz 覆盖入口清单扩充且无 crash（proto/script/net/db/
-  m2/svc 已达成）；全消息族回放 diff=0（待实机窗口）。
+  m2/svc/log 已达成）；全消息族回放 diff=0（待实机窗口）。
 
 ### BK-02 跨平台三 OS 服务端与客户端
 

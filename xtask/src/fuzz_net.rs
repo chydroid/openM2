@@ -71,10 +71,10 @@ fn exercise_bucket(rng: &mut Rng, stats: &mut Stats) {
             stats.bucket_denied += 1;
         }
     }
-    // 上界：容量 + 补充量（浮点容差 +1）
-    let bound = capacity as f64 + (elapsed_ms as f64 / 1000.0) * refill as f64 + 1.0;
+    // 上界：初始容量 + 累计补充量（tokens 恒被 min(capacity) 截断，故补充量不会超此值）
+    let bound = capacity as f64 + (elapsed_ms as f64 / 1000.0) * refill as f64;
     assert!(
-        allowed as f64 <= bound,
+        allowed as f64 <= bound + 1e-9,
         "令牌桶放行超上界: allowed={allowed} bound={bound}"
     );
     // unlimited 恒放行
@@ -106,6 +106,12 @@ fn exercise_limiter(rng: &mut Rng, stats: &mut Stats) {
                 "IpLimiter 计数超上限: {}",
                 lim.count(ip)
             );
+        } else {
+            // cap==0 表示不限制：每 IP 计数单调不减。
+            assert!(lim.acquire(ip));
+            let c = lim.count(ip);
+            lim.release(ip);
+            assert_eq!(lim.count(ip), c - 1);
         }
     }
     // 释放不存在的 IP 不 panic

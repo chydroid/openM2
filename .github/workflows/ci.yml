@@ -239,6 +239,16 @@ jobs:
       - name: Proto fuzz (P7-T01)
         run: cargo run -p xtask -- fuzz-proto --cases 20000 --seed 0x5eed123456789abc --check-roundtrip
 
+      # BK-01：PR/push 轻量 fuzz smoke（解析入口无 panic + 往返不变量；大样本在 nightly-fuzz）
+      - name: Fuzz smoke (BK-01)
+        run: |
+          cargo run -q -p xtask -- fuzz-script --cases 2000 --seed 0x5eed5c4170740001
+          cargo run -q -p xtask -- fuzz-net --cases 2000 --seed 0x5eed6e6574000001
+          cargo run -q -p xtask -- fuzz-db --cases 2000 --seed 0x5eed646200000001
+          cargo run -q -p xtask -- fuzz-m2 --cases 2000 --seed 0x5eed6d3200000001
+          cargo run -q -p xtask -- fuzz-svc --cases 2000 --seed 0x5eed737663000001
+          cargo run -q -p xtask -- fuzz-log --cases 2000 --seed 0x5eed6c6f67000001
+
       # P7-T03：性能基准基线（引擎吞吐 + headless 渲染帧耗时；只记录不设跨机器阈值）
       - name: Performance bench (P7-T03)
         run: |
@@ -346,6 +356,8 @@ jobs:
         run: cargo run -q -p xtask -- fuzz-m2 --cases 20000 --seed 0x5eed6d3200000001
       - name: fuzz-svc 20k cases
         run: cargo run -q -p xtask -- fuzz-svc --cases 20000 --seed 0x5eed737663000001
+      - name: fuzz-log 20k cases
+        run: cargo run -q -p xtask -- fuzz-log --cases 20000 --seed 0x5eed6c6f67000001
 
   # 发布门禁闭环：仅推送 v* tag 时运行，且必须等三平台 build-test 与 security-audit 全绿才发布 GitHub Release。
   # 任一平台或审计失败/取消，本 job 被跳过，不会产出任何 Release 附件。

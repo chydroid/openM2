@@ -1,13 +1,14 @@
 //! xtask：项目自动化任务入口（详细规划 §2.1/§10.1）。
 //! 子命令：features-check（FEATURES 矩阵校验）、portability-check（跨平台纪律扫描）、
 //! record / replay（P0-T05/T07 黄金回放录制与回放）、bundle / release-pack（P7-T06 发布打包）、
-//! fuzz-proto（P7-T01 proto 确定性模糊测试）、fuzz-script / fuzz-net / fuzz-db（BK-01 解析入口模糊测试）、
-//! bench（P7-T03 性能基准报告）。
+//! fuzz-proto（P7-T01 proto 确定性模糊测试）、fuzz-script / fuzz-net / fuzz-db / fuzz-m2 /
+//! fuzz-svc / fuzz-log（BK-01 解析入口模糊测试）、bench（P7-T03 性能基准报告）。
 
 mod bench;
 mod bundle;
 mod features;
 mod fuzz_db;
+mod fuzz_log;
 mod fuzz_m2;
 mod fuzz_net;
 mod fuzz_proto;
@@ -58,6 +59,7 @@ fn usage() {
         "  fuzz-m2             地图/元宝流水解析确定性模糊测试（BK-01；[--cases N] [--seed S]）"
     );
     eprintln!("  fuzz-svc            周边服务解析确定性模糊测试（BK-01；[--cases N] [--seed S]）");
+    eprintln!("  fuzz-log            日志解析确定性模糊测试（BK-01；[--cases N] [--seed S]）");
     eprintln!("  bench               性能基准基线（P7-T03；--json <path>）");
 }
 
@@ -90,6 +92,7 @@ fn main() -> ExitCode {
         Some("fuzz-db") => fuzz_db::run_main(&args[1..]),
         Some("fuzz-m2") => fuzz_m2::run_main(&args[1..]),
         Some("fuzz-svc") => fuzz_svc::run_main(&args[1..]),
+        Some("fuzz-log") => fuzz_log::run_main(&args[1..]),
         Some("bench") => bench::run_main(&args[1..]),
         _ => {
             usage();

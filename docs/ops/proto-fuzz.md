@@ -105,7 +105,9 @@ tile/walkable 语义校验 + 越界拒绝；合法流水 `to_line`→`parse_line
 `openm2_login::LoginConfig::from_ini_str`（Logsrv.ini [Server] 开关解析）、
 `openm2_client::settings::Settings::from_json`（客户端设置 JSON 加载+规范化）、
 `openm2_core::{StdItem, ItemInstance, Direction}`（物品域校验与八方向代数）、
-`openm2_login::policy::{validate_registration, check_banned_words}`（注册字段校验）。
+`openm2_login::policy::{validate_registration, check_banned_words}`（注册字段校验）、
+`openm2_log::nlf::{NlfRecord::{from_bytes, to_bytes, to_log_record, unix_secs}, parse_nlf, NlfStreamDecoder::{push, finish}}`
+（`.nlf` 落盘二进制记录与流式分帧）、`openm2_log::parse_lfm2_datagram`（原版 UDP 裸 GBK 日志报文）。
 不变量：任意输入不 panic；`parse_list`/`parse_ini`/`parse_gate_list`/`parse_pak_txt` 确定性；
 GBK 转码任意字节不 panic；`ZoneData` 经一轮 export→parse 归一化后往返幂等；
 合法日志记录 `to_line`→`parse_line` 往返一致；launchgen 合法配置的 `render_list` 产物可被 `parse_list` 接受；
@@ -119,7 +121,11 @@ GBK 转码任意字节不 panic；`ZoneData` 经一轮 export→parse 归一化�
 规范化后序列化→再加载往返一致，合法样本 sanitize 钳制不变量成立
 （scale 0.5..=4.0、音量 ≤100、分辨率预设内、键位单字符小写）；
 `from_std` 成功实例必过 `validate` 且满耐久不损坏；Direction 字节/位移往返与
-`opposite` 对合，非法字节（≥8）与 (0,0) 位移拒绝；注册/禁用词校验确定性。
+`opposite` 对合，非法字节（≥8）与 (0,0) 位移拒绝；注册/禁用词校验确定性；
+合法 `.nlf` 记录编码→解析→映射 `LogRecord`→JSON-lines 往返一致，
+`NlfStreamDecoder` 整块喂入与分片喂入结果一致；合法 UDP 报文满足
+`ident != 0`、`tag <= 6`、字符串 GBK 字节 ≤200、时间戳与落盘时刻一致，
+且可编码为 `.nlf` 往返一致；任意字节变异与畸形 UDP/JSON-lines 不得 panic。
 
 - **缺陷发现与修复**：`convert_dbc::parse` 在 `d.len() < hdr_sz` 时未校验即按
   `0x78 + i*2` 读字段表，样本 `len=43, index=120` 触发越界 panic。已加
@@ -140,6 +146,28 @@ GBK 转码任意字节不 panic；`ZoneData` 经一轮 export→parse 归一化�
   item_checks=20000，direction_checks=20000，reg_ok=1633，reg_rejected=18367，
   banned_checks=20000；无 panic。
 - CI：`nightly-fuzz` 任务新增 fuzz-svc 2 万样本。
+
+## 扩展：fuzz-log（BK-01，2026-12-29）
+
+`xtask fuzz-log [--cases N] [--seed S]`：日志层确定性模糊，覆盖 `.nlf` 落盘二进制
+记录 `NlfRecord::{from_bytes, to_bytes, to_log_record, unix_secs}`、`parse_nlf`、
+`NlfStreamDecoder::{push, finish}`、原版 UDP 报文 `parse_lfm2_datagram` 与
+`LogRecord::{parse_line, to_line}`。语料 = 合法 `.nlf` 结构编码 + 截断/位翻转/
+串长字段/时间戳变异 + 随机 GBK `\t` 分隔 UDP 报文 + 随机字节 lossy UTF-8 JSON-lines。
+不变量：任意字节/文本不 panic；合法 `.nlf` 记录 `to_bytes`→`from_bytes`→
+`to_log_record`→`to_line` 往返一致；流式分帧整块与分片结果一致；合法 UDP 报文
+`ident != 0`、`tag <= 6`、时间戳一致、各字符串 GBK 长度 ≤200 且可编码 `.nlf` 往返。
+随机字节变异解析出的记录可能含 GBK 非法序列（U+FFFD），故只校验确定性与不 panic，
+不要求再编码往返一致。
+
+- 单测：`fuzz_log::tests` 2 项（确定性 + 畸形输入拒绝不 panic）绿。
+- CLI 冒烟（`--cases 20000 --seed 0x5eed6c6f67000001`）：inputs=20000，
+  nlf_ok=0，nlf_rejected=20000，nlf_roundtrips=20000，stream_records=20000，
+  udp_ok=8370，udp_zero_ident=11630，udp_invalid_ts=0，udp_roundtrips=8370，
+  mutations_ok=9754，mutations_rejected=10246，log_ok=0，log_rejected=20000；
+  同 seed 两次运行输出逐位一致，无 panic。
+- CI：PR/push 三 OS `build-test` 新增 `Fuzz smoke (BK-01)`（6 个入口各 2000 样本，
+  含 `fuzz-proto` 20000 样本）；`nightly-fuzz` 新增 `fuzz-log` 2 万样本。
 
 ## 局限与后续
 

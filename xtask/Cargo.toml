@@ -1,6 +1,6 @@
 [package]
 name = "xtask"
-description = "自动化任务：features-check / portability-check（后续 record/replay/发布打包）"
+description = "自动化任务：features-check / portability-check / record-replay / release-pack / fuzz / bench"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -21,7 +21,9 @@ openm2-update = { workspace = true }
 openm2-tools = { workspace = true }
 openm2-center = { workspace = true }
 openm2-assets = { workspace = true }
+# BK-01：fuzz-log 覆盖 .nlf / UDP 二进制日志与 JSON-lines 解析入口。
 openm2-log = { workspace = true }
+encoding_rs = { workspace = true }
 openm2-launchgen = { workspace = true }
 openm2-gate = { workspace = true }
 openm2-plugin-sdk = { workspace = true }
