@@ -56,3 +56,7 @@ python3 scripts/clean-target-deps.py --check  # 项目目录 ≤80 GiB 磁盘预
 服务端 Windows(GNU)/macOS/Linux 三平台编译+运行；游戏客户端三平台可玩（C 轨）。
 OS 特定 API 只允许在 `crates/platform`；GBK↔UTF-8 转换只在 proto/import-ini 边界；
 路径用 `std::path` 拼接；换行/大小写纪律由 `.gitattributes` 与 xtask 机械保障。
+
+## 特别声明
+
+暂时还处于开发中，目标明确，但过程会比较曲折。希望得到同行的大力支持！
