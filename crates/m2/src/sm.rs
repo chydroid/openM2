@@ -19,9 +19,19 @@ pub const SM_SAY: u16 = 0x4e63;
 /// `SM_MOVE`（`0x6e` = 110）：移动下行（走/跑/攻击处理器共用发送器 `0xc92180`）。
 pub const SM_MOVE: u16 = 0x6e;
 
-/// `SM_RECALL`（`0x4ea1`）：拉回/召回下行（`MoveToHome`/`MoveRandomToHome`/
-/// `RecallHuman 0xbed470` 经 `0xd64550` 发送）。
-pub const SM_RECALL: u16 = 0x4ea1;
+/// `SM_RECALL` 线协议 ident（`0x320` = 800）：拉回/召回下行。
+///
+/// 生产者以内部 ident `0x4ea1` 调 `d64550`（`MoveToHome`/`MoveRandomToHome`/
+/// `RecallHuman 0xbed470`），经 TMethod 注册表 handler `0xc5a610`（注册槽
+/// `obj+0x84278+(0x4ea1-1)*0x10 = obj+0xd2c78`，注册点 `0xbbd48b..0xbbd4a1`）
+/// 重映射出线：`cmp WORD[rec],0x4ea1` 命中时 `mov ax,0x320`（`0xc5a629`），
+/// 未命中走 `0x326`（`0xc5a65e`）；字段 `recog=[rec+0x28]`、`w_a=w_b=w_c=0`
+/// （`0xc5a62d..0xc5a644`）。客户端语义名为 SM_RECALL 对应线上 `0x320`。
+pub const SM_RECALL: u16 = 0x320;
+
+/// 内部 ident `0x4ea1`（`d64550` 生产者侧）；经 handler `0xc5a610` 重映射为线上
+/// [`SM_RECALL`]（`0x320`）。未命中分支出线 `0x326`。
+pub const SM_RECALL_INTERNAL: u16 = 0x4ea1;
 
 /// `SM_HEAR_COLOR`（`0x4ed4`）：听聊天颜色变更下行
 /// （`RefHearMsgColor 0xbab280` 经 `0xd64550` 发送）。
@@ -262,10 +272,11 @@ pub fn move_frame(recog: i32, dir: u8) -> (MessageHeader, Vec<u8>) {
     (header, Vec::new())
 }
 
-/// 构造 `SM_RECALL`（`0x4ea1`）拉回下行消息头，无正文。
+/// 构造 `SM_RECALL`（线上 `0x320`）拉回下行消息头，无正文。
 ///
 /// 证据（`RecallHuman 0xbed470` @0xbed528）：`d64550(rcx=对象, edx=0x4ea1,
-/// r8..r9=0, 栈参数全零)`；recog 由 `d64550` 内部从对象取。
+/// r8..r9=0, 栈参数全零)`；经 handler `0xc5a610` 重映射出线 `0x320`
+/// （`m2.md` §10），recog 由调用方给（对应 `[rec+0x28]`）。
 pub fn recall_frame(recog: i32) -> (MessageHeader, Vec<u8>) {
     let header = MessageHeader {
         recog,

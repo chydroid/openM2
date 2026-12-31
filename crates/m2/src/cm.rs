@@ -706,7 +706,8 @@ impl CmSessionBridge {
                 }
             }
             EngineEvent::SpeedSendBack { id, .. } => {
-                // 超速回退：对应原版 RecallHuman/MoveToHome 的 SM_RECALL（0x4ea1）拉回下行。
+                // 超速回退：对应原版 RecallHuman/MoveToHome 的 SM_RECALL（线上 0x320；
+                // 内部 d64550 ident 0x4ea1 经 handler 0xc5a610 重映射）。
                 if let Some(h) = self.session_for_entity(*id) {
                     let (header, body) = crate::sm::recall_frame(id.0 as i32);
                     hub.send_to_session(h, &header, &body);
@@ -1382,6 +1383,7 @@ mod tests {
             .expect("bound session should receive SM_RECALL");
         let down = openm2_proto::MessageHeader::from_bytes(&frame[20..36]).unwrap();
         assert_eq!(down.ident, crate::sm::SM_RECALL);
+        assert_eq!(down.ident, 0x320);
         assert_eq!(down.recog, 21);
         assert_eq!((down.w_a, down.w_b, down.w_c), (0, 0, 0));
         drop(bridge);
