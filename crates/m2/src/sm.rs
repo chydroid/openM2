@@ -115,6 +115,34 @@ pub const SYSMSG_COLOR_PAIRS: &[(u32, u32)] = &[
     (0x8f69, 0x8f6a),
 ];
 
+/// 复刻 `0xd6c8e0` 的 `SysMsg` 前置开关与 `type2` 前缀串选择。
+///
+/// 证据（`sysmsg_impl.txt` @0xd6c993..0xd6cc2d）：
+/// - `[obj+0x91c]` 或 `[obj+0x9e0]` 任一非零 → 跳到 `0xd6cdb5` 直接返回，不发送；
+/// - 全局标志 `[0x169d5a8+0x12242]` 为 0 → 跳到 `0xd6cc2d`，不加前缀；
+/// - 否则按 `type2 = [rbp+0x4f]` 选择前缀串配置偏移（1..=7 对应下表），
+///   其余取值不加前缀。前缀串经 `0x4132c0`/`0x4135b0`/`0x412960` 拼到正文前。
+pub fn sysmsg_prefix_offset(prefix_enabled: bool, type2: u8) -> Option<u32> {
+    if !prefix_enabled {
+        return None;
+    }
+    Some(match type2 {
+        1 => 0x12470,
+        2 => 0x12490,
+        3 => 0x12478,
+        4 => 0x124a0,
+        5 => 0x12498,
+        6 => 0x124a8,
+        7 => 0x124b0,
+        _ => return None,
+    })
+}
+
+/// 复刻 `0xd6c993..0xd6c9b5` 的发送抑制条件：对象两标志任一非零则跳过整段 SysMsg。
+pub fn sysmsg_suppressed(flag_91c: bool, flag_9e0: bool) -> bool {
+    flag_91c || flag_9e0
+}
+
 /// 按原版 SysMsg 分类字节选颜色配置对（返回 [`SYSMSG_COLOR_PAIRS`] 的索引）。
 ///
 /// 证据（`sysmsg_impl.txt` @0xd6cc2d..0xd6cdb4）：
@@ -255,6 +283,31 @@ mod tests {
         assert_eq!(h.w_b, 0x10);
         assert_eq!((h.param, h.w_c), (0, 0));
         assert_eq!(body, gbk_encode("拒绝"));
+    }
+
+    #[test]
+    fn sysmsg_prefix_offset_matches_0xd6c8e0_branches() {
+        // 全局标志关闭 → 无前缀
+        assert_eq!(sysmsg_prefix_offset(false, 1), None);
+        // type2 1..=7 → 对应配置偏移（@0xd6cb6f/0xd6ca82/0xd6cb20/0xd6ca33/0xd6cad1/0xd6cbaf/0xd6cbef）
+        assert_eq!(sysmsg_prefix_offset(true, 1), Some(0x12470));
+        assert_eq!(sysmsg_prefix_offset(true, 2), Some(0x12490));
+        assert_eq!(sysmsg_prefix_offset(true, 3), Some(0x12478));
+        assert_eq!(sysmsg_prefix_offset(true, 4), Some(0x124a0));
+        assert_eq!(sysmsg_prefix_offset(true, 5), Some(0x12498));
+        assert_eq!(sysmsg_prefix_offset(true, 6), Some(0x124a8));
+        assert_eq!(sysmsg_prefix_offset(true, 7), Some(0x124b0));
+        // 区间外（0、>7）不加前缀
+        assert_eq!(sysmsg_prefix_offset(true, 0), None);
+        assert_eq!(sysmsg_prefix_offset(true, 8), None);
+    }
+
+    #[test]
+    fn sysmsg_suppressed_matches_0xd6c993_checks() {
+        assert!(sysmsg_suppressed(true, false));
+        assert!(sysmsg_suppressed(false, true));
+        assert!(sysmsg_suppressed(true, true));
+        assert!(!sysmsg_suppressed(false, false));
     }
 
     #[test]
