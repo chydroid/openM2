@@ -337,8 +337,8 @@ impl CmSessionBridge {
             }
             EngineEvent::Left { id } => self.clear_watchers_for(*id),
             EngineEvent::Chat(d) => {
-                // 聊天扇出：按 recipients 逐个会话下发 SM_SAY（GBK 正文）。
-                let (header, body) = crate::sm::say_frame(0, 0, &d.text);
+                // 聊天扇出：按 recipients 逐个会话下发 SM_SAY（GBK 正文，recog=发送者实体）。
+                let (header, body) = crate::sm::say_frame(d.from.0 as i32, 0, &d.text);
                 for id in &d.recipients {
                     if let Some(h) = self.session_for_entity(*id) {
                         hub.send_to_session(h, &header, &body);
@@ -633,7 +633,13 @@ mod tests {
             panic!("expected Chat event, got {ev:?}");
         };
         assert_eq!(d.text, "hi");
+        assert_eq!(d.from, a);
         assert!(d.recipients.contains(&a) && d.recipients.contains(&b));
+        // 校验下行帧 recog 为发送者实体而非 0。
+        let (header, body) = crate::sm::say_frame(d.from.0 as i32, 0, &d.text);
+        assert_eq!(header.recog, a.0 as i32);
+        assert_eq!(header.ident, crate::sm::SM_SAY);
+        assert_eq!(body, crate::sm::gbk_encode("hi"));
         // 无路由时扇出不 panic（BackendHub 为空）
         let hub = BackendHub::default();
         bridge.on_engine_event(&hub, &ev);

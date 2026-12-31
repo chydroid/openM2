@@ -106,6 +106,15 @@ pub fn hear_color_frame(recog: i32, color: u8) -> (MessageHeader, Vec<u8>) {
     (header, Vec::new())
 }
 
+/// `SysMsg` 颜色配置对（据证：`sysmsg_impl.txt` @0xd6cc61..0xd6cd8d，全局配置区
+/// `0x169d5a8` 内偏移）：(前景色偏移, 背景色偏移) 按提示类别取不同配置对。
+pub const SYSMSG_COLOR_PAIRS: &[(u32, u32)] = &[
+    (0x8f65, 0x8f66),
+    (0x8f67, 0x8f68),
+    (0x8f6f, 0x8f70),
+    (0x8f69, 0x8f6a),
+];
+
 /// 构造 `SM_SYSMSG`（`0x4e66`）系统提示下行：无 recog（r9=0），`w_a`=前景色、
 /// `w_b`=背景色，正文为 GBK 文本。
 ///
@@ -255,6 +264,21 @@ mod tests {
                 "{ident:#x} should not be priority"
             );
         }
+    }
+
+    #[test]
+    fn sysmsg_color_pairs_match_sysmsg_impl_evidence() {
+        // 四组 (前景, 背景) 偏移对，逐字对照 sysmsg_impl.txt 中 0xd6cc61..0xd6cd8d 的
+        // 8 处 movzx 读取（同一集合在 0xd6d278..0xd6d39b 重复出现）。
+        assert_eq!(
+            SYSMSG_COLOR_PAIRS,
+            &[
+                (0x8f65, 0x8f66),
+                (0x8f67, 0x8f68),
+                (0x8f6f, 0x8f70),
+                (0x8f69, 0x8f6a)
+            ]
+        );
     }
 
     #[test]
