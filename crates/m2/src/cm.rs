@@ -101,15 +101,21 @@ pub const CM_GROUP_CLOSE: u16 = 1018;
 /// `CM_GROUP_START`（`0x3fc`）：创建/加入组队（handler `0xc09990`，
 /// `@StartGroup`/`@GroupCreate`）。
 ///
-/// 据证出线集合 `{0x295,0x294,0x2842}`（多分支，m2.md §10），分支条件未闭合。
+/// 据证出线集合 `{0x295,0x294,0x2842}`（m2.md §10），分支条件已逐字闭合：
+/// `0xc09a0b` 已在队伍态（`[obj+0x778]!=0`）发 `0x295(recog=-1)`，建组成功发
+/// `0x294(recog=0)`，`0xc09dec` 为无参直接 `MakeMsg` 帧。
 pub const CM_GROUP_START: u16 = 1020;
 /// `CM_GROUP_ADD`（`0x3fd`）：邀请入队（handler `0xc09f70`，`@GroupAddMember`）。
 ///
-/// 据证出线集合 `{0x298,0x296,0x2842}`（多分支，m2.md §10），分支条件未闭合。
+/// 据证出线集合 `{0x298,0x296,0x2842}`（m2.md §10），分支条件已逐字闭合：
+/// `0xc09feb` 已在队伍态发 `0x298(recog=-1)`，邀请成功发 `0x296(recog=0)`，
+/// `0xc0a3b8` 为无参直接 `MakeMsg` 帧。
 pub const CM_GROUP_ADD: u16 = 1021;
 /// `CM_GROUP_DEL`（`0x3fe`）：移出队伍（handler `0xc0a520`，`@GroupDelMember`）。
 ///
-/// 据证出线集合 `{0x299,0x297}`（多分支，m2.md §10），分支条件未闭合。
+/// 据证出线集合 `{0x299,0x297}`（m2.md §10），分支条件已逐字闭合：
+/// 非队长 `0xc0a58f`、查名为空 `0xc0a5c4`、校验失败 `0xc0a607` 分别发
+/// `0x299(recog=-1/-2/-3)`，成功 `0xc0a656` 发 `0x297(recog=0)`。
 pub const CM_GROUP_DEL: u16 = 1022;
 /// `CM_QUERY_STATE`（`0x52`）：状态查询族（handler `0xc19f60`，
 /// `@QueryUserState`/`@QueryUserHeroState`/`@QueryPlayMonsterState`）。
