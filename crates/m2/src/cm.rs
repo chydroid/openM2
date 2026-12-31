@@ -270,6 +270,11 @@ pub const CM_CLIENT_CLOSE: u16 = 5338; // 0x14da @0xc8b300 DoClientClose
 pub const CM_SHOP_GAIN_ITEM: u16 = 9002; // 0x232a @0xc1ba40 获得购买商铺物品
 pub const CM_BEGIN_GIVE_SHOP_ITEM: u16 = 9006; // 0x232e @0xc1dcf0 @BeginGiveShopItem
 pub const CM_ACTIVE_TITLE_UPDATE: u16 = 20063; // 0x4e5f @0xc556a0 @ActiveTitle_（响应线上 ident 0x33，见 m2.md §10）
+pub const CM_AUCTION_BID_BUY: u16 = 5287; // 0x14a7 @0xc7f700 @BeginAuctionItemBidBuy/拍卖行
+pub const CM_AUCTION_BID_SELL: u16 = 5288; // 0x14a8 @0xc7f700 与 5287 同 handler
+pub const CM_QUERY_SELL_PLAYER_NAME: u16 = 5330; // 0x14d2 @0xc858b0 %name
+pub const CM_QUERY_ITEM_COUNT: u16 = 5333; // 0x14d5 @0xc89d80 %count
+pub const CM_SET_UI_FONT: u16 = 20272; // 0x4f30 @0xc5baf0 微软雅黑
 
 /// `CM_` 上行消息映射结果。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -502,7 +507,12 @@ pub fn decode_engine_msg_with_payload(
         | CM_CLIENT_CLOSE
         | CM_SHOP_GAIN_ITEM
         | CM_BEGIN_GIVE_SHOP_ITEM
-        | CM_ACTIVE_TITLE_UPDATE => CmOutcome::Deferred("subsystem-unsupported"),
+        | CM_ACTIVE_TITLE_UPDATE
+        | CM_AUCTION_BID_BUY
+        | CM_AUCTION_BID_SELL
+        | CM_QUERY_SELL_PLAYER_NAME
+        | CM_QUERY_ITEM_COUNT
+        | CM_SET_UI_FONT => CmOutcome::Deferred("subsystem-unsupported"),
         CM_SAY => {
             // 1037 handler（0xc12300）：正文为 GBK 文本，位于消息头之后的负载。
             let text = crate::sm::gbk_decode(payload);
@@ -854,6 +864,11 @@ mod tests {
             CM_SHOP_GAIN_ITEM,
             CM_BEGIN_GIVE_SHOP_ITEM,
             CM_ACTIVE_TITLE_UPDATE,
+            CM_AUCTION_BID_BUY,
+            CM_AUCTION_BID_SELL,
+            CM_QUERY_SELL_PLAYER_NAME,
+            CM_QUERY_ITEM_COUNT,
+            CM_SET_UI_FONT,
         ];
         for ident in IDS {
             assert_eq!(
