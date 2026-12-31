@@ -261,6 +261,17 @@ impl CmSessionBridge {
         out
     }
 
+    /// 实体离场后清理 AOI 视图：移除它作为 target 的条目，以及它在所有 watcher 集合中的残留，
+    /// 避免陈旧观察者在后续移动扇出中收到已离场实体的消息。
+    fn clear_watchers_for(&self, id: EntityId) {
+        let mut watchers = self.watchers.lock().unwrap();
+        watchers.remove(&id);
+        watchers.retain(|_, set| {
+            set.remove(&id);
+            !set.is_empty()
+        });
+    }
+
     pub fn now_ms(&self) -> u64 {
         self.started.elapsed().as_millis() as u64
     }
@@ -306,7 +317,9 @@ impl CmSessionBridge {
                     self.unbind(session_handle);
                     hub.close_session(session_handle);
                 }
+                self.clear_watchers_for(*id);
             }
+            EngineEvent::Left { id } => self.clear_watchers_for(*id),
             EngineEvent::Chat(d) => {
                 // 聊天扇出：按 recipients 逐个会话下发 SM_SAY（GBK 正文）。
                 let (header, body) = crate::sm::say_frame(0, 0, &d.text);
@@ -724,5 +737,42 @@ mod tests {
         assert_eq!(bridge.bound_entity(42), None);
         assert!(!bridge.on_message(&sm(CM_WALK)));
         drop(bridge);
+    }
+
+    #[tokio::test]
+    async fn left_and_kicked_clear_stale_watchers() {
+        let (handle, _out_rx, _task) = crate::engine::spawn(
+            crate::engine::Engine::new(crate::map::MapSet::default()),
+            8,
+            8,
+        );
+        let bridge = CmSessionBridge::new(handle);
+        let hub = BackendHub::default();
+        let a = EntityId(31);
+        let b = EntityId(32);
+        let appear =
+            |watcher, target| EngineEvent::Aoi(crate::aoi::AoiEvent::Appear { watcher, target });
+
+        bridge.on_engine_event(&hub, &appear(a, b));
+        bridge.on_engine_event(&hub, &appear(b, a));
+        assert_eq!(bridge.watchers_of(b), vec![a]);
+        assert_eq!(bridge.watchers_of(a), vec![b]);
+
+        // Left：同时清掉它作为 target 的条目与它作为 watcher 的残留。
+        bridge.on_engine_event(&hub, &EngineEvent::Left { id: a });
+        assert!(bridge.watchers_of(a).is_empty());
+        assert!(bridge.watchers_of(b).is_empty());
+
+        // Kicked：同样清理残留，避免后续移动扇出发给已离场实体。
+        bridge.on_engine_event(&hub, &appear(a, b));
+        assert_eq!(bridge.watchers_of(b), vec![a]);
+        bridge.on_engine_event(
+            &hub,
+            &EngineEvent::Kicked {
+                id: a,
+                reason: "over-speed",
+            },
+        );
+        assert!(bridge.watchers_of(b).is_empty());
     }
 }
