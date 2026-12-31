@@ -124,6 +124,46 @@ pub const SM_UPDATE_PET_ITEM: u16 = 0x280d;
 /// （`SendUpdatePetAbilityEx 0xc90310`）。
 pub const SM_UPDATE_PET_ABILITY_EX: u16 = 0x280a;
 
+/// `SM_EFFECT_IMAGE_LIST`（`0x277e` = 10110）：特效图片列表下行
+/// （`SendEffectImageList 0xbcce20`）。
+pub const SM_EFFECT_IMAGE_LIST: u16 = 0x277e;
+
+/// `SM_CLIENT_MODULES`（`0x2778` = 10104）：客户端模块列表下行
+/// （`SendClientModules 0xbcd1e0`）。
+pub const SM_CLIENT_MODULES: u16 = 0x2778;
+
+/// `SM_CUSTOM_MONSTER_CONFIG`（`0x2779` = 10105）：自定义怪物配置下行
+/// （`SendCustomMonsterConfig 0xbcdd80`）。
+pub const SM_CUSTOM_MONSTER_CONFIG: u16 = 0x2779;
+
+/// `SM_CUSTOM_MAGIC_CONFIG`（`0x2780` = 10112）：自定义魔法配置下行
+/// （`SendCustomMagicConfig 0xbce0a0`）。
+pub const SM_CUSTOM_MAGIC_CONFIG: u16 = 0x2780;
+
+/// `SM_CUSTOM_NPC_CONFIG`（`0x2783` = 10115）：自定义 NPC 配置下行
+/// （`SendCustomNpcConfig 0xbce3c0`）。
+pub const SM_CUSTOM_NPC_CONFIG: u16 = 0x2783;
+
+/// `SM_CLIENT_ITEM_EFFECT_LIST`（`0x2785` = 10117）：客户端物品特效列表下行
+/// （`SendClientItemEffectList 0xbce6e0`）。
+pub const SM_CLIENT_ITEM_EFFECT_LIST: u16 = 0x2785;
+
+/// `SM_PILLAR_OF_LIGHT_EFFECT_LIST`（`0x2310` = 8976）：光柱特效列表下行
+/// （`SendPillarOfLightEffectList 0xbce9f0`）。
+pub const SM_PILLAR_OF_LIGHT_EFFECT_LIST: u16 = 0x2310;
+
+/// `SM_HINT_BG_EFFECT_LIST`（`0x3035` = 12341）：提示背景特效列表下行
+/// （`SendHintBGEffectList 0xbceb90`）。
+pub const SM_HINT_BG_EFFECT_LIST: u16 = 0x3035;
+
+/// `SM_ENABLED_AUCTION_ITEM_LIST`（`0x230f` = 8975）：启用拍卖物品列表下行
+/// （`SendEnabledAuctionItemList 0xbced30`）。
+pub const SM_ENABLED_AUCTION_ITEM_LIST: u16 = 0x230f;
+
+/// `SM_GAME_PET_BAG_ITEM_LIST`（`0x2810` = 10256）：宠物背包物品列表下行
+/// （`SendGamePetBagItemList 0xc8fe30`）。
+pub const SM_GAME_PET_BAG_ITEM_LIST: u16 = 0x2810;
+
 /// UTF-8 → GBK 字节（链路正文编码；不可映射字符丢弃，与原版宽松行为一致）。
 pub fn gbk_encode(text: &str) -> Vec<u8> {
     let (bytes, _, _) = encoding_rs::GBK.encode(text);
@@ -558,6 +598,64 @@ pub fn update_pet_ability_ex_frame(recog: i32, w_b: u16, body: &[u8]) -> (Messag
     list_frame(SM_UPDATE_PET_ABILITY_EX, recog, 0xb8, w_b, 0, body)
 }
 
+/// `SM_GAME_PET_BAG_ITEM_LIST`（`0x2810`）头据 `SendGamePetBagItemList 0xc8fe30`
+/// @0xc8ff68..0xc8ff7e：`r8d=edi→recog`、`r9d=eax→w_a`、`[rsp+0x20]=0→w_b`、
+/// `[rsp+0x28]=bx→w_c`。
+pub fn game_pet_bag_item_list_frame(
+    recog: i32,
+    w_a: u16,
+    w_c: u16,
+    body: &[u8],
+) -> (MessageHeader, Vec<u8>) {
+    list_frame(SM_GAME_PET_BAG_ITEM_LIST, recog, w_a, 0, w_c, body)
+}
+
+/// `SendEffectImageList`（`0x277e`）头据 `0xbcce20` @0xbccec8..0xbccede：
+/// `r9=0→w_a`、`[rsp+0x20]=0→w_b`、`[rsp+0x28]=si→w_c`。
+pub fn effect_image_list_frame(recog: i32, w_c: u16, body: &[u8]) -> (MessageHeader, Vec<u8>) {
+    list_frame(SM_EFFECT_IMAGE_LIST, recog, 0, 0, w_c, body)
+}
+
+/// `SM_CLIENT_MODULES`（`0x2778`）头据 `SendClientModules 0xbcd1e0` @0xbcd2b9..0xbcd2cd：
+/// `r9d=r13d→w_a`、`[rsp+0x20]=ax→w_b`、`[rsp+0x28]=si→w_c`。
+pub fn client_modules_frame(
+    recog: i32,
+    w_a: u16,
+    w_b: u16,
+    w_c: u16,
+    body: &[u8],
+) -> (MessageHeader, Vec<u8>) {
+    list_frame(SM_CLIENT_MODULES, recog, w_a, w_b, w_c, body)
+}
+
+/// 五个「`r9w=WORD[rax]→w_a`、`w_b=ax`、`w_c=si`」同构配置/列表帧
+/// （`0x2779/0x2780/0x2783/0x2785/0x2310/0x3035/0x230f`，反汇编
+/// `0xbcde28..0xbcde50`、`0xbce148..0xbce170`、`0xbce468..0xbce490`、
+/// `0xbce788..0xbce7b0`、`0xbcea56..0xbcea7e`、`0xbcebf6..0xbcec1e`、
+/// `0xbced96..0xbcedbe`）。
+pub fn config_list_frame(
+    ident: u16,
+    recog: i32,
+    w_a: u16,
+    w_b: u16,
+    w_c: u16,
+    body: &[u8],
+) -> (MessageHeader, Vec<u8>) {
+    list_frame(ident, recog, w_a, w_b, w_c, body)
+}
+
+/// `SendUpdateCustomItems`（`0x298a`）头据 `0xc8ef20` @0xc8f09f..0xc8f0c6：
+/// `r9w=[rbp+0x5c]→w_a`、`[rsp+0x20]=ax→w_b`、`[rsp+0x28]=ax→w_c`（与
+/// `update_custom_item_status_frame` 同 ident，字段来源不同）。
+pub fn update_custom_items_frame(
+    recog: i32,
+    w_a: u16,
+    w_b: u16,
+    body: &[u8],
+) -> (MessageHeader, Vec<u8>) {
+    list_frame(SM_UPDATE_CUSTOM_ITEM_STATUS, recog, w_a, w_b, w_b, body)
+}
+
 /// 复刻 `0xbab520` 预过滤（`m2.md` §`0xbab570`）：返回原版 al 值，命中放行
 /// 集合返回 false（0），其余返回 true（1）。
 ///
@@ -843,6 +941,29 @@ mod tests {
         let (h, _) = update_pet_ability_ex_frame(0x11223344, 0x56, &[]);
         assert_eq!(h.ident, SM_UPDATE_PET_ABILITY_EX);
         assert_eq!((h.w_a, h.w_b, h.w_c), (0xb8, 0x56, 0));
+    }
+
+    #[test]
+    fn config_and_effect_list_frames_match_makemsg_args() {
+        let (h, _) = game_pet_bag_item_list_frame(0x11223344, 0x1234, 0x56, &[]);
+        assert_eq!(h.ident, SM_GAME_PET_BAG_ITEM_LIST);
+        assert_eq!((h.w_a, h.w_b, h.w_c), (0x1234, 0, 0x56));
+
+        let (h, _) = effect_image_list_frame(0x11223344, 0x56, &[]);
+        assert_eq!(h.ident, SM_EFFECT_IMAGE_LIST);
+        assert_eq!((h.w_a, h.w_b, h.w_c), (0, 0, 0x56));
+
+        let (h, _) = client_modules_frame(0x11223344, 0x12, 0x34, 0x56, &[]);
+        assert_eq!(h.ident, SM_CLIENT_MODULES);
+        assert_eq!((h.w_a, h.w_b, h.w_c), (0x12, 0x34, 0x56));
+
+        let (h, _) = config_list_frame(SM_CUSTOM_MONSTER_CONFIG, 0x11223344, 0x12, 0x34, 0x56, &[]);
+        assert_eq!(h.ident, SM_CUSTOM_MONSTER_CONFIG);
+        assert_eq!((h.w_a, h.w_b, h.w_c), (0x12, 0x34, 0x56));
+
+        let (h, _) = update_custom_items_frame(0x11223344, 0x12, 0x34, &[]);
+        assert_eq!(h.ident, SM_UPDATE_CUSTOM_ITEM_STATUS);
+        assert_eq!((h.w_a, h.w_b, h.w_c), (0x12, 0x34, 0x34));
     }
 
     #[test]
