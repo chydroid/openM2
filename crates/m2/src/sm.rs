@@ -352,6 +352,80 @@ pub fn ident_0x4e86_frame(
     (header, body20.to_vec())
 }
 
+/// `0x4e63`（内部 ident）的下行编码：出线为**线上 `0x28`（40）**。
+///
+/// 证据（`m2.md` §10）：注册槽 `obj+0xd2898` → handler `0xc539b0`
+/// （注册点 `0xbbca02..0xbbca18`）；处理器逐字 `0xc539c3..0xc53a27`：
+/// `MakeMsg(dx=0x28, r8=[rec+0x28]→recog,
+/// r9=BYTE[rec+0x10] | BYTE[rec+0x18]<<8→w_a, [rsp+0x20]=0→w_b,
+/// [rsp+0x28]=1→w_c)`，正文指针 `[rec+0x40]` 经 `VMT+0x2b8` 入队。
+/// 客户端语义未命名，**不接线**。
+pub fn ident_0x4e63_frame(recog: i32, w_a: u16, body: &[u8]) -> (MessageHeader, Vec<u8>) {
+    let header = MessageHeader {
+        recog,
+        param: 0,
+        ident: 0x28,
+        w_a,
+        w_b: 0,
+        w_c: 1,
+    };
+    (header, body.to_vec())
+}
+
+/// `0x4e83`（内部 ident）的下行编码：出线为**线上 `0x14`（20）**，正文 20 字节。
+///
+/// 证据（`m2.md` §10）：注册槽 `obj+0xd2a98` → handler `0xc58e80`
+/// （注册点 `0xbbd108..0xbbd11e`）；处理器逐字 `0xc58e9f..0xc58f00`：
+/// `MakeMsg(dx=0x14, r8=[rec+0x28]→recog, r9=WORD[rec+0x10]→w_a,
+/// [rsp+0x20]=WORD[rec+0x18]→w_b,
+/// [rsp+0x28]=BYTE[rec+0x8] | BYTE[[rec+0x28]+0x6a0]<<8→w_c)`；
+/// 正文 0x14=20B 由 VMT+0x80 返回值（4B）+ `[[rec+0x28]+0x198]`（4B）+
+/// `[rec+0x20]`（4B）+ 计数前缀拼成（`0xc58f2b..0xc58f95`）。
+/// 客户端语义未命名，**不接线**。
+pub fn ident_0x4e83_frame(
+    recog: i32,
+    w_a: u16,
+    w_b: u16,
+    w_c: u16,
+    body20: [u8; 20],
+) -> (MessageHeader, Vec<u8>) {
+    let header = MessageHeader {
+        recog,
+        param: 0,
+        ident: 0x14,
+        w_a,
+        w_b,
+        w_c,
+    };
+    (header, body20.to_vec())
+}
+
+/// `0x4f0a`（内部 ident）的下行编码：出线为**线上 `0x22dd`（8925）**。
+///
+/// 证据（`m2.md` §10）：注册槽 `obj+0xd3308` → handler `0xc57ca0`
+/// （注册点 `0xbe053..0xbe069`）；处理器逐字 `0xc57cb3..0xc57cd8`：
+/// `MakeMsg(dx=0x22dd, r8=[rec+0x28]→recog, r9=WORD[rec+0x8]→w_a,
+/// [rsp+0x20]=WORD[rec+0x10]→w_b, [rsp+0x28]=WORD[rec+0x18]→w_c)`，
+/// 正文指针 `[rec+0x40]` 直接经 `VMT+0x2b8` 入队（`0xc57cf6..0xc57cfd`）。
+/// 客户端语义未命名，**不接线**。
+pub fn ident_0x4f0a_frame(
+    recog: i32,
+    w_a: u16,
+    w_b: u16,
+    w_c: u16,
+    body: &[u8],
+) -> (MessageHeader, Vec<u8>) {
+    let header = MessageHeader {
+        recog,
+        param: 0,
+        ident: 0x22dd,
+        w_a,
+        w_b,
+        w_c,
+    };
+    (header, body.to_vec())
+}
+
 /// `SysMsg` 颜色配置对（据证：`sysmsg_impl.txt` @0xd6cc61..0xd6cd8d，全局配置区
 /// `0x169d5a8` 内偏移）：(前景色偏移, 背景色偏移) 按提示类别取不同配置对。
 pub const SYSMSG_COLOR_PAIRS: &[(u32, u32)] = &[
@@ -966,6 +1040,31 @@ mod tests {
         assert_eq!((h.param, h.w_a, h.w_b, h.w_c), (0, 199, 200, 0x3c));
         assert_eq!(b, body);
         assert_eq!(b.len(), 0x14);
+    }
+
+    #[test]
+    fn tmethod_high_freq_frames_match_0xc539b0_0xc58e80_0xc57ca0() {
+        // 0x4e63 -> 0x28, w_b=0, w_c=1
+        let (h, b) = ident_0x4e63_frame(0x11223344, 0x07 | 0x03 << 8, &[0xaa, 0xbb]);
+        assert_eq!(h.ident, 0x28);
+        assert_eq!(h.recog, 0x11223344);
+        assert_eq!((h.param, h.w_a, h.w_b, h.w_c), (0, 0x0307, 0, 1));
+        assert_eq!(b, [0xaa, 0xbb]);
+
+        // 0x4e83 -> 0x14, 20-byte body
+        let body20 = [0x5a; 20];
+        let (h, b) = ident_0x4e83_frame(0x55667788, 199, 200, 0x0201, body20);
+        assert_eq!(h.ident, 0x14);
+        assert_eq!(h.recog, 0x55667788);
+        assert_eq!((h.param, h.w_a, h.w_b, h.w_c), (0, 199, 200, 0x0201));
+        assert_eq!(b, body20);
+
+        // 0x4f0a -> 0x22dd
+        let (h, b) = ident_0x4f0a_frame(0x19aabbcc, 11, 22, 33, &[0x01, 0x02, 0x03]);
+        assert_eq!(h.ident, 0x22dd);
+        assert_eq!(h.recog, 0x19aabbcc);
+        assert_eq!((h.param, h.w_a, h.w_b, h.w_c), (0, 11, 22, 33));
+        assert_eq!(b, [0x01, 0x02, 0x03]);
     }
 
     #[test]
