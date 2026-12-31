@@ -27,6 +27,7 @@ pub mod sm;
 pub mod social;
 pub mod span;
 pub mod speed;
+pub mod tmethod;
 
 pub use aoi::{Aoi, AoiEvent, VIEW_RADIUS};
 pub use castle::{Castle, CastleConfig, CastleError, CastleEvent, WarState};

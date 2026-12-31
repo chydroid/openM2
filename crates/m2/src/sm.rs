@@ -143,6 +143,17 @@ pub fn bab520_precheck(ident: u16) -> bool {
     }
 }
 
+/// 复刻 `0xd62cb0` 的「强制发送 ident 集合」（`d62cb0_dis.txt` @0xd62cfd..0xd62d46）。
+///
+/// 原版先按对象标志 `[obj+0x91c]`/`[obj+0x9e0]` 初始化发送标志（正常对象为 1，
+/// 带标志对象为 0）；为 0 时仅当 `ident` 命中本集合才把发送标志置 1，否则丢弃。
+/// 集合 = `{0x4e50, 0x4e53, 0x4e63, 0x4e98}` ∪ `0x7531..=0x7544`。
+/// 例如 `SM_SAY(0x4e63)` 在集合内，而 `SM_SYSMSG(0x4e66)` 不在（仅正常对象发送）。
+pub fn d62cb0_priority_ident(ident: u16) -> bool {
+    let d = u32::from(ident);
+    d == 0x4e50 || d == 0x4e53 || d == 0x4e63 || d == 0x4e98 || (0x7531..=0x7544).contains(&d)
+}
+
 /// 解析听聊天颜色字节（`0xbab240`）：`now_ms < expire_ms` 时取对象自身颜色
 /// `[obj+0x831aa]`，否则回退全局默认 `[0x169d5a8+0x8f59]`。
 pub fn resolve_hear_color(now_ms: u32, expire_ms: u32, own_color: u8, default_color: u8) -> u8 {
@@ -227,6 +238,22 @@ mod tests {
         // 区间外/边界外返回 true(1)，含 u16 下溢边界（<0x4e63 不得误判）。
         for rejected in [0x6eu16, 0x4e62, 0x4e6d, 0x4ecd, 0x4f0c, 0x4f2b, 0xffff] {
             assert!(bab520_precheck(rejected), "{rejected:#x} should reject");
+        }
+    }
+
+    #[test]
+    fn d62cb0_priority_ident_matches_disassembly() {
+        for ident in [0x4e50u16, 0x4e53, 0x4e63, 0x4e98, 0x7531, 0x7544] {
+            assert!(
+                d62cb0_priority_ident(ident),
+                "{ident:#x} should be priority"
+            );
+        }
+        for ident in [0x6eu16, 0x4e51, 0x4e66, 0x4e97, 0x4e99, 0x7530, 0x7545] {
+            assert!(
+                !d62cb0_priority_ident(ident),
+                "{ident:#x} should not be priority"
+            );
         }
     }
 
