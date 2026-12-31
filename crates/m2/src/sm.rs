@@ -468,6 +468,47 @@ pub fn ident_0x4eea_frame(recog: i32, body: &[u8]) -> (MessageHeader, Vec<u8>) {
     (header, body.to_vec())
 }
 
+/// `0x4eeb`（内部 ident）的下行编码：出线为**线上 `0x5e1`（1505）**。
+///
+/// 证据（`m2.md` §10）：注册槽 `obj+0xd3118` → handler `0xc5d3b0`
+/// （注册点 `0xbbdd0a`/`0xbbdd19`）；处理器逐字 `0xc5d3b4..0xc5d3e6`：
+/// `r8w=0x5e1`、`r9=[rec+0x28]`（recog）、`r10=WORD[rec+0x10]`（w_a）、
+/// `[rsp+0x20]=DWORD[rec+0x10]>>16`（w_b）、`[rsp+0x28]=0`（w_c）、
+/// `[rsp+0x30]=0`（无正文）→ `call 0xbaacb0`。
+/// 客户端语义未命名，**不接线**。
+pub fn ident_0x4eeb_frame(recog: i32, w_a: u16, w_b: u16) -> (MessageHeader, Vec<u8>) {
+    let header = MessageHeader {
+        recog,
+        param: 0,
+        ident: 0x5e1,
+        w_a,
+        w_b,
+        w_c: 0,
+    };
+    (header, Vec::new())
+}
+
+/// `0x4e84`（内部 ident）的下行编码：出线为**线上 `0x15`（21）**。
+///
+/// 证据（`m2.md` §10）：注册槽 `obj+0xd2aa8` → handler `0xc59010`
+/// （注册点 `0xbbd125`/`0xbbd134`）；处理器逐字 `0xc5901e..0xc5906a`：
+/// `r9w=0x15`、`r8=[rec+0x28]`（recog）、`r9=WORD[rec+0x10]`（w_a）、
+/// `[rsp+0x20]=WORD[rec+0x18]`（w_b）、
+/// `[rsp+0x28]=BYTE[rec+0x8] | BYTE[[rec+0x28]+0x6a0]<<8`（w_c）→ `call 0x71d260`；
+/// 入队 `VMT+0x2b8` 且 `r8=0`（无正文）。
+/// 客户端语义未命名，**不接线**。
+pub fn ident_0x4e84_frame(recog: i32, w_a: u16, w_b: u16, w_c: u16) -> (MessageHeader, Vec<u8>) {
+    let header = MessageHeader {
+        recog,
+        param: 0,
+        ident: 0x15,
+        w_a,
+        w_b,
+        w_c,
+    };
+    (header, Vec::new())
+}
+
 /// `SysMsg` 颜色配置对（据证：`sysmsg_impl.txt` @0xd6cc61..0xd6cd8d，全局配置区
 /// `0x169d5a8` 内偏移）：(前景色偏移, 背景色偏移) 按提示类别取不同配置对。
 pub const SYSMSG_COLOR_PAIRS: &[(u32, u32)] = &[
@@ -1434,6 +1475,28 @@ mod tests {
         assert_eq!(h.recog, 0x11223344);
         assert_eq!((h.w_a, h.w_b, h.w_c), (0, 0, 0));
         assert_eq!(body, vec![1, 2, 3]);
+    }
+
+    #[test]
+    fn ident_0x4eeb_frame_matches_c5d3b0_handler() {
+        // handler 0xc5d3b0：线上 0x5e1，recog=[rec+0x28]，w_a=WORD[rec+0x10]，
+        // w_b=DWORD[rec+0x10]>>16，w_c=0，无正文。
+        let (h, body) = ident_0x4eeb_frame(0x11223344, 0x1234, 0x5678);
+        assert_eq!(h.ident, 0x5e1);
+        assert_eq!(h.recog, 0x11223344);
+        assert_eq!((h.w_a, h.w_b, h.w_c), (0x1234, 0x5678, 0));
+        assert!(body.is_empty());
+    }
+
+    #[test]
+    fn ident_0x4e84_frame_matches_c59010_handler() {
+        // handler 0xc59010：线上 0x15，recog=[rec+0x28]，w_a=WORD[rec+0x10]，
+        // w_b=WORD[rec+0x18]，w_c=BYTE[rec+0x8]|BYTE[[rec+0x28]+0x6a0]<<8，无正文。
+        let (h, body) = ident_0x4e84_frame(0x11223344, 0x1234, 0x5678, 0x9abc);
+        assert_eq!(h.ident, 0x15);
+        assert_eq!(h.recog, 0x11223344);
+        assert_eq!((h.w_a, h.w_b, h.w_c), (0x1234, 0x5678, 0x9abc));
+        assert!(body.is_empty());
     }
 
     #[test]
