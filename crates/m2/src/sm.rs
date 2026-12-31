@@ -45,14 +45,21 @@ pub fn gbk_decode(bytes: &[u8]) -> String {
 /// 构造 `SM_SAY` 下行消息头 + GBK 正文。
 ///
 /// `sender_recog` 为发送者对象识别号（客户端按名字渲染时用），`color` 为
-/// `w_a` 颜色/样式字节（原版 `0xbab240` 返回低 8 位）。
-pub fn say_frame(sender_recog: i32, color: u8, text: &str) -> (MessageHeader, Vec<u8>) {
+/// `w_a` 颜色/样式字节（原版 `r9w=bl`，取 `0xbab240` 按收听者解析的颜色），
+/// `default_color` 为全局默认聊天色（原版栈参 `[rsp+0x20]=BYTE[0x169d5a8+0x8f5a]`
+/// → `MakeMsg` 的 `w_b`，证据 `0xbd8c36..0xbd8c45`）。
+pub fn say_frame(
+    sender_recog: i32,
+    color: u8,
+    default_color: u8,
+    text: &str,
+) -> (MessageHeader, Vec<u8>) {
     let header = MessageHeader {
         recog: sender_recog,
         param: 0,
         ident: SM_SAY,
         w_a: u16::from(color),
-        w_b: 0,
+        w_b: u16::from(default_color),
         w_c: 0,
     };
     (header, gbk_encode(text))
@@ -229,11 +236,12 @@ mod tests {
 
     #[test]
     fn say_header_matches_makemsg_layout() {
-        let (h, body) = say_frame(0x11223344, 3, "hi");
+        let (h, body) = say_frame(0x11223344, 3, 0x0a, "hi");
         let b = h.to_bytes();
         assert_eq!(&b[0..4], &[0x44, 0x33, 0x22, 0x11]);
         assert_eq!(h.ident, SM_SAY);
         assert_eq!(h.w_a, 3);
+        assert_eq!(h.w_b, 0x0a);
         assert_eq!(h.param, 0);
         assert_eq!(body, b"hi");
     }

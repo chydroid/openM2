@@ -657,7 +657,8 @@ impl CmSessionBridge {
             EngineEvent::Left { id } => self.clear_watchers_for(*id),
             EngineEvent::Chat(d) => {
                 // 聊天扇出：按 recipients 逐个会话下发 SM_SAY（GBK 正文，recog=发送者实体）。
-                let (header, body) = crate::sm::say_frame(d.from.0 as i32, 0, &d.text);
+                // w_b 为全局默认聊天色（原版 [0x169d5a8+0x8f5a]），此处用 0 占位。
+                let (header, body) = crate::sm::say_frame(d.from.0 as i32, 0, 0, &d.text);
                 for id in &d.recipients {
                     if let Some(h) = self.session_for_entity(*id) {
                         hub.send_to_session(h, &header, &body);
@@ -1191,7 +1192,7 @@ mod tests {
         assert_eq!(d.from, a);
         assert!(d.recipients.contains(&a) && d.recipients.contains(&b));
         // 校验下行帧 recog 为发送者实体而非 0。
-        let (header, body) = crate::sm::say_frame(d.from.0 as i32, 0, &d.text);
+        let (header, body) = crate::sm::say_frame(d.from.0 as i32, 0, 0, &d.text);
         assert_eq!(header.recog, a.0 as i32);
         assert_eq!(header.ident, crate::sm::SM_SAY);
         assert_eq!(body, crate::sm::gbk_encode("hi"));
