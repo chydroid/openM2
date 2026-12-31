@@ -509,9 +509,9 @@ pub fn ident_0x4e84_frame(recog: i32, w_a: u16, w_b: u16, w_c: u16) -> (MessageH
     (header, Vec::new())
 }
 
-/// `0x4e00..0x4fff` 区间单一 `0xbaacb0` 直发型 TMethod handler 的已闭合
-/// 「内部 ident → 线上 ident」重映射表（逐字证据与字段来源见 `m2.md` §10）。
-/// 客户端语义未命名，仅登记协议映射，不接线。
+/// `0x4e00..0x4fff` 区间单一 `0xbaacb0` / 直接 `MakeMsg` 型 TMethod handler 的
+/// 已闭合「内部 ident → 线上 ident」重映射表（逐字证据见 `m2.md` §10）。
+/// 客户端语义未命名者仅登记协议映射，不接线。
 pub const TME_SHORT_WIRE_REMAP: &[(u16, u16)] = &[
     (0x4ea5, 0x287),
     (0x4ea6, 0x288),
@@ -525,6 +525,48 @@ pub const TME_SHORT_WIRE_REMAP: &[(u16, u16)] = &[
     (0x4fc8, 0x5a8),
     (0x4ee8, 0x5aa),
     (0x4ee9, 0x5ac),
+    // 高频 `d64550` 生产者经 TMethod handler 重映射的线上 ident
+    // （`m2_cm_table.txt` + 逐字反汇编；发送点前 160B 内 `mov dx/ax/r8w/r9w,imm`
+    // 机器核验 39/39，证据见 `.sinocode/tme_freq_verify.txt`）。
+    (0x4e20, 0x11),
+    (0x4e21, 0xa),
+    (0x4e26, 0xe),
+    (0x4e51, 0x22),
+    (0x4e52, 0x1e),
+    (0x4e56, 0x2d),
+    (0x4e5b, 0x2987),
+    (0x4e5e, 0x2987),
+    (0x4e61, 0x35),
+    (0x4e63, 0x28),
+    (0x4e71, 0x22e0),
+    (0x4e72, 0x22e0),
+    (0x4e7b, 0x27e),
+    (0x4e81, 0x14),
+    (0x4e83, 0x14),
+    (0x4e84, 0x15),
+    (0x4e85, 0x16),
+    (0x4e86, 0x17),
+    (0x4e8c, 0x324),
+    (0x4e92, 0x1b),
+    (0x4e93, 0x1b),
+    (0x4ea1, 0x320),
+    (0x4eb6, 0x1f42),
+    (0x4ec3, 0x5b7),
+    (0x4ece, 0x570),
+    (0x4ed1, 0x570),
+    (0x4ed2, 0x571),
+    (0x4ee4, 0x5e3),
+    (0x4ee6, 0x5a5),
+    (0x4eea, 0x5b1),
+    (0x4eeb, 0x5e1),
+    (0x4f0a, 0x22dd),
+    (0x4f19, 0x23e8),
+    (0x4f1b, 0x2774),
+    (0x4f23, 0x35),
+    (0x4fb1, 0x2844),
+    (0x4fb5, 0x2846),
+    (0x4fc4, 0x28b2),
+    (0x4fc5, 0x297f),
 ];
 
 /// 按内部 ident 查已闭合的线上 ident（仅覆盖上表登记项）。
@@ -1571,18 +1613,19 @@ mod tests {
         for (internal, wire) in TME_SHORT_WIRE_REMAP {
             assert_eq!(tme_short_wire_ident(*internal), Some(*wire));
         }
-        assert_eq!(TME_SHORT_WIRE_REMAP.len(), 12);
+        assert_eq!(TME_SHORT_WIRE_REMAP.len(), 51);
         // 边界扫描闭合映射：逐行校验并保持计数，防手工增删漂移。
         assert_eq!(BOUNDARY_SCAN_WIRE_REMAP.len(), 16);
         for (internal, wires) in BOUNDARY_SCAN_WIRE_REMAP {
             assert_eq!(boundary_scan_wire_idents(*internal), Some(*wires));
             assert!(!wires.is_empty());
         }
-        // 未登记项不得臆造映射。
+        // 未登记项不得臆造映射；已闭合项核对具体线协议值。
         assert_eq!(boundary_scan_wire_idents(0x71), Some(&[0x55c][..]));
         assert_eq!(boundary_scan_wire_idents(0x72), None);
         assert_eq!(tme_short_wire_ident(0x4e50), None);
-        assert_eq!(tme_short_wire_ident(0x4e63), None);
+        assert_eq!(tme_short_wire_ident(0x4e63), Some(0x28));
+        assert_eq!(tme_short_wire_ident(0x4e86), Some(0x17));
         assert_eq!(tme_short_wire_ident(0x4ea5), Some(0x287));
     }
 
