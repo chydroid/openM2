@@ -66,6 +66,16 @@ pub const CM_PICK_UP: u16 = 1001;
 pub const CM_EQUIP: u16 = 1003;
 /// `CM_DROP`（`0x3e8`）：丢弃背包物品（`@DropItem`）。
 pub const CM_DROP: u16 = 1000;
+/// `CM_TURN`（`0x40d+1` 前的 3011）：转向/移动变体（`@Walk`，handler `0xbeee10`）。
+///
+/// 槽位已由 `tmethod` 表钉死；handler 读 `rec+0x10/+0x18/+0x30`（`m2.md` §171），
+/// 与 3010 的方向字段（`rec+0x8`）不同路，其内部 `0x6e` 发送点参数（r8=0、r9w=1、
+/// 栈全零）与 SM_MOVE 布局不符，Turn 下行编码未闭合，暂不投递。
+pub const CM_TURN: u16 = 3011;
+/// `CM_MOUNT_RUN`（`0xbc5`）：马上跑（handler `0xbf1360`，`[马跑步超速]`，见 `m2.md` §173）。
+///
+/// 槽位由 `tmethod` 表钉死；引擎暂无坐骑系统，暂不投递。
+pub const CM_MOUNT_RUN: u16 = 3013;
 /// `CM_SAY`（`0x40d`）：聊天发言（`ProcessSayMsg` 广播）。
 pub const CM_SAY: u16 = 1037;
 
@@ -158,6 +168,12 @@ pub fn decode_engine_msg_with_payload(
                 now_ms,
             })
         }
+        CM_TURN => {
+            // handler 0xbeee10 读 rec+0x10/+0x18/+0x30，字段到 w_a=5 内嵌头的映射
+            // 未闭合（与 3010 的 rec+0x8 方向不同路），暂不投递。
+            CmOutcome::Deferred("turn-field-mapping-unverified")
+        }
+        CM_MOUNT_RUN => CmOutcome::Deferred("mount-run-unsupported"),
         CM_SAY => {
             // 1037 handler（0xc12300）：正文为 GBK 文本，位于消息头之后的负载。
             let text = crate::sm::gbk_decode(payload);
@@ -398,6 +414,19 @@ mod tests {
             w_c,
             ..MessageHeader::default()
         }
+    }
+
+    #[test]
+    fn turn_and_mount_run_slots_map_to_deferred() {
+        // 槽位已据 tmethod/m2.md 钉死，但字段映射/系统支持未闭合 -> Deferred 不投递。
+        assert_eq!(
+            decode_engine_msg(EntityId(7), &hdr(CM_TURN, 120, 3, 88), 1234),
+            CmOutcome::Deferred("turn-field-mapping-unverified")
+        );
+        assert_eq!(
+            decode_engine_msg(EntityId(7), &hdr(CM_MOUNT_RUN, 120, 3, 88), 1234),
+            CmOutcome::Deferred("mount-run-unsupported")
+        );
     }
 
     #[test]
