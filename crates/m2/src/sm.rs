@@ -30,6 +30,31 @@ pub const SM_HEAR_COLOR: u16 = 0x4ed4;
 /// `SM_SYSMSG`（`0x4e66`）：系统提示下行（`SysMsg` 家族经 `0xd62cb0` 直接入队）。
 pub const SM_SYSMSG: u16 = 0x4e66;
 
+/// `SM_ADD_MAGIC`（`0xd2` = 210）：学习魔法下行（`SendAddMagic 0xbdde20`）。
+pub const SM_ADD_MAGIC: u16 = 0xd2;
+
+/// `SM_DEL_MAGIC`（`0xd4` = 212）：删除魔法下行（`SendDelMagic 0xbddf30`）。
+pub const SM_DEL_MAGIC: u16 = 0xd4;
+
+/// `SM_UPDATE_ITEM_DURA`（`0x2855` = 10325）：物品持久度下行
+/// （`SendUpdateItemDura 0xbda370`）。
+pub const SM_UPDATE_ITEM_DURA: u16 = 0x2855;
+
+/// `SM_UPDATE_ITEM_DURA_MAX`（`0x2856` = 10326）：物品持久度上限下行
+/// （`SendUpdateItemDuraMax 0xbda400`）。
+pub const SM_UPDATE_ITEM_DURA_MAX: u16 = 0x2856;
+
+/// `SM_UPDATE_ITEM`（`0xcb` = 203）：物品更新下行（`SendUpdateItem 0xbda0f0`）。
+pub const SM_UPDATE_ITEM: u16 = 0xcb;
+
+/// `SM_UPDATE_ITEM_NAME`（`0x2853` = 10323）：物品名称下行
+/// （`SendUpdateItemName 0xbda1d0`）。
+pub const SM_UPDATE_ITEM_NAME: u16 = 0x2853;
+
+/// `SM_UPDATE_ITEM_PROPERTY_TEXT`（`0x2862` = 10338）：物品属性文本下行
+/// （`SendUpdateItemPropertyText 0xbdaa30`）。
+pub const SM_UPDATE_ITEM_PROPERTY_TEXT: u16 = 0x2862;
+
 /// UTF-8 → GBK 字节（链路正文编码；不可映射字符丢弃，与原版宽松行为一致）。
 pub fn gbk_encode(text: &str) -> Vec<u8> {
     let (bytes, _, _) = encoding_rs::GBK.encode(text);
@@ -187,6 +212,124 @@ pub fn sysmsg_frame(fg_color: u8, bg_color: u8, text: &str) -> (MessageHeader, V
     (header, gbk_encode(text))
 }
 
+/// 构造 `SM_ADD_MAGIC`（`0xd2`）学习魔法下行，无正文。
+///
+/// 证据（`SendAddMagic 0xbdde20` @0xbddeab..0xbddec7）：`MakeMsg(dx=0xd2,
+/// r9=0→w_a, [rsp+0x20]=0→w_b, [rsp+0x28]=1→w_c)`；`r8`（recog）来源未钉死，
+/// 由调用方传入。
+pub fn add_magic_frame(recog: i32) -> (MessageHeader, Vec<u8>) {
+    let header = MessageHeader {
+        recog,
+        param: 0,
+        ident: SM_ADD_MAGIC,
+        w_a: 0,
+        w_b: 0,
+        w_c: 1,
+    };
+    (header, Vec::new())
+}
+
+/// 构造 `SM_DEL_MAGIC`（`0xd4`）删除魔法下行，无正文。
+///
+/// 证据（`SendDelMagic 0xbddf30` @0xbde25c..0xbde27d）：`MakeMsg(dx=0xd4,
+/// r8=WORD[r13+0x9]→recog 魔法类型, r9w=BYTE[r13+0x8]→w_a 等级字节,
+/// [rsp+0x20]=0→w_b, [rsp+0x28]=1→w_c)`。
+pub fn del_magic_frame(recog: i32, level: u8) -> (MessageHeader, Vec<u8>) {
+    let header = MessageHeader {
+        recog,
+        param: 0,
+        ident: SM_DEL_MAGIC,
+        w_a: u16::from(level),
+        w_b: 0,
+        w_c: 1,
+    };
+    (header, Vec::new())
+}
+
+/// 构造 `SM_UPDATE_ITEM_DURA`（`0x2855`）物品持久度下行，无正文。
+///
+/// 证据（`SendUpdateItemDura 0xbda370` @0xbda396..0xbda3c2）：`MakeMsg(dx=0x2855,
+/// r8=0x709340(...) 返回值→recog, r9d=esi→w_a, [rsp+0x20]=r13w→w_b,
+/// [rsp+0x28]=0→w_c)`；`r13w` 由 `r13b<<1 | dil` 组装，`r13=0` 故等于调用方
+/// `r9b`。字段语义（当前/上限）未钉死，按原版字面保留。
+pub fn update_item_dura_frame(recog: i32, w_a: u16, w_b: u16) -> (MessageHeader, Vec<u8>) {
+    let header = MessageHeader {
+        recog,
+        param: 0,
+        ident: SM_UPDATE_ITEM_DURA,
+        w_a,
+        w_b,
+        w_c: 0,
+    };
+    (header, Vec::new())
+}
+
+/// 构造 `SM_UPDATE_ITEM_DURA_MAX`（`0x2856`）物品持久度上限下行，无正文。
+///
+/// 证据（`SendUpdateItemDuraMax 0xbda400` @0xbda426..0xbda452）：与
+/// `0xbda370` 同构，仅 `dx=0x2856`。
+pub fn update_item_dura_max_frame(recog: i32, w_a: u16, w_b: u16) -> (MessageHeader, Vec<u8>) {
+    let header = MessageHeader {
+        recog,
+        param: 0,
+        ident: SM_UPDATE_ITEM_DURA_MAX,
+        w_a,
+        w_b,
+        w_c: 0,
+    };
+    (header, Vec::new())
+}
+
+/// 构造 `SM_UPDATE_ITEM`（`0xcb`）物品更新下行，无正文。
+///
+/// 证据（`SendUpdateItem 0xbda0f0` @0xbda16f..0xbda18e）：`MakeMsg(dx=0xcb,
+/// r8=rbx(对象)→recog, [rsp+0x20]=dil→w_a, [rsp+0x28]=1→w_c)`；`di` 来源为
+/// 调用方字节参数（`0xbda0f0` 入口附近取值），语义未钉死，按原版字面保留。
+pub fn update_item_frame(recog: i32, w_a: u8) -> (MessageHeader, Vec<u8>) {
+    let header = MessageHeader {
+        recog,
+        param: 0,
+        ident: SM_UPDATE_ITEM,
+        w_a: u16::from(w_a),
+        w_b: 0,
+        w_c: 1,
+    };
+    (header, Vec::new())
+}
+
+/// 构造 `SM_UPDATE_ITEM_NAME`（`0x2853`）物品名称下行，无正文。
+///
+/// 证据（`SendUpdateItemName 0xbda1d0` @0xbda20b..0xbda23f）：`MakeMsg(dx=0x2853,
+/// r8=[rbp+0x48](r8d 入参)→recog, r9w=[rbp+0x46](dx 入参)→w_a,
+/// [rsp+0x20]=al(0x4114c0 返回低字节)→w_b, [rsp+0x28]=0→w_c)`。
+pub fn update_item_name_frame(recog: i32, w_a: u16, w_b: u8) -> (MessageHeader, Vec<u8>) {
+    let header = MessageHeader {
+        recog,
+        param: 0,
+        ident: SM_UPDATE_ITEM_NAME,
+        w_a,
+        w_b: u16::from(w_b),
+        w_c: 0,
+    };
+    (header, Vec::new())
+}
+
+/// 构造 `SM_UPDATE_ITEM_PROPERTY_TEXT`（`0x2862`）物品属性文本下行，无正文。
+///
+/// 证据（`SendUpdateItemPropertyText 0xbdaa30` @0xbdaa5b..0xbdaa8f）：与
+/// `0xbda1d0` 同构（`0x4114e0` 代替 `0x4114c0`），仅 `dx=0x2862`。
+pub fn update_item_property_text_frame(recog: i32, w_a: u16, w_b: u8) -> (MessageHeader, Vec<u8>) {
+    let header = MessageHeader {
+        recog,
+        param: 0,
+        ident: SM_UPDATE_ITEM_PROPERTY_TEXT,
+        w_a,
+        w_b: u16::from(w_b),
+        w_c: 0,
+    };
+    (header, Vec::new())
+}
+
 /// 复刻 `0xbab520` 预过滤（`m2.md` §`0xbab570`）：返回原版 al 值，命中放行
 /// 集合返回 false（0），其余返回 true（1）。
 ///
@@ -319,6 +462,58 @@ mod tests {
         assert!(sysmsg_suppressed(false, true));
         assert!(sysmsg_suppressed(true, true));
         assert!(!sysmsg_suppressed(false, false));
+    }
+
+    #[test]
+    fn add_magic_header_matches_0xbdde20_makemsg_args() {
+        let (h, body) = add_magic_frame(0x11223344);
+        assert_eq!(h.ident, SM_ADD_MAGIC);
+        assert_eq!(h.recog, 0x11223344);
+        assert_eq!((h.w_a, h.w_b, h.w_c), (0, 0, 1));
+        assert!(body.is_empty());
+    }
+
+    #[test]
+    fn del_magic_header_matches_0xbde25c_makemsg_args() {
+        let (h, body) = del_magic_frame(0x11223344, 7);
+        assert_eq!(h.ident, SM_DEL_MAGIC);
+        assert_eq!(h.recog, 0x11223344);
+        assert_eq!(h.w_a, 7);
+        assert_eq!((h.w_b, h.w_c), (0, 1));
+        assert!(body.is_empty());
+    }
+
+    #[test]
+    fn update_item_dura_headers_match_0xbda370_0xbda400() {
+        let (h, body) = update_item_dura_frame(0x11223344, 0x1234, 0x5678);
+        assert_eq!(h.ident, SM_UPDATE_ITEM_DURA);
+        assert_eq!(h.recog, 0x11223344);
+        assert_eq!((h.w_a, h.w_b, h.w_c), (0x1234, 0x5678, 0));
+        assert!(body.is_empty());
+
+        let (h2, body2) = update_item_dura_max_frame(0x11223344, 0x1234, 0x5678);
+        assert_eq!(h2.ident, SM_UPDATE_ITEM_DURA_MAX);
+        assert_eq!((h2.w_a, h2.w_b, h2.w_c), (0x1234, 0x5678, 0));
+        assert!(body2.is_empty());
+    }
+
+    #[test]
+    fn update_item_frames_match_makemsg_args() {
+        let (h, body) = update_item_frame(0x11223344, 7);
+        assert_eq!(h.ident, SM_UPDATE_ITEM);
+        assert_eq!(h.recog, 0x11223344);
+        assert_eq!((h.w_a, h.w_b, h.w_c), (7, 0, 1));
+        assert!(body.is_empty());
+
+        let (h2, body2) = update_item_name_frame(0x11223344, 0x1234, 0x9);
+        assert_eq!(h2.ident, SM_UPDATE_ITEM_NAME);
+        assert_eq!((h2.w_a, h2.w_b, h2.w_c), (0x1234, 0x9, 0));
+        assert!(body2.is_empty());
+
+        let (h3, body3) = update_item_property_text_frame(0x11223344, 0x1234, 0x9);
+        assert_eq!(h3.ident, SM_UPDATE_ITEM_PROPERTY_TEXT);
+        assert_eq!((h3.w_a, h3.w_b, h3.w_c), (0x1234, 0x9, 0));
+        assert!(body3.is_empty());
     }
 
     #[test]
