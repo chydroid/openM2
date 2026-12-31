@@ -282,6 +282,7 @@ pub const CM_AUCTION_BID_SELL: u16 = 5288; // 0x14a8 @0xc7f700 与 5287 同 hand
 pub const CM_QUERY_SELL_PLAYER_NAME: u16 = 5330; // 0x14d2 @0xc858b0 %name
 pub const CM_QUERY_ITEM_COUNT: u16 = 5333; // 0x14d5 @0xc89d80 %count
 pub const CM_SET_UI_FONT: u16 = 20272; // 0x4f30 @0xc5baf0 微软雅黑
+pub const CM_MAGIC_SHIELD_STRUCT: u16 = 20258; // 0x4f22 @0xc52a50 ServerSendMagicshieldStruc
 
 /// `CM_` 上行消息映射结果。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -519,7 +520,8 @@ pub fn decode_engine_msg_with_payload(
         | CM_AUCTION_BID_SELL
         | CM_QUERY_SELL_PLAYER_NAME
         | CM_QUERY_ITEM_COUNT
-        | CM_SET_UI_FONT => CmOutcome::Deferred("subsystem-unsupported"),
+        | CM_SET_UI_FONT
+        | CM_MAGIC_SHIELD_STRUCT => CmOutcome::Deferred("subsystem-unsupported"),
         CM_SAY => {
             // 1037 handler（0xc12300）：正文为 GBK 文本，位于消息头之后的负载。
             let text = crate::sm::gbk_decode(payload);
@@ -876,6 +878,7 @@ mod tests {
             CM_QUERY_SELL_PLAYER_NAME,
             CM_QUERY_ITEM_COUNT,
             CM_SET_UI_FONT,
+            CM_MAGIC_SHIELD_STRUCT,
         ];
         for ident in IDS {
             assert_eq!(
