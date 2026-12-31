@@ -562,6 +562,10 @@ pub const TME_SHORT_WIRE_REMAP: &[(u16, u16)] = &[
     (0x4f0a, 0x22dd),
     (0x4f19, 0x23e8),
     (0x4f1b, 0x2774),
+    // 0x4f20→0x0a：handler 0xc4f120 函数体内唯一发送点 0xc4f17a call 0x71d260，
+    // ident 装载 0xc4f143 mov r9w,0xa → 0xc4f171 mov edx,r9d（逐字证据，
+    // 与 0x4e21→0x0a 自洽；survey_exclusive_sends.py 定位）。
+    (0x4f20, 0xa),
     (0x4f23, 0x35),
     (0x4fb1, 0x2844),
     (0x4fb5, 0x2846),
@@ -1664,7 +1668,7 @@ mod tests {
         for (internal, wire) in TME_SHORT_WIRE_REMAP {
             assert_eq!(tme_short_wire_ident(*internal), Some(*wire));
         }
-        assert_eq!(TME_SHORT_WIRE_REMAP.len(), 51);
+        assert_eq!(TME_SHORT_WIRE_REMAP.len(), 52);
         // 边界扫描闭合映射：逐行校验并保持计数，防手工增删漂移。
         assert_eq!(BOUNDARY_SCAN_WIRE_REMAP.len(), 63);
         for (internal, wires) in BOUNDARY_SCAN_WIRE_REMAP {
@@ -1678,6 +1682,7 @@ mod tests {
         assert_eq!(tme_short_wire_ident(0x4e63), Some(0x28));
         assert_eq!(tme_short_wire_ident(0x4e86), Some(0x17));
         assert_eq!(tme_short_wire_ident(0x4ea5), Some(0x287));
+        assert_eq!(tme_short_wire_ident(0x4f20), Some(0xa));
     }
 
     #[test]
