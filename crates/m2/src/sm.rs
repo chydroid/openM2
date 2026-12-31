@@ -186,8 +186,11 @@ pub fn sysmsg_frame(fg_color: u8, bg_color: u8, text: &str) -> (MessageHeader, V
 /// 证据（逐字反汇编 `0xbab520..0xbab569`）：命中集合 = `0x4e63..=0x4e6c`、
 /// `0x4e6e`、`0x4ecb..=0x4ecc`、`0x4f0b`、`0x4f2a`；入口 `mov al,1`，命中路径
 /// `xor rax,rax`。注：`m2.md` 原记 `0x4e6d/0x4f0c/0x4f2b` 与反汇编差 1，以本函
-/// 数（即反汇编）为准。该过滤只约束 `1003/1004` 本地分发路径；`SM_RECALL` 等经
-/// `0xd64550` 直发的下行不经此处（其 ident 不在集合内属正常）。
+/// 数（即反汇编）为准。调用点（`0xbab682/0xbab697`）位于本地 `SendMsg` 分发器
+/// `0xbab390`（按 ident 查 `[obj+0xd0]+ident*16+0x84268` 处理表）之前，实参为
+/// `WORD [rbp+0x70]` 即待分发消息的 ident——该预检约束的是 **RM 记录消息的本地
+/// 分发路径**，不适用于客户端 `SM_` 下行帧（`0xd64550` 直发不经此处），故仅作
+/// 据证常量保留，不接入下行编码。
 pub fn bab520_precheck(ident: u16) -> bool {
     let d = u32::from(ident);
     if d >= 0x4ecb {
@@ -362,7 +365,11 @@ mod tests {
         assert_eq!(sysmsg_color_pair_index(3, 5), 3);
         // 所有索引都能落到已取证的配置对上。
         for i in 0..4 {
-            assert!(SYSMSG_COLOR_PAIRS.get(sysmsg_color_pair_index(1, i as u8)).is_some());
+            assert!(
+                SYSMSG_COLOR_PAIRS
+                    .get(sysmsg_color_pair_index(1, i as u8))
+                    .is_some()
+            );
         }
     }
 

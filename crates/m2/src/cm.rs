@@ -364,23 +364,12 @@ pub fn decode_engine_msg_with_payload(
         CM_GROUP_DEL => CmOutcome::Deferred("group-unsupported"),
         // 低 ident 段：状态查询/商铺/宝箱/寄售/叠加合成/个人商店/插件/升级族——
         // 语义据 m2_cm_strings_report.txt 闭合，但引擎无对应子系统，暂不投递。
-        CM_QUERY_STATE
-        | CM_BUY_SHOP_ITEM
-        | CM_BOX_RECEIVE
-        | CM_CONSIGN_SELL
-        | CM_CONSIGN_BUY
-        | CM_CONSIGN_CANCEL
-        | CM_STACK_MERGE
-        | CM_STACK_MERGE_EX
-        | CM_MY_SHOP_QUERY
-        | CM_SHOP_ITEM_UP
-        | CM_SHOP_ITEM_DOWN
-        | CM_SHOP_ITEM_MOVE
-        | CM_SHOP_STALL
-        | CM_BUY_USER_ITEM
-        | CM_SELL_WITHDRAW
-        | CM_USE_PLUGIN
-        | CM_UPGRADE_DLG => CmOutcome::Deferred("subsystem-unsupported"),
+        CM_QUERY_STATE | CM_BUY_SHOP_ITEM | CM_BOX_RECEIVE | CM_CONSIGN_SELL | CM_CONSIGN_BUY
+        | CM_CONSIGN_CANCEL | CM_STACK_MERGE | CM_STACK_MERGE_EX | CM_MY_SHOP_QUERY
+        | CM_SHOP_ITEM_UP | CM_SHOP_ITEM_DOWN | CM_SHOP_ITEM_MOVE | CM_SHOP_STALL
+        | CM_BUY_USER_ITEM | CM_SELL_WITHDRAW | CM_USE_PLUGIN | CM_UPGRADE_DLG => {
+            CmOutcome::Deferred("subsystem-unsupported")
+        }
         // 中段具语义槽位：装备强化/挑战、帮助、饮酒、英雄体系、摆摊、按钮回调、
         // 寻路、RunGate 过滤等，引擎均无对应子系统，暂不投递。
         CM_ITEM_CHALLENGE
