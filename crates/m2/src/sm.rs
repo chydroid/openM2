@@ -164,6 +164,46 @@ pub const SM_ENABLED_AUCTION_ITEM_LIST: u16 = 0x230f;
 /// （`SendGamePetBagItemList 0xc8fe30`）。
 pub const SM_GAME_PET_BAG_ITEM_LIST: u16 = 0x2810;
 
+/// `SM_GROUP_MEMBERS`（`0x29b` = 667）：组队成员列表下行
+/// （`SendGroupMembers 0xbd5d20`）。
+pub const SM_GROUP_MEMBERS: u16 = 0x29b;
+
+/// `SM_EFFECT_IMAGE_LIST_2`（`0x549` = 1353）：特效图片列表下行第二变体
+/// （`SendEffectImageList 0xbcce20` @0xbccf2e）。
+pub const SM_EFFECT_IMAGE_LIST_2: u16 = 0x549;
+
+/// `SM_CLIENT_MODULES_2`（`0x5af` = 1455）：客户端模块列表下行第二变体
+/// （`SendClientModules 0xbcd1e0` @0xbcd348）。
+pub const SM_CLIENT_MODULES_2: u16 = 0x5af;
+
+/// `SM_CUSTOM_MONSTER_CONFIG_2`（`0x22f1` = 8945）：自定义怪物配置下行第二变体
+/// （`SendCustomMonsterConfig 0xbcdd80` @0xbcdea0）。
+pub const SM_CUSTOM_MONSTER_CONFIG_2: u16 = 0x22f1;
+
+/// `SM_CUSTOM_MAGIC_CONFIG_2`（`0x230a` = 8970）：自定义魔法配置下行第二变体
+/// （`SendCustomMagicConfig 0xbce0a0` @0xbce1c0）。
+pub const SM_CUSTOM_MAGIC_CONFIG_2: u16 = 0x230a;
+
+/// `SM_CUSTOM_NPC_CONFIG_2`（`0x230c` = 8972）：自定义 NPC 配置下行第二变体
+/// （`SendCustomNpcConfig 0xbce3c0` @0xbce4e0）。
+pub const SM_CUSTOM_NPC_CONFIG_2: u16 = 0x230c;
+
+/// `SM_CLIENT_ITEM_EFFECT_LIST_2`（`0x230e` = 8974）：客户端物品特效列表下行第二变体
+/// （`SendClientItemEffectList 0xbce6e0` @0xbce800）。
+pub const SM_CLIENT_ITEM_EFFECT_LIST_2: u16 = 0x230e;
+
+/// `SM_UPDATE_GOD_BLESS_2`（`0x22e3` = 8931）：神赐更新下行第二变体
+/// （`SendUpdateGodBless 0xc8ddc0` @0xc8dfaa）。
+pub const SM_UPDATE_GOD_BLESS_2: u16 = 0x22e3;
+
+/// `SM_DEL_FENG_HAO_ITEM_2`（`0x22ed` = 8941）：删除封号物品下行第二变体
+/// （`SendDelFengHaoItem 0xc8e540` @0xc8e8f3）。
+pub const SM_DEL_FENG_HAO_ITEM_2: u16 = 0x22ed;
+
+/// `SM_UPDATE_CUSTOM_ITEMS_2`（`0x298c` = 10636）：自定义物品更新下行第二变体
+/// （`SendUpdateCustomItems 0xc8ef20` @0xc8f24b）。
+pub const SM_UPDATE_CUSTOM_ITEMS_2: u16 = 0x298c;
+
 /// UTF-8 → GBK 字节（链路正文编码；不可映射字符丢弃，与原版宽松行为一致）。
 pub fn gbk_encode(text: &str) -> Vec<u8> {
     let (bytes, _, _) = encoding_rs::GBK.encode(text);
@@ -656,6 +696,65 @@ pub fn update_custom_items_frame(
     list_frame(SM_UPDATE_CUSTOM_ITEM_STATUS, recog, w_a, w_b, w_b, body)
 }
 
+/// `SM_GROUP_MEMBERS`（`0x29b`）头据 `SendGroupMembers 0xbd5d20` @0xbd6169..0xbd6185：
+/// `r9=0→w_a`、`[rsp+0x20]=0→w_b`、`[rsp+0x28]=0→w_c`。
+pub fn group_members_frame(recog: i32, body: &[u8]) -> (MessageHeader, Vec<u8>) {
+    list_frame(SM_GROUP_MEMBERS, recog, 0, 0, 0, body)
+}
+
+/// `SM_EFFECT_IMAGE_LIST_2`（`0x549`）头据 `0xbcce20` @0xbccf2e..0xbccf44：
+/// `r9=0→w_a`、`[rsp+0x20]=0→w_b`、`[rsp+0x28]=si→w_c`。
+pub fn effect_image_list_2_frame(recog: i32, w_c: u16, body: &[u8]) -> (MessageHeader, Vec<u8>) {
+    list_frame(SM_EFFECT_IMAGE_LIST_2, recog, 0, 0, w_c, body)
+}
+
+/// `SM_CLIENT_MODULES_2`（`0x5af`）头据 `0xbcd1e0` @0xbcd348..0xbcd35c：
+/// `r9d=r13d→w_a`、`[rsp+0x20]=ax→w_b`、`[rsp+0x28]=si→w_c`。
+pub fn client_modules_2_frame(
+    recog: i32,
+    w_a: u16,
+    w_b: u16,
+    w_c: u16,
+    body: &[u8],
+) -> (MessageHeader, Vec<u8>) {
+    list_frame(SM_CLIENT_MODULES_2, recog, w_a, w_b, w_c, body)
+}
+
+/// `SM_UPDATE_GOD_BLESS_2`（`0x22e3`）头据 `0xc8ddc0` @0xc8dfaa..0xc8dfe7：
+/// `r8w` 由 `BYTE[rbp+0x47]<<8 | r8w` 组装→recog、`r9d=eax→w_a`、
+/// `[rsp+0x20]=ax→w_b`、`[rsp+0x28]=si→w_c`。
+pub fn update_god_bless_2_frame(
+    recog: i32,
+    w_a: u16,
+    w_b: u16,
+    w_c: u16,
+    body: &[u8],
+) -> (MessageHeader, Vec<u8>) {
+    list_frame(SM_UPDATE_GOD_BLESS_2, recog, w_a, w_b, w_c, body)
+}
+
+/// `SM_DEL_FENG_HAO_ITEM_2`（`0x22ed`）头据 `0xc8e540` @0xc8e8f3..0xc8e917：
+/// `r9d=[rbp+0x48]→w_a`、`[rsp+0x20]=ax→w_b`、`[rsp+0x28]=0→w_c`。
+pub fn del_feng_hao_item_2_frame(
+    recog: i32,
+    w_a: u16,
+    w_b: u16,
+    body: &[u8],
+) -> (MessageHeader, Vec<u8>) {
+    list_frame(SM_DEL_FENG_HAO_ITEM_2, recog, w_a, w_b, 0, body)
+}
+
+/// `SM_UPDATE_CUSTOM_ITEMS_2`（`0x298c`）头据 `0xc8ef20` @0xc8f24b..0xc8f272：
+/// `r9w=[rbp+0x58]→w_a`、`[rsp+0x20]=ax→w_b`、`[rsp+0x28]=ax→w_c`。
+pub fn update_custom_items_2_frame(
+    recog: i32,
+    w_a: u16,
+    w_b: u16,
+    body: &[u8],
+) -> (MessageHeader, Vec<u8>) {
+    list_frame(SM_UPDATE_CUSTOM_ITEMS_2, recog, w_a, w_b, w_b, body)
+}
+
 /// 复刻 `0xbab520` 预过滤（`m2.md` §`0xbab570`）：返回原版 al 值，命中放行
 /// 集合返回 false（0），其余返回 true（1）。
 ///
@@ -963,6 +1062,33 @@ mod tests {
 
         let (h, _) = update_custom_items_frame(0x11223344, 0x12, 0x34, &[]);
         assert_eq!(h.ident, SM_UPDATE_CUSTOM_ITEM_STATUS);
+        assert_eq!((h.w_a, h.w_b, h.w_c), (0x12, 0x34, 0x34));
+    }
+
+    #[test]
+    fn second_variant_frames_match_makemsg_args() {
+        let (h, _) = group_members_frame(0x11223344, &[]);
+        assert_eq!(h.ident, SM_GROUP_MEMBERS);
+        assert_eq!((h.w_a, h.w_b, h.w_c), (0, 0, 0));
+
+        let (h, _) = effect_image_list_2_frame(0x11223344, 0x56, &[]);
+        assert_eq!(h.ident, SM_EFFECT_IMAGE_LIST_2);
+        assert_eq!((h.w_a, h.w_b, h.w_c), (0, 0, 0x56));
+
+        let (h, _) = client_modules_2_frame(0x11223344, 0x12, 0x34, 0x56, &[]);
+        assert_eq!(h.ident, SM_CLIENT_MODULES_2);
+        assert_eq!((h.w_a, h.w_b, h.w_c), (0x12, 0x34, 0x56));
+
+        let (h, _) = update_god_bless_2_frame(0x11223344, 0x12, 0x34, 0x56, &[]);
+        assert_eq!(h.ident, SM_UPDATE_GOD_BLESS_2);
+        assert_eq!((h.w_a, h.w_b, h.w_c), (0x12, 0x34, 0x56));
+
+        let (h, _) = del_feng_hao_item_2_frame(0x11223344, 0x12, 0x34, &[]);
+        assert_eq!(h.ident, SM_DEL_FENG_HAO_ITEM_2);
+        assert_eq!((h.w_a, h.w_b, h.w_c), (0x12, 0x34, 0));
+
+        let (h, _) = update_custom_items_2_frame(0x11223344, 0x12, 0x34, &[]);
+        assert_eq!(h.ident, SM_UPDATE_CUSTOM_ITEMS_2);
         assert_eq!((h.w_a, h.w_b, h.w_c), (0x12, 0x34, 0x34));
     }
 
