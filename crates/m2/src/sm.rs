@@ -535,6 +535,45 @@ pub fn tme_short_wire_ident(internal: u16) -> Option<u16> {
         .map(|(_, wire)| *wire)
 }
 
+/// 边界感知扫描 + 字段级复核已闭合的内部 ident → 线协议 ident 集合
+/// （多分支 handler 只登记出线集合，不臆造单一映射；证据见 `m2.md` §10）。
+///
+/// 证据要点（VA 均为逐字反汇编）：
+/// - `0x70→{0x55b}`（`0xc27c42`）、`0x71→{0x55c}`（`0xc2832c`，帧槽交叉验证）；
+/// - `0x81→{0x577}`（`0xc3a076`）、`0x9b→{0x5c2,0x5c1}`（13 处发送点，
+///   `0xc459b0..0xc47934`）、`0x9c→{0x5c4}`（`0xc4851a`）；
+/// - `0x3e9→{0x3031}`（2 处）、`0x406→{0x2af}`（2 处）、`0x40d→{0x2f4}`
+///   （`0xc12826` 直接 `MakeMsg`）、`0x13fe→{0x2300}`、`0x149f→{0x2830}`、
+///   `0x14ab→{0x283f}`（2 处）、`0x1480→{0x27f5,0x27ea}`（4+1 处）；
+/// - 组队族多分支：`0x3fc→{0x295,0x294,0x2842}`、`0x3fd→{0x298,0x296,0x2842}`、
+///   `0x3fe→{0x299,0x297}`、`0x1473→{0x27e9,0x27e5,0x27e6}`（错误码经 `recog`）。
+pub const BOUNDARY_SCAN_WIRE_REMAP: &[(u16, &[u16])] = &[
+    (0x70, &[0x55b]),
+    (0x71, &[0x55c]),
+    (0x81, &[0x577]),
+    (0x9b, &[0x5c2, 0x5c1]),
+    (0x9c, &[0x5c4]),
+    (0x3e9, &[0x3031]),
+    (0x406, &[0x2af]),
+    (0x40d, &[0x2f4]),
+    (0x13fe, &[0x2300]),
+    (0x1473, &[0x27e9, 0x27e5, 0x27e6]),
+    (0x1480, &[0x27f5, 0x27ea]),
+    (0x149f, &[0x2830]),
+    (0x14ab, &[0x283f]),
+    (0x3fc, &[0x295, 0x294, 0x2842]),
+    (0x3fd, &[0x298, 0x296, 0x2842]),
+    (0x3fe, &[0x299, 0x297]),
+];
+
+/// 按内部 ident 查边界扫描已闭合的线上 ident 集合（仅覆盖上表登记项）。
+pub fn boundary_scan_wire_idents(internal: u16) -> Option<&'static [u16]> {
+    BOUNDARY_SCAN_WIRE_REMAP
+        .iter()
+        .find(|(id, _)| *id == internal)
+        .map(|(_, wires)| *wires)
+}
+
 /// `SysMsg` 颜色配置对（据证：`sysmsg_impl.txt` @0xd6cc61..0xd6cd8d，全局配置区
 /// `0x169d5a8` 内偏移）：(前景色偏移, 背景色偏移) 按提示类别取不同配置对。
 pub const SYSMSG_COLOR_PAIRS: &[(u32, u32)] = &[
@@ -1533,7 +1572,15 @@ mod tests {
             assert_eq!(tme_short_wire_ident(*internal), Some(*wire));
         }
         assert_eq!(TME_SHORT_WIRE_REMAP.len(), 12);
+        // 边界扫描闭合映射：逐行校验并保持计数，防手工增删漂移。
+        assert_eq!(BOUNDARY_SCAN_WIRE_REMAP.len(), 16);
+        for (internal, wires) in BOUNDARY_SCAN_WIRE_REMAP {
+            assert_eq!(boundary_scan_wire_idents(*internal), Some(*wires));
+            assert!(!wires.is_empty());
+        }
         // 未登记项不得臆造映射。
+        assert_eq!(boundary_scan_wire_idents(0x71), Some(&[0x55c][..]));
+        assert_eq!(boundary_scan_wire_idents(0x72), None);
         assert_eq!(tme_short_wire_ident(0x4e50), None);
         assert_eq!(tme_short_wire_ident(0x4e63), None);
         assert_eq!(tme_short_wire_ident(0x4ea5), Some(0x287));
