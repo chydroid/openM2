@@ -509,6 +509,32 @@ pub fn ident_0x4e84_frame(recog: i32, w_a: u16, w_b: u16, w_c: u16) -> (MessageH
     (header, Vec::new())
 }
 
+/// `0x4e00..0x4fff` 区间单一 `0xbaacb0` 直发型 TMethod handler 的已闭合
+/// 「内部 ident → 线上 ident」重映射表（逐字证据与字段来源见 `m2.md` §10）。
+/// 客户端语义未命名，仅登记协议映射，不接线。
+pub const TME_SHORT_WIRE_REMAP: &[(u16, u16)] = &[
+    (0x4ea5, 0x287),
+    (0x4ea6, 0x288),
+    (0x4ea7, 0x289),
+    (0x4ea8, 0x2c9),
+    (0x4eaf, 0x2fa),
+    (0x4eb0, 0x2fb),
+    (0x4eb1, 0x2fc),
+    (0x4ee7, 0x5a6),
+    (0x4fc7, 0x5a7),
+    (0x4fc8, 0x5a8),
+    (0x4ee8, 0x5aa),
+    (0x4ee9, 0x5ac),
+];
+
+/// 按内部 ident 查已闭合的线上 ident（仅覆盖上表登记项）。
+pub fn tme_short_wire_ident(internal: u16) -> Option<u16> {
+    TME_SHORT_WIRE_REMAP
+        .iter()
+        .find(|(id, _)| *id == internal)
+        .map(|(_, wire)| *wire)
+}
+
 /// `SysMsg` 颜色配置对（据证：`sysmsg_impl.txt` @0xd6cc61..0xd6cd8d，全局配置区
 /// `0x169d5a8` 内偏移）：(前景色偏移, 背景色偏移) 按提示类别取不同配置对。
 pub const SYSMSG_COLOR_PAIRS: &[(u32, u32)] = &[
@@ -1497,6 +1523,20 @@ mod tests {
         assert_eq!(h.recog, 0x11223344);
         assert_eq!((h.w_a, h.w_b, h.w_c), (0x1234, 0x5678, 0x9abc));
         assert!(body.is_empty());
+    }
+
+    #[test]
+    fn tme_short_wire_remap_matches_handler_evidence() {
+        // 逐字证据见 m2.md §10：每个 handler 都是单一 0xbaacb0 直发器，
+        // 线上 ident 由 mov ax/dx,imm 给出。
+        for (internal, wire) in TME_SHORT_WIRE_REMAP {
+            assert_eq!(tme_short_wire_ident(*internal), Some(*wire));
+        }
+        assert_eq!(TME_SHORT_WIRE_REMAP.len(), 12);
+        // 未登记项不得臆造映射。
+        assert_eq!(tme_short_wire_ident(0x4e50), None);
+        assert_eq!(tme_short_wire_ident(0x4e63), None);
+        assert_eq!(tme_short_wire_ident(0x4ea5), Some(0x287));
     }
 
     #[test]
