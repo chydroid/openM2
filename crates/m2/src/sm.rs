@@ -37,12 +37,17 @@ pub const SM_RECALL: u16 = 0x320;
 /// [`SM_RECALL`]（`0x320`）。未命中分支出线 `0x326`。
 pub const SM_RECALL_INTERNAL: u16 = 0x4ea1;
 
-/// `SM_HEAR_COLOR`（`0x4ed4`）：听聊天颜色变更下行
-/// （`RefHearMsgColor 0xbab280` 经 `0xd64550` 发送）。
-pub const SM_HEAR_COLOR: u16 = 0x4ed4;
+/// `SM_HEAR_COLOR`（线上 `0x589`）：听聊天颜色变更下行
+/// （`RefHearMsgColor 0xbab280` 经 `0xd64550` 发送，内部 ident `0x4ed4`）。
+pub const SM_HEAR_COLOR: u16 = 0x589;
 
-/// `SM_SYSMSG`（`0x4e66`）：系统提示下行（`SysMsg` 家族经 `0xd62cb0` 直接入队）。
-pub const SM_SYSMSG: u16 = 0x4e66;
+/// 内部 ident `0x4ed4`（`d64550` 生产者侧）；经 handler `0xc5c740` 重映射为线上
+/// [`SM_HEAR_COLOR`]（`0x589`）。
+pub const SM_HEAR_COLOR_INTERNAL: u16 = 0x4ed4;
+
+/// `SM_SYSMSG`（线上 `0x64`）：系统提示下行（`SysMsg` 家族经 `0xd62cb0` 直接入队，
+/// 内部 ident `0x4e66`）。
+pub const SM_SYSMSG: u16 = 0x64;
 
 /// `SM_ADD_MAGIC`（`0xd2` = 210）：学习魔法下行（`SendAddMagic 0xbdde20`）。
 pub const SM_ADD_MAGIC: u16 = 0xd2;
@@ -499,20 +504,24 @@ pub fn sysmsg_color_pair_index(type1: u8, type2: u8) -> usize {
     }
 }
 
-/// 构造 `SM_SYSMSG`（`0x4e66`）系统提示下行：无 recog（r9=0），`w_a`=前景色、
-/// `w_b`=背景色，正文为 GBK 文本。
+/// 构造 `SM_SYSMSG`（线上 `0x64`）系统提示下行：`w_a`=前景色|背景色<<8、
+/// `w_b=0`、`w_c=1`，正文为 GBK 文本。
 ///
 /// 证据（`sysmsg_impl.txt` @0xd6cc46）：`0xd62cb0(rcx=对象, rdx=对象, r8=0x4e66, r9=0,
 /// 栈5=前景色[0x169d5a8+0x8f65]，栈6=背景色[+0x8f66]，栈7=0，栈8=文本指针)`；
 /// 颜色随提示类别取不同配置对（+0x8f67/+0x8f68、+0x8f6f/+0x8f70、+0x8f69/+0x8f6a）。
+/// 经 TMethod handler `0xc53b60` 逐字 `0xc53ba6..0xc53c2d` 重映射出线：
+/// `MakeMsg(dx=0x64, r8=[rec+0x28]→recog, r9=BYTE[rec+0x10]|BYTE[rec+0x18]<<8→w_a,
+/// [rsp+0x20]=WORD[rec+0x8]→w_b, [rsp+0x28]=1→w_c)`；因 `rec+0x8` 来自 `r9=0`，
+/// 故线上 `w_b=0`、`w_c=1`，`recog` 为接收对象指针（OpenM2 无对象指针，恒传 0）。
 pub fn sysmsg_frame(fg_color: u8, bg_color: u8, text: &str) -> (MessageHeader, Vec<u8>) {
     let header = MessageHeader {
         recog: 0,
         param: 0,
         ident: SM_SYSMSG,
-        w_a: u16::from(fg_color),
-        w_b: u16::from(bg_color),
-        w_c: 0,
+        w_a: u16::from(fg_color) | (u16::from(bg_color) << 8),
+        w_b: 0,
+        w_c: 1,
     };
     (header, gbk_encode(text))
 }
@@ -1096,13 +1105,16 @@ mod tests {
     }
 
     #[test]
-    fn sysmsg_header_matches_0xd62cb0_send_args() {
+    fn sysmsg_header_matches_wire_0x64_layout() {
         let (h, body) = sysmsg_frame(0xf2, 0x10, "拒绝");
         assert_eq!(h.ident, SM_SYSMSG);
+        assert_eq!(h.ident, 0x64);
         assert_eq!(h.recog, 0);
-        assert_eq!(h.w_a, 0xf2);
-        assert_eq!(h.w_b, 0x10);
-        assert_eq!((h.param, h.w_c), (0, 0));
+        // 线上 w_a = 前景 | 背景<<8（handler 0xc53b60 @0xc53ba6..0xc53bd4）。
+        assert_eq!(h.w_a, 0xf2 | (0x10 << 8));
+        assert_eq!(h.w_b, 0);
+        assert_eq!(h.w_c, 1);
+        assert_eq!(h.param, 0);
         assert_eq!(body, gbk_encode("拒绝"));
     }
 

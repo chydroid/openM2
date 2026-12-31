@@ -716,8 +716,9 @@ impl CmSessionBridge {
                 }
             }
             EngineEvent::MoveRejected { id, reason } | EngineEvent::ChatRejected { id, reason } => {
-                // 拒绝提示：SM_SYSMSG(0x4e66)（sysmsg_impl.txt @0xd6cc46：0xd62cb0(r8=0x4e66,
-                // r9=0, 栈5=前景色, 栈6=背景色, 栈7=0, 栈8=GBK 文本)）；颜色取默认颜色对 pair0
+                // 拒绝提示：SM_SYSMSG（线上 0x64；sysmsg_impl.txt @0xd6cc46：0xd62cb0(r8=0x4e66,
+                // r9=0, 栈5=前景色, 栈6=背景色, 栈7=0, 栈8=GBK 文本)，经 handler 0xc53b60
+                // 重映射出线：w_a=前景|背景<<8、w_b=0、w_c=1）；颜色取默认颜色对 pair0
                 // （全内存 dump 实测 [0x169d5a8+0x8f65/0x8f66] = (0xdb, 0xff)）。
                 if let Some(h) = self.session_for_entity(*id) {
                     let (fg, bg) = crate::sm::DEFAULT_SYSMSG_COLORS[0];
@@ -1463,8 +1464,11 @@ mod tests {
             let frame = rx.try_recv().expect("rejected hint frame");
             let down = openm2_proto::MessageHeader::from_bytes(&frame[20..36]).unwrap();
             assert_eq!(down.ident, crate::sm::SM_SYSMSG);
+            assert_eq!(down.ident, 0x64);
             let (fg, bg) = crate::sm::DEFAULT_SYSMSG_COLORS[0];
-            assert_eq!((down.w_a, down.w_b), (fg as u16, bg as u16));
+            assert_eq!(down.w_a, fg as u16 | ((bg as u16) << 8));
+            assert_eq!(down.w_b, 0);
+            assert_eq!(down.w_c, 1);
             assert_eq!(&frame[36..], crate::sm::gbk_encode(reason).as_slice());
         }
         assert!(
