@@ -190,6 +190,76 @@ pub const CM_AUTO_ONLINE: u16 = 5115; // 0x13fb @0xc5d780 @StopAutoOnline/@Start
 pub const CM_UP_HORSE_EX: u16 = 5122; // 0x1402 @0xc79f70 @UpHorse
 pub const CM_STORAGE_DEL_EX: u16 = 5123; // 0x1403 @0xc0ec20 仓库->人物背包/开锁改密
 pub const CM_STORAGE_ADD_EX: u16 = 5124; // 0x1404 @0xc102b0 人物背包->仓库
+/// 尾段具名子系统槽位（`m2_cm_strings_report.txt` + `m2_cm_table.txt` 双证，均 Deferred）。
+pub const CM_OPEN_STORAGE: u16 = 5125; // 0x1405 @0xc10090 @OpenStoratge
+pub const CM_BAG_REFRESH: u16 = 5126; // 0x1406 @0xc1a840 包裹刷新成功
+pub const CM_TIMED_ITEM_TAKE_ON: u16 = 5219; // 0x1463 @0xc73810 限时物品穿戴
+pub const CM_TIMED_ITEM_TAKE_OFF: u16 = 5220; // 0x1464 @0xc76780 限时物品卸下
+pub const CM_CLOSED_CUSTOM_ITEM_CLICK: u16 = 5221; // 0x1465 @0xc77c90 @ClosedCustomItemClick
+pub const CM_GUILD_JOIN_EX: u16 = 5228; // 0x146c @0xc12f40 @JoinGuild
+pub const CM_GUILD_JOIN_APPLY: u16 = 5235; // 0x1473 @0xc14a20 行会满员/申请加入
+pub const CM_GUILD_JOIN_REJECT: u16 = 5236; // 0x1474 @0xc157b0 申请加入被拒绝
+pub const CM_GUILD_KICK: u16 = 5247; // 0x147f @0xc15b20 @DelGuildMemBefore/@ExitGuild
+pub const CM_NUMBER_BUTTON_CLICK: u16 = 5253; // 0x1485 @0xc61ff0 @NumberButtonClick
+pub const CM_SLAVE_TARGET: u16 = 5254; // 0x1486 @0xc4dbe0 ClientSlaveTarget
+pub const CM_PET_RECALL: u16 = 5259; // 0x148b @0xc35f70 @GamePetRetake/@GamePetRecall
+pub const CM_PET_RETAKE: u16 = 5261; // 0x148d @0xc369a0 @GamePetRetake
+pub const CM_PET_BAG_ADD: u16 = 5262; // 0x148e @0xc37f50 物品禁止放入宠物背包
+pub const CM_PET_BAG_STACK: u16 = 5264; // 0x1490 @0xc38490 宠物背包叠加
+pub const CM_PET_ADD_MAGIC: u16 = 5265; // 0x1491 @0xc37110 @GamePetAddMagic
+pub const CM_VERIFY_FAIL: u16 = 5270; // 0x1496 @0xc7a300 @VerifyFail
+pub const CM_VERIFY_REFRESH: u16 = 5271; // 0x1497 @0xc7a460 刷新验证码
+pub const CM_CHECK_PLUGIN: u16 = 5274; // 0x149a @0xc35bc0 @CheckPlugin
+pub const CM_MOBILE_VERIFY_SEND: u16 = 5275; // 0x149b @0xc7a930 @MobileVerifyCodeInterval
+pub const CM_MOBILE_VERIFY_OK: u16 = 5276; // 0x149c @0xc7ab30 @MobileVerifyCodeOK
+pub const CM_AUCTION_BROADCAST: u16 = 5281; // 0x14a1 @0xc7b7f0 拍卖行广播扣费
+pub const CM_AUCTION_ADD: u16 = 5282; // 0x14a2 @0xc7c290 拍卖行上架
+pub const CM_AUCTION_RETRIEVE: u16 = 5285; // 0x14a5 @0xc7d440 @BeginRetrievedAuctionItem
+/// 字符串报告中有明确子系统/脚本语义的剩余槽位（`m2_cm_strings_report.txt` 双证，均 Deferred）。
+pub const CM_BAG_REFRESH_81: u16 = 81; // 0x51 @0xc1a3e0 包裹刷新成功
+pub const CM_BOX_KEY_QUERY: u16 = 99; // 0x63 @0xc208b0 %key/%box
+pub const CM_ITEM_COMPOSE: u16 = 107; // 0x6b @0xc25460 源物品/新物品
+pub const CM_ITEM_EXCHANGE: u16 = 108; // 0x6c @0xc25940 源物品
+pub const CM_OPERATION_BLOCKED: u16 = 110; // 0x6e @0xc26710 当前无法进行此操作
+pub const CM_PERSONAL_SHOP_ADD: u16 = 113; // 0x71 @0xc27d20 临时数据模式下禁用个人商店
+pub const CM_OPERATION_BLOCKED_122: u16 = 122; // 0x7a @0xc26550 当前无法进行此操作
+pub const CM_COMMAND_BLOCKED: u16 = 1009; // 0x3f1 @0xc1aa40 禁止使用此命令
+pub const CM_OPEN_SNDA_CASKET: u16 = 5005; // 0x138d @0xc63570 @OpenSndacasket
+pub const CM_TAKE_ON_OFF_5007: u16 = 5007; // 0x138f @0xc63710 @BeginTakeOff/@BeginTakeOn
+pub const CM_TAKE_OFF_5008: u16 = 5008; // 0x1390 @0xc65870 @BeginTakeOff/@TakeOff
+pub const CM_HERO_TAKE_ON_OFF_5010: u16 = 5010; // 0x1392 @0xc669e0 @HeroBeginTakeOff
+pub const CM_HERO_TAKE_OFF_5011: u16 = 5011; // 0x1393 @0xc68e10 @HeroBeginTakeOff
+pub const CM_SKILL_LEVEL_EX: u16 = 5017; // 0x1399 @0xc785e0 @SkillLevelEx
+pub const CM_HERO_SKILL_LEVEL_EX: u16 = 5018; // 0x139a @0xc786d0 @HeroSkillLevelEx
+pub const CM_GODBLESS_ITEM_CLICK: u16 = 5109; // 0x13f5 @0xc6b130 @GodBlessItemClick
+pub const CM_TAKE_ON_OFF_5110: u16 = 5110; // 0x13f6 @0xc6e000 @BeginTakeOff/@BeginTakeOn
+pub const CM_TAKE_ON_OFF_5111: u16 = 5111; // 0x13f7 @0xc72220 @BeginTakeOff/@BeginTakeOn
+pub const CM_ACTION_LOG_CLICK: u16 = 5113; // 0x13f9 @0xc77f20 @ActionLogClick
+pub const CM_REMOVE_STONE_ITEM: u16 = 5118; // 0x13fe @0xc79460 @RemoveStoneItem
+pub const CM_QUERY_DB_ITEM_IDX: u16 = 5119; // 0x13ff @0xc7a050 非法请求查询数据库物品Idx
+pub const CM_AUCTION_DISABLED: u16 = 5284; // 0x14a4 @0xc7d110 临时数据模式下禁用拍卖
+pub const CM_AUCTION_CROSS_REGION: u16 = 5286; // 0x14a6 @0xc7de90 跨区时禁用拍卖
+pub const CM_TIMED_ITEM_NOTICE: u16 = 5291; // 0x14ab @0xc82050 限时物品开始计时
+pub const CM_GUARDIAN_LEVEL_CLICK: u16 = 5292; // 0x14ac @0xc82a30 @GuardinaLevelClick1/2
+pub const CM_TEAM_INVITE_REPLY: u16 = 5293; // 0x14ad @0xc82b30 组队失败/未响应/已加入队伍
+pub const CM_CUSTOM_BUTTON_CLICK: u16 = 5308; // 0x14bc @0xc83200 @CustomButtonClick
+pub const CM_DLG_BUTTON_CLICK: u16 = 5311; // 0x14bf @0xc836e0 @DlgButtonClick
+pub const CM_ITEM_DISAPPEAR: u16 = 5312; // 0x14c0 @0xc38a70 低于指定价格/丢弃消失
+pub const CM_CLOSED_BAG_ITEM_CLICK: u16 = 5313; // 0x14c1 @0xc837c0 @ClosedBagItemClick
+pub const CM_ARR_BUTTON_CLICK: u16 = 5315; // 0x14c3 @0xc620f0 @ArrButtonClick
+pub const CM_CLIENT_BUFF_CLICK: u16 = 5316; // 0x14c4 @0xc621e0 @ClientBuffClick
+pub const CM_ARR_BUFF_CLICK: u16 = 5317; // 0x14c5 @0xc622d0 @ArrBuffClick
+pub const CM_BEFORE_PLAYER_SELLING: u16 = 5324; // 0x14cc @0xc83d50 @BeforePlayerSelling
+pub const CM_PLAYER_SELL_REJECT: u16 = 5325; // 0x14cd @0xc847d0 拒绝了你的角色出售委托请求
+pub const CM_QUERY_SELL_PLAYER_INFO: u16 = 5331; // 0x14d3 @0xc85ca0 ClientQuerySellPlayerInfo
+pub const CM_BEGIN_BUY_USER: u16 = 5332; // 0x14d4 @0xc89790 @BeginBuyUser
+pub const CM_GAME_PET_SELECT: u16 = 5334; // 0x14d6 @0xc8a0f0 @GamePetSelect
+pub const CM_STDMODE_SHOW: u16 = 5335; // 0x14d7 @0xc8a200 @StdmodeShow
+pub const CM_COLLECT_MON: u16 = 5336; // 0x14d8 @0xc8aef0 @CollectMon
+pub const CM_CLIENT_CLOSE: u16 = 5338; // 0x14da @0xc8b300 DoClientClose
+pub const CM_SHOP_GAIN_ITEM: u16 = 9002; // 0x232a @0xc1ba40 获得购买商铺物品
+pub const CM_BEGIN_GIVE_SHOP_ITEM: u16 = 9006; // 0x232e @0xc1dcf0 @BeginGiveShopItem
+pub const CM_ACTIVE_TITLE_UPDATE: u16 = 20063; // 0x4e5f @0xc556a0 @ActiveTitle_
 
 /// `CM_` 上行消息映射结果。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -364,6 +434,76 @@ pub fn decode_engine_msg_with_payload(
         | CM_UP_HORSE_EX
         | CM_STORAGE_DEL_EX
         | CM_STORAGE_ADD_EX => CmOutcome::Deferred("subsystem-unsupported"),
+        // 尾段具名槽位：仓库开启/包裹刷新/限时物品/行会申请/宠物/验证码/拍卖行等。
+        CM_OPEN_STORAGE
+        | CM_BAG_REFRESH
+        | CM_TIMED_ITEM_TAKE_ON
+        | CM_TIMED_ITEM_TAKE_OFF
+        | CM_CLOSED_CUSTOM_ITEM_CLICK
+        | CM_GUILD_JOIN_EX
+        | CM_GUILD_JOIN_APPLY
+        | CM_GUILD_JOIN_REJECT
+        | CM_GUILD_KICK
+        | CM_NUMBER_BUTTON_CLICK
+        | CM_SLAVE_TARGET
+        | CM_PET_RECALL
+        | CM_PET_RETAKE
+        | CM_PET_BAG_ADD
+        | CM_PET_BAG_STACK
+        | CM_PET_ADD_MAGIC
+        | CM_VERIFY_FAIL
+        | CM_VERIFY_REFRESH
+        | CM_CHECK_PLUGIN
+        | CM_MOBILE_VERIFY_SEND
+        | CM_MOBILE_VERIFY_OK
+        | CM_AUCTION_BROADCAST
+        | CM_AUCTION_ADD
+        | CM_AUCTION_RETRIEVE => CmOutcome::Deferred("subsystem-unsupported"),
+        // 字符串报告具语义的剩余槽位：合成/个人商店/脚本按钮/宝石/寄售/商铺/称号等。
+        CM_BAG_REFRESH_81
+        | CM_BOX_KEY_QUERY
+        | CM_ITEM_COMPOSE
+        | CM_ITEM_EXCHANGE
+        | CM_OPERATION_BLOCKED
+        | CM_PERSONAL_SHOP_ADD
+        | CM_OPERATION_BLOCKED_122
+        | CM_COMMAND_BLOCKED
+        | CM_OPEN_SNDA_CASKET
+        | CM_TAKE_ON_OFF_5007
+        | CM_TAKE_OFF_5008
+        | CM_HERO_TAKE_ON_OFF_5010
+        | CM_HERO_TAKE_OFF_5011
+        | CM_SKILL_LEVEL_EX
+        | CM_HERO_SKILL_LEVEL_EX
+        | CM_GODBLESS_ITEM_CLICK
+        | CM_TAKE_ON_OFF_5110
+        | CM_TAKE_ON_OFF_5111
+        | CM_ACTION_LOG_CLICK
+        | CM_REMOVE_STONE_ITEM
+        | CM_QUERY_DB_ITEM_IDX
+        | CM_AUCTION_DISABLED
+        | CM_AUCTION_CROSS_REGION
+        | CM_TIMED_ITEM_NOTICE
+        | CM_GUARDIAN_LEVEL_CLICK
+        | CM_TEAM_INVITE_REPLY
+        | CM_CUSTOM_BUTTON_CLICK
+        | CM_DLG_BUTTON_CLICK
+        | CM_ITEM_DISAPPEAR
+        | CM_CLOSED_BAG_ITEM_CLICK
+        | CM_ARR_BUTTON_CLICK
+        | CM_CLIENT_BUFF_CLICK
+        | CM_ARR_BUFF_CLICK
+        | CM_BEFORE_PLAYER_SELLING
+        | CM_PLAYER_SELL_REJECT
+        | CM_QUERY_SELL_PLAYER_INFO
+        | CM_BEGIN_BUY_USER
+        | CM_GAME_PET_SELECT
+        | CM_STDMODE_SHOW
+        | CM_COLLECT_MON
+        | CM_CLIENT_CLOSE
+        | CM_SHOP_GAIN_ITEM
+        | CM_BEGIN_GIVE_SHOP_ITEM
+        | CM_ACTIVE_TITLE_UPDATE => CmOutcome::Deferred("subsystem-unsupported"),
         CM_SAY => {
             // 1037 handler（0xc12300）：正文为 GBK 文本，位于消息头之后的负载。
             let text = crate::sm::gbk_decode(payload);
@@ -617,6 +757,104 @@ mod tests {
             decode_engine_msg(EntityId(7), &hdr(CM_SCRIPT_QUERY, 0, 0, 0), 1234),
             CmOutcome::Deferred("script-query-unsupported")
         );
+    }
+
+    #[test]
+    fn string_evidenced_misc_slots_map_to_deferred() {
+        // 字符串报告具明确子系统/脚本语义的槽位（合成/个人商店/按钮脚本/宝石/
+        // 寄售/商铺/称号等，m2_cm_strings_report.txt 双证），引擎无对应子系统。
+        const IDS: &[u16] = &[
+            CM_BAG_REFRESH_81,
+            CM_BOX_KEY_QUERY,
+            CM_ITEM_COMPOSE,
+            CM_ITEM_EXCHANGE,
+            CM_OPERATION_BLOCKED,
+            CM_PERSONAL_SHOP_ADD,
+            CM_OPERATION_BLOCKED_122,
+            CM_COMMAND_BLOCKED,
+            CM_OPEN_SNDA_CASKET,
+            CM_TAKE_ON_OFF_5007,
+            CM_TAKE_OFF_5008,
+            CM_HERO_TAKE_ON_OFF_5010,
+            CM_HERO_TAKE_OFF_5011,
+            CM_SKILL_LEVEL_EX,
+            CM_HERO_SKILL_LEVEL_EX,
+            CM_GODBLESS_ITEM_CLICK,
+            CM_TAKE_ON_OFF_5110,
+            CM_TAKE_ON_OFF_5111,
+            CM_ACTION_LOG_CLICK,
+            CM_REMOVE_STONE_ITEM,
+            CM_QUERY_DB_ITEM_IDX,
+            CM_AUCTION_DISABLED,
+            CM_AUCTION_CROSS_REGION,
+            CM_TIMED_ITEM_NOTICE,
+            CM_GUARDIAN_LEVEL_CLICK,
+            CM_TEAM_INVITE_REPLY,
+            CM_CUSTOM_BUTTON_CLICK,
+            CM_DLG_BUTTON_CLICK,
+            CM_ITEM_DISAPPEAR,
+            CM_CLOSED_BAG_ITEM_CLICK,
+            CM_ARR_BUTTON_CLICK,
+            CM_CLIENT_BUFF_CLICK,
+            CM_ARR_BUFF_CLICK,
+            CM_BEFORE_PLAYER_SELLING,
+            CM_PLAYER_SELL_REJECT,
+            CM_QUERY_SELL_PLAYER_INFO,
+            CM_BEGIN_BUY_USER,
+            CM_GAME_PET_SELECT,
+            CM_STDMODE_SHOW,
+            CM_COLLECT_MON,
+            CM_CLIENT_CLOSE,
+            CM_SHOP_GAIN_ITEM,
+            CM_BEGIN_GIVE_SHOP_ITEM,
+            CM_ACTIVE_TITLE_UPDATE,
+        ];
+        for ident in IDS {
+            assert_eq!(
+                decode_engine_msg(EntityId(7), &hdr(*ident, 0, 0, 0), 1234),
+                CmOutcome::Deferred("subsystem-unsupported"),
+                "{ident:#x} should be deferred"
+            );
+        }
+    }
+
+    #[test]
+    fn tail_ident_subsystem_slots_map_to_deferred() {
+        // 据证为仓库/限时物品/行会申请/宠物/验证码/拍卖行槽位
+        //（m2_cm_strings_report.txt + m2_cm_table.txt 双证），引擎无对应子系统。
+        const IDS: &[u16] = &[
+            CM_OPEN_STORAGE,
+            CM_BAG_REFRESH,
+            CM_TIMED_ITEM_TAKE_ON,
+            CM_TIMED_ITEM_TAKE_OFF,
+            CM_CLOSED_CUSTOM_ITEM_CLICK,
+            CM_GUILD_JOIN_EX,
+            CM_GUILD_JOIN_APPLY,
+            CM_GUILD_JOIN_REJECT,
+            CM_GUILD_KICK,
+            CM_NUMBER_BUTTON_CLICK,
+            CM_SLAVE_TARGET,
+            CM_PET_RECALL,
+            CM_PET_RETAKE,
+            CM_PET_BAG_ADD,
+            CM_PET_BAG_STACK,
+            CM_PET_ADD_MAGIC,
+            CM_VERIFY_FAIL,
+            CM_VERIFY_REFRESH,
+            CM_CHECK_PLUGIN,
+            CM_MOBILE_VERIFY_SEND,
+            CM_MOBILE_VERIFY_OK,
+            CM_AUCTION_BROADCAST,
+            CM_AUCTION_ADD,
+            CM_AUCTION_RETRIEVE,
+        ];
+        for ident in IDS {
+            assert_eq!(
+                decode_engine_msg(EntityId(7), &hdr(*ident, 0, 0, 0), 1234),
+                CmOutcome::Deferred("subsystem-unsupported"),
+                "{ident:#x} should be deferred"
+            );
+        }
     }
 
     #[test]
