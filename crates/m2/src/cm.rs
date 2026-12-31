@@ -68,9 +68,10 @@ pub const CM_EQUIP: u16 = 1003;
 pub const CM_DROP: u16 = 1000;
 /// `CM_TURN`（`0x40d+1` 前的 3011）：转向/移动变体（`@Walk`，handler `0xbeee10`）。
 ///
-/// 槽位已由 `tmethod` 表钉死；handler 读 `rec+0x10/+0x18/+0x30`（`m2.md` §171），
-/// 与 3010 的方向字段（`rec+0x8`）不同路，其内部 `0x6e` 发送点参数（r8=0、r9w=1、
-/// 栈全零）与 SM_MOVE 布局不符，Turn 下行编码未闭合，暂不投递。
+/// 槽位已由 `tmethod` 表钉死；handler 读 `rec+0x10/+0x18/+0x30`（`m2.md` §4）。
+/// 下行链路已逐字闭合（`m2.md` §4）：主下行帧经通用直发器 `0xbaacb0` 发出
+/// `0x6e(recog=0xbc6d00 标志位域, w_a=1, w_b=1, w_c=0)`，与 `SM_MOVE` 广播帧
+/// （`w_c=方向`）布局不同——方向不经该帧下发，故 Turn 仍不投递引擎。
 pub const CM_TURN: u16 = 3011;
 /// `CM_MOUNT_RUN`（`0xbc5`）：马上跑（handler `0xbf1360`，`[马跑步超速]`，见 `m2.md` §173）。
 ///
@@ -353,8 +354,8 @@ pub fn decode_engine_msg_with_payload(
         CM_NPC_INPUT => CmOutcome::Deferred("npc-dialog-unsupported"),
         CM_SCRIPT_QUERY => CmOutcome::Deferred("script-query-unsupported"),
         CM_TURN => {
-            // handler 0xbeee10 读 rec+0x10/+0x18/+0x30，字段到 w_a=5 内嵌头的映射
-            // 未闭合（与 3010 的 rec+0x8 方向不同路），暂不投递。
+            // 下行链路已闭合（m2.md §4）：主下行帧 0x6e(recog=标志位域, w_a=1,
+            // w_b=1, w_c=0) 不携带方向，与 SM_MOVE 广播帧布局不同，暂不投递。
             CmOutcome::Deferred("turn-field-mapping-unverified")
         }
         CM_MOUNT_RUN => CmOutcome::Deferred("mount-run-unsupported"),
