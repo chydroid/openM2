@@ -89,6 +89,17 @@ pub const CM_NPC_INPUT: u16 = 1011;
 ///
 /// 据证不是普通聊天（`m2.md` §175），暂不投递。
 pub const CM_SCRIPT_QUERY: u16 = 3030;
+/// `CM_GROUP_CLOSE`（`0x3fa`）：退出编队（handler `0xc097c0`，`@GroupClose`）。
+///
+/// 组体系功能，引擎无组队系统，暂不投递。
+pub const CM_GROUP_CLOSE: u16 = 1018;
+/// `CM_GROUP_START`（`0x3fc`）：创建/加入组队（handler `0xc09990`，
+/// `@StartGroup`/`@GroupCreate`）。
+pub const CM_GROUP_START: u16 = 1020;
+/// `CM_GROUP_ADD`（`0x3fd`）：邀请入队（handler `0xc09f70`，`@GroupAddMember`）。
+pub const CM_GROUP_ADD: u16 = 1021;
+/// `CM_GROUP_DEL`（`0x3fe`）：移出队伍（handler `0xc0a520`，`@GroupDelMember`）。
+pub const CM_GROUP_DEL: u16 = 1022;
 
 /// `CM_` 上行消息映射结果。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -187,6 +198,10 @@ pub fn decode_engine_msg_with_payload(
             CmOutcome::Deferred("turn-field-mapping-unverified")
         }
         CM_MOUNT_RUN => CmOutcome::Deferred("mount-run-unsupported"),
+        CM_GROUP_CLOSE => CmOutcome::Deferred("group-unsupported"),
+        CM_GROUP_START => CmOutcome::Deferred("group-unsupported"),
+        CM_GROUP_ADD => CmOutcome::Deferred("group-unsupported"),
+        CM_GROUP_DEL => CmOutcome::Deferred("group-unsupported"),
         CM_SAY => {
             // 1037 handler（0xc12300）：正文为 GBK 文本，位于消息头之后的负载。
             let text = crate::sm::gbk_decode(payload);
@@ -440,6 +455,19 @@ mod tests {
             decode_engine_msg(EntityId(7), &hdr(CM_SCRIPT_QUERY, 0, 0, 0), 1234),
             CmOutcome::Deferred("script-query-unsupported")
         );
+    }
+
+    #[test]
+    fn group_slots_map_to_deferred() {
+        // 据证为组队消息（@GroupClose/@StartGroup/@GroupAddMember/@GroupDelMember），
+        // 引擎无组队系统，不投递（m2_cm_strings_report.txt / m2.md §4）。
+        for ident in [CM_GROUP_CLOSE, CM_GROUP_START, CM_GROUP_ADD, CM_GROUP_DEL] {
+            assert_eq!(
+                decode_engine_msg(EntityId(7), &hdr(ident, 0, 0, 0), 1234),
+                CmOutcome::Deferred("group-unsupported"),
+                "{ident:#x} should be deferred"
+            );
+        }
     }
 
     #[test]
