@@ -94,14 +94,21 @@ pub const CM_NPC_INPUT: u16 = 1011;
 pub const CM_SCRIPT_QUERY: u16 = 3030;
 /// `CM_GROUP_CLOSE`（`0x3fa`）：退出编队（handler `0xc097c0`，`@GroupClose`）。
 ///
+/// `0xc097c0` 为 `ret` 桩；真实状态更新体 `0xc097d0..0xc098ec` 无发送点。
 /// 组体系功能，引擎无组队系统，暂不投递。
 pub const CM_GROUP_CLOSE: u16 = 1018;
 /// `CM_GROUP_START`（`0x3fc`）：创建/加入组队（handler `0xc09990`，
 /// `@StartGroup`/`@GroupCreate`）。
+///
+/// 据证出线集合 `{0x295,0x294,0x2842}`（多分支，m2.md §10），分支条件未闭合。
 pub const CM_GROUP_START: u16 = 1020;
 /// `CM_GROUP_ADD`（`0x3fd`）：邀请入队（handler `0xc09f70`，`@GroupAddMember`）。
+///
+/// 据证出线集合 `{0x298,0x296,0x2842}`（多分支，m2.md §10），分支条件未闭合。
 pub const CM_GROUP_ADD: u16 = 1021;
 /// `CM_GROUP_DEL`（`0x3fe`）：移出队伍（handler `0xc0a520`，`@GroupDelMember`）。
+///
+/// 据证出线集合 `{0x299,0x297}`（多分支，m2.md §10），分支条件未闭合。
 pub const CM_GROUP_DEL: u16 = 1022;
 /// `CM_QUERY_STATE`（`0x52`）：状态查询族（handler `0xc19f60`，
 /// `@QueryUserState`/`@QueryUserHeroState`/`@QueryPlayMonsterState`）。
