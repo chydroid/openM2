@@ -448,6 +448,26 @@ pub fn ident_0x4f0a_frame(
     (header, body.to_vec())
 }
 
+/// `0x4eea`（内部 ident）的下行编码：出线为**线上 `0x5b1`（1457）**。
+///
+/// 证据（`m2.md` §10）：注册槽 `obj+0xd3108` → handler `0xc5d370`
+/// （注册点 `0xbbdced`/`0xbbdcfc`）；处理器仅 12 条指令，逐字
+/// `0xc5d374..0xc5d398`：`mov ax,0x5b1`、`r8=[rec+0x10]`（recog）、
+/// `xor r9,r9`（w_a=0）、`[rsp+0x20]=0`（w_b=0）、`[rsp+0x28]=0`（w_c=0）、
+/// `rdx=[rec+0x40]`（正文指针）→ `call 0xbaacb0`。
+/// 客户端语义未命名，**不接线**。
+pub fn ident_0x4eea_frame(recog: i32, body: &[u8]) -> (MessageHeader, Vec<u8>) {
+    let header = MessageHeader {
+        recog,
+        param: 0,
+        ident: 0x5b1,
+        w_a: 0,
+        w_b: 0,
+        w_c: 0,
+    };
+    (header, body.to_vec())
+}
+
 /// `SysMsg` 颜色配置对（据证：`sysmsg_impl.txt` @0xd6cc61..0xd6cd8d，全局配置区
 /// `0x169d5a8` 内偏移）：(前景色偏移, 背景色偏移) 按提示类别取不同配置对。
 pub const SYSMSG_COLOR_PAIRS: &[(u32, u32)] = &[
@@ -1404,6 +1424,16 @@ mod tests {
                     .is_some()
             );
         }
+    }
+
+    #[test]
+    fn ident_0x4eea_frame_matches_c5d370_handler() {
+        // handler 0xc5d370：线上 0x5b1，recog=[rec+0x10]，w_a=w_b=w_c=0，正文 [rec+0x40]。
+        let (h, body) = ident_0x4eea_frame(0x11223344, &[1, 2, 3]);
+        assert_eq!(h.ident, 0x5b1);
+        assert_eq!(h.recog, 0x11223344);
+        assert_eq!((h.w_a, h.w_b, h.w_c), (0, 0, 0));
+        assert_eq!(body, vec![1, 2, 3]);
     }
 
     #[test]
