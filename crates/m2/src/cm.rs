@@ -376,9 +376,10 @@ pub fn decode_engine_msg_with_payload(
         CM_NPC_INPUT => CmOutcome::Deferred("npc-dialog-unsupported"),
         CM_SCRIPT_QUERY => CmOutcome::Deferred("script-query-unsupported"),
         CM_TURN => {
-            // 下行链路已闭合（m2.md §4）：主下行帧 0x6e(recog=标志位域, w_a=1,
-            // w_b=1, w_c=0) 不携带方向，与 SM_MOVE 广播帧布局不同，暂不投递。
-            CmOutcome::Deferred("turn-field-mapping-unverified")
+            // 上行字段 rec+0x30/0x34 与主下行帧 0x6e(recog=标志位域, w_a=1,
+            // w_b=1, w_c=0) 均已逐字闭合（m2.md §4）；方向不经此帧下发，
+            // 引擎无对应状态同步，保守不投递。
+            CmOutcome::Deferred("turn-downlink-no-direction")
         }
         CM_MOUNT_RUN => CmOutcome::Deferred("mount-run-unsupported"),
         CM_GROUP_CLOSE => CmOutcome::Deferred("group-unsupported"),
@@ -1055,10 +1056,11 @@ mod tests {
 
     #[test]
     fn turn_and_mount_run_slots_map_to_deferred() {
-        // 槽位已据 tmethod/m2.md 钉死，但字段映射/系统支持未闭合 -> Deferred 不投递。
+        // 槽位已据 tmethod/m2.md 钉死，上行字段已逐字闭合，但主下行帧不携带
+        // 方向、引擎无状态同步 -> Deferred 不投递。
         assert_eq!(
             decode_engine_msg(EntityId(7), &hdr(CM_TURN, 120, 3, 88), 1234),
-            CmOutcome::Deferred("turn-field-mapping-unverified")
+            CmOutcome::Deferred("turn-downlink-no-direction")
         );
         assert_eq!(
             decode_engine_msg(EntityId(7), &hdr(CM_MOUNT_RUN, 120, 3, 88), 1234),
