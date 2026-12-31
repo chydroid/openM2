@@ -260,7 +260,7 @@ pub const CM_COLLECT_MON: u16 = 5336; // 0x14d8 @0xc8aef0 @CollectMon
 pub const CM_CLIENT_CLOSE: u16 = 5338; // 0x14da @0xc8b300 DoClientClose
 pub const CM_SHOP_GAIN_ITEM: u16 = 9002; // 0x232a @0xc1ba40 获得购买商铺物品
 pub const CM_BEGIN_GIVE_SHOP_ITEM: u16 = 9006; // 0x232e @0xc1dcf0 @BeginGiveShopItem
-pub const CM_ACTIVE_TITLE_UPDATE: u16 = 20063; // 0x4e5f @0xc556a0 @ActiveTitle_
+pub const CM_ACTIVE_TITLE_UPDATE: u16 = 20063; // 0x4e5f @0xc556a0 @ActiveTitle_（响应线上 ident 0x33，见 m2.md §10）
 
 /// `CM_` 上行消息映射结果。
 #[derive(Debug, Clone, PartialEq, Eq)]
