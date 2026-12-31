@@ -100,6 +100,71 @@ pub const CM_GROUP_START: u16 = 1020;
 pub const CM_GROUP_ADD: u16 = 1021;
 /// `CM_GROUP_DEL`（`0x3fe`）：移出队伍（handler `0xc0a520`，`@GroupDelMember`）。
 pub const CM_GROUP_DEL: u16 = 1022;
+/// `CM_QUERY_STATE`（`0x52`）：状态查询族（handler `0xc19f60`，
+/// `@QueryUserState`/`@QueryUserHeroState`/`@QueryPlayMonsterState`）。
+pub const CM_QUERY_STATE: u16 = 82;
+/// `CM_BUY_SHOP_ITEM`（`0x5f`）：商铺购买（handler `0xc1ace0`，`@BuyShopItem`、
+/// 「购买商铺物品-扣费」）。
+pub const CM_BUY_SHOP_ITEM: u16 = 95;
+/// `CM_BOX_RECEIVE`（`0x65`）：宝箱奖励领取（handler `0xc21090`，`@GetBoxsItem`、
+/// 「恭喜：获得经验值:%d」）。
+pub const CM_BOX_RECEIVE: u16 = 101;
+/// `CM_CONSIGN_SELL`（`0x66`）：出售元宝寄售物品（handler `0xc224f0`）。
+pub const CM_CONSIGN_SELL: u16 = 102;
+/// `CM_CONSIGN_BUY`（`0x67`）：购买元宝寄售物品（handler `0xc23120`）。
+pub const CM_CONSIGN_BUY: u16 = 103;
+/// `CM_CONSIGN_CANCEL`（`0x68`）：取消/取回元宝寄售（handler `0xc23b50`）。
+pub const CM_CONSIGN_CANCEL: u16 = 104;
+/// `CM_STACK_MERGE`（`0x69`）：物品叠加（handler `0xc24290`，「叠加源减数量」）。
+pub const CM_STACK_MERGE: u16 = 105;
+/// `CM_STACK_MERGE_EX`（`0x6a`）：叠加变体（handler `0xc24a70`，含「新物品」分支）。
+pub const CM_STACK_MERGE_EX: u16 = 106;
+/// `CM_MY_SHOP_QUERY`（`0x6d`）：个人商店查询（handler `0xc25ca0`，`@QueryMyShopFail`）。
+pub const CM_MY_SHOP_QUERY: u16 = 109;
+/// `CM_SHOP_ITEM_UP`（`0x77`）：店铺仓库上架（handler `0xc29a20`，`@BeginShopItemUp`）。
+pub const CM_SHOP_ITEM_UP: u16 = 119;
+/// `CM_SHOP_ITEM_DOWN`（`0x78`）：店铺下架回仓（handler `0xc2bc40`，`@BeginShopItemDown`）。
+pub const CM_SHOP_ITEM_DOWN: u16 = 120;
+/// `CM_SHOP_ITEM_MOVE`（`0x79`）：店铺物品移入出售（handler `0xc2e4b0`，上/下架双向）。
+pub const CM_SHOP_ITEM_MOVE: u16 = 121;
+/// `CM_SHOP_STALL`（`0x7b`）：个人商店摆摊（handler `0xc313e0`，`@ShopStall`）。
+pub const CM_SHOP_STALL: u16 = 123;
+/// `CM_BUY_USER_ITEM`（`0x7c`）：个人商店购买（handler `0xc31a80`，`@BuyUserItem`）。
+pub const CM_BUY_USER_ITEM: u16 = 124;
+/// `CM_SELL_WITHDRAW`（`0x7d`）：个人商店取款（handler `0xc34ed0`，`@SellUserItemWithdrawals`）。
+pub const CM_SELL_WITHDRAW: u16 = 125;
+/// `CM_USE_PLUGIN`（`0x7e`）：插件使用（handler `0xc35a70`，`@UsePlugin`）。
+pub const CM_USE_PLUGIN: u16 = 126;
+/// `CM_UPGRADE_DLG`（`0x7f`）：升级对话框（handler `0xc39630`，`@UpgradeDlgItem`）。
+pub const CM_UPGRADE_DLG: u16 = 127;
+/// 中段具语义槽位常量（`m2_cm_strings_report.txt` + `m2_cm_table.txt` 双证）。
+/// 组体系/英雄/摆摊/升级/饮酒/寻路/按钮回调等，引擎均无对应子系统。
+pub const CM_ITEM_CHALLENGE: u16 = 135; // 0x87 @0xc3b420 @Challenge
+pub const CM_ITEM_UPGRADE: u16 = 136; // 0x88 @0xc3ceb0 @ItemUpgrade
+pub const CM_HELP: u16 = 137; // 0x89 @0xc41a90 @Help
+pub const CM_PLAY_DRINK: u16 = 138; // 0x8a @0xc41af0 ~PlayDrink_*
+pub const CM_PLAY_DRINK_EX: u16 = 141; // 0x8d @0xc42240 ~PlayDrink_*
+pub const CM_GET_HERO: u16 = 142; // 0x8e @0xc42900 @GetHeroOk/@GetHeroBak
+pub const CM_HERO_PULSE: u16 = 145; // 0x91 @0xc42ac0 @HeroPulse/@Pulse
+pub const CM_HERO_CULTIVATE: u16 = 146; // 0x92 @0xc42e40 @Hero修炼/@经络修炼
+pub const CM_COMBO_SKILL: u16 = 147; // 0x93 @0xc43230 连击技冷却
+pub const CM_HERO_BAG_TO_HERO: u16 = 153; // 0x99 @0xc44d10 人物背包->英雄背包
+pub const CM_HERO_BAG_TO_PLAYER: u16 = 154; // 0x9a @0xc45270 英雄背包->人物背包
+pub const CM_HERO_EQUIP: u16 = 155; // 0x9b @0xc459b0 @HeroBeginTakeOn/@HeroTakeOff
+pub const CM_HERO_TAKE_OFF: u16 = 156; // 0x9c @0xc47d60 @HeroBeginTakeOff/@HeroTakeOffEx
+pub const CM_HERO_USE_ITEM: u16 = 157; // 0x9d @0xc48e60 英雄使用物品
+pub const CM_HERO_TARGET: u16 = 158; // 0x9e @0xc4abe0 TPlayObject::ClientHeroTarget
+pub const CM_HERO_UNION_SKILL: u16 = 160; // 0xa0 @0xc4cb70 英雄未学习合击技能
+pub const CM_START_MY_SHOP: u16 = 163; // 0xa3 @0xc5dd80 @StartMyShop/@ShopStall
+pub const CM_STOP_MY_SHOP: u16 = 164; // 0xa4 @0xc5e340 @StopMyShop/@ShopStall
+pub const CM_HERO_BUY_USER_ITEM: u16 = 165; // 0xa5 @0xc5f0f0 @HeroM2BuyUserItem
+pub const CM_HERO_SHOP_ITEM_UP: u16 = 166; // 0xa6 @0xc602a0 @BeginHeroM2ItemUp
+pub const CM_CLIENT_CALLBACK: u16 = 167; // 0xa7 @0xc61c40 @ButtonClick/@FindPath*
+pub const CM_USE_ITEM_EX: u16 = 170; // 0xaa / 1006 @0xc03200 使用物品/随机传送
+pub const CM_BUTTON_CLICK: u16 = 171; // 0xab @0xc61f00 @ButtonClick
+pub const CM_FIND_PATH: u16 = 173; // 0xad @0xc623c0 @FindPathBegin/Stop/End
+pub const CM_RUNGATE_FILTER: u16 = 174; // 0xae @0xc35d10 @RungateMsgFilter/@CheckSpeed
+pub const CM_USE_ITEM_1006: u16 = 1006; // 0x3ee @0xc03200 与 170 同 handler
 
 /// `CM_` 上行消息映射结果。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -202,6 +267,53 @@ pub fn decode_engine_msg_with_payload(
         CM_GROUP_START => CmOutcome::Deferred("group-unsupported"),
         CM_GROUP_ADD => CmOutcome::Deferred("group-unsupported"),
         CM_GROUP_DEL => CmOutcome::Deferred("group-unsupported"),
+        // 低 ident 段：状态查询/商铺/宝箱/寄售/叠加合成/个人商店/插件/升级族——
+        // 语义据 m2_cm_strings_report.txt 闭合，但引擎无对应子系统，暂不投递。
+        CM_QUERY_STATE
+        | CM_BUY_SHOP_ITEM
+        | CM_BOX_RECEIVE
+        | CM_CONSIGN_SELL
+        | CM_CONSIGN_BUY
+        | CM_CONSIGN_CANCEL
+        | CM_STACK_MERGE
+        | CM_STACK_MERGE_EX
+        | CM_MY_SHOP_QUERY
+        | CM_SHOP_ITEM_UP
+        | CM_SHOP_ITEM_DOWN
+        | CM_SHOP_ITEM_MOVE
+        | CM_SHOP_STALL
+        | CM_BUY_USER_ITEM
+        | CM_SELL_WITHDRAW
+        | CM_USE_PLUGIN
+        | CM_UPGRADE_DLG => CmOutcome::Deferred("subsystem-unsupported"),
+        // 中段具语义槽位：装备强化/挑战、帮助、饮酒、英雄体系、摆摊、按钮回调、
+        // 寻路、RunGate 过滤等，引擎均无对应子系统，暂不投递。
+        CM_ITEM_CHALLENGE
+        | CM_ITEM_UPGRADE
+        | CM_HELP
+        | CM_PLAY_DRINK
+        | CM_PLAY_DRINK_EX
+        | CM_GET_HERO
+        | CM_HERO_PULSE
+        | CM_HERO_CULTIVATE
+        | CM_COMBO_SKILL
+        | CM_HERO_BAG_TO_HERO
+        | CM_HERO_BAG_TO_PLAYER
+        | CM_HERO_EQUIP
+        | CM_HERO_TAKE_OFF
+        | CM_HERO_USE_ITEM
+        | CM_HERO_TARGET
+        | CM_HERO_UNION_SKILL
+        | CM_START_MY_SHOP
+        | CM_STOP_MY_SHOP
+        | CM_HERO_BUY_USER_ITEM
+        | CM_HERO_SHOP_ITEM_UP
+        | CM_CLIENT_CALLBACK
+        | CM_USE_ITEM_EX
+        | CM_BUTTON_CLICK
+        | CM_FIND_PATH
+        | CM_RUNGATE_FILTER
+        | CM_USE_ITEM_1006 => CmOutcome::Deferred("subsystem-unsupported"),
         CM_SAY => {
             // 1037 handler（0xc12300）：正文为 GBK 文本，位于消息头之后的负载。
             let text = crate::sm::gbk_decode(payload);
@@ -455,6 +567,79 @@ mod tests {
             decode_engine_msg(EntityId(7), &hdr(CM_SCRIPT_QUERY, 0, 0, 0), 1234),
             CmOutcome::Deferred("script-query-unsupported")
         );
+    }
+
+    #[test]
+    fn mid_ident_subsystem_slots_map_to_deferred() {
+        // 据证为强化/挑战/饮酒/英雄/摆摊/回调/寻路/过滤族（m2_cm_table.txt
+        // 135..174 与 1006，字符串报告双证），引擎无对应子系统，不投递。
+        const IDS: &[u16] = &[
+            CM_ITEM_CHALLENGE,
+            CM_ITEM_UPGRADE,
+            CM_HELP,
+            CM_PLAY_DRINK,
+            CM_PLAY_DRINK_EX,
+            CM_GET_HERO,
+            CM_HERO_PULSE,
+            CM_HERO_CULTIVATE,
+            CM_COMBO_SKILL,
+            CM_HERO_BAG_TO_HERO,
+            CM_HERO_BAG_TO_PLAYER,
+            CM_HERO_EQUIP,
+            CM_HERO_TAKE_OFF,
+            CM_HERO_USE_ITEM,
+            CM_HERO_TARGET,
+            CM_HERO_UNION_SKILL,
+            CM_START_MY_SHOP,
+            CM_STOP_MY_SHOP,
+            CM_HERO_BUY_USER_ITEM,
+            CM_HERO_SHOP_ITEM_UP,
+            CM_CLIENT_CALLBACK,
+            CM_USE_ITEM_EX,
+            CM_BUTTON_CLICK,
+            CM_FIND_PATH,
+            CM_RUNGATE_FILTER,
+            CM_USE_ITEM_1006,
+        ];
+        for ident in IDS {
+            assert_eq!(
+                decode_engine_msg(EntityId(7), &hdr(*ident, 0, 0, 0), 1234),
+                CmOutcome::Deferred("subsystem-unsupported"),
+                "{ident:#x} should be deferred"
+            );
+        }
+    }
+
+    #[test]
+    fn low_ident_subsystem_slots_map_to_deferred() {
+        // 据证为状态查询/商铺/宝箱/寄售/叠加/个人商店/插件/升级族
+        //（m2_cm_strings_report.txt @0x52..0x7f），引擎无对应子系统，不投递。
+        const IDS: &[u16] = &[
+            CM_QUERY_STATE,
+            CM_BUY_SHOP_ITEM,
+            CM_BOX_RECEIVE,
+            CM_CONSIGN_SELL,
+            CM_CONSIGN_BUY,
+            CM_CONSIGN_CANCEL,
+            CM_STACK_MERGE,
+            CM_STACK_MERGE_EX,
+            CM_MY_SHOP_QUERY,
+            CM_SHOP_ITEM_UP,
+            CM_SHOP_ITEM_DOWN,
+            CM_SHOP_ITEM_MOVE,
+            CM_SHOP_STALL,
+            CM_BUY_USER_ITEM,
+            CM_SELL_WITHDRAW,
+            CM_USE_PLUGIN,
+            CM_UPGRADE_DLG,
+        ];
+        for ident in IDS {
+            assert_eq!(
+                decode_engine_msg(EntityId(7), &hdr(*ident, 0, 0, 0), 1234),
+                CmOutcome::Deferred("subsystem-unsupported"),
+                "{ident:#x} should be deferred"
+            );
+        }
     }
 
     #[test]
