@@ -299,6 +299,13 @@ impl CmSessionBridge {
                     }
                 }
             }
+            EngineEvent::Moved { id, dir, .. } => {
+                // 移动回执：P2 简化，仅回发给移动者自身会话（视野扇出待引擎提供 AOI 查询后扩展）。
+                if let Some(h) = self.session_for_entity(*id) {
+                    let (header, body) = crate::sm::move_frame(id.0 as i32, dir.as_u8());
+                    hub.send_to_session(h, &header, &body);
+                }
+            }
             _ => {}
         }
     }
@@ -524,6 +531,39 @@ mod tests {
         assert_eq!(d.text, "hi");
         assert!(d.recipients.contains(&a) && d.recipients.contains(&b));
         // 无路由时扇出不 panic（BackendHub 为空）
+        let hub = BackendHub::default();
+        bridge.on_engine_event(&hub, &ev);
+        drop(bridge);
+    }
+
+    #[tokio::test]
+    async fn moved_event_sends_sm_move_to_mover_session() {
+        let mut maps = crate::map::MapSet::default();
+        maps.insert(
+            crate::map::Map::parse("0", "OPENM2MAP 8 8\n........\n........\n........\n........\n........\n........\n........\n........\n")
+                .unwrap(),
+        );
+        let mut engine = crate::engine::Engine::new(maps);
+        let a = engine.alloc_entity();
+        engine.handle(EngineMsg::Enter {
+            id: a,
+            map: "0".into(),
+            at: openm2_core::MapPoint::new(1, 1),
+        });
+        let (handle, mut out_rx, _task) = crate::engine::spawn(engine, 16, 16);
+        let bridge = CmSessionBridge::new(handle);
+        bridge.bind(7, a);
+        // 走一步产生 Moved 事件。
+        assert!(bridge.on_message(&SessionMessageFrame {
+            session_handle: 7,
+            session_slot: 1,
+            gate_slot: 0,
+            header: hdr(CM_WALK, 120, 2, 88),
+            payload: Vec::new(),
+        }));
+        let ev = out_rx.recv().await.expect("moved event");
+        assert!(matches!(ev, EngineEvent::Moved { .. }), "got {ev:?}");
+        // 无路由时回执不 panic（BackendHub 为空）。
         let hub = BackendHub::default();
         bridge.on_engine_event(&hub, &ev);
         drop(bridge);

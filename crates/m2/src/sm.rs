@@ -16,6 +16,9 @@ use openm2_proto::MessageHeader;
 /// `SM_SAY`（`0x4e63`）：聊天下行（`ProcessSayMsg` 广播）。
 pub const SM_SAY: u16 = 0x4e63;
 
+/// `SM_MOVE`（`0x6e` = 110）：移动下行（走/跑/攻击处理器共用发送器 `0xc92180`）。
+pub const SM_MOVE: u16 = 0x6e;
+
 /// UTF-8 → GBK 字节（链路正文编码；不可映射字符丢弃，与原版宽松行为一致）。
 pub fn gbk_encode(text: &str) -> Vec<u8> {
     let (bytes, _, _) = encoding_rs::GBK.encode(text);
@@ -44,6 +47,22 @@ pub fn say_frame(sender_recog: i32, color: u8, text: &str) -> (MessageHeader, Ve
     (header, gbk_encode(text))
 }
 
+/// 构造 `SM_MOVE`（`0x6e`）移动下行消息头，无正文。
+///
+/// 证据（`0xc92180`）：`MakeMsg(dx=0x6e, r8=[obj+0x34]→recog, r9=0→w_a,
+/// [rsp+0x20]=1→w_b, [rsp+0x28]=[obj+0x3c]→w_c 为方向字节)`。
+pub fn move_frame(recog: i32, dir: u8) -> (MessageHeader, Vec<u8>) {
+    let header = MessageHeader {
+        recog,
+        param: 0,
+        ident: SM_MOVE,
+        w_a: 0,
+        w_b: 1,
+        w_c: u16::from(dir),
+    };
+    (header, Vec::new())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -57,6 +76,17 @@ mod tests {
         assert_eq!(h.w_a, 3);
         assert_eq!(h.param, 0);
         assert_eq!(body, b"hi");
+    }
+
+    #[test]
+    fn move_header_matches_0xc92180_makemsg_args() {
+        let (h, body) = move_frame(0x11223344, 5);
+        assert_eq!(h.ident, SM_MOVE);
+        assert_eq!(h.recog, 0x11223344);
+        assert_eq!(h.w_a, 0);
+        assert_eq!(h.w_b, 1);
+        assert_eq!(h.w_c, 5);
+        assert!(body.is_empty());
     }
 
     #[test]
