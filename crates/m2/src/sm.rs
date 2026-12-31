@@ -124,6 +124,25 @@ pub fn sysmsg_frame(fg_color: u8, bg_color: u8, text: &str) -> (MessageHeader, V
     (header, gbk_encode(text))
 }
 
+/// 复刻 `0xbab520` 预过滤（`m2.md` §`0xbab570`）：返回原版 al 值，命中放行
+/// 集合返回 false（0），其余返回 true（1）。
+///
+/// 证据（逐字反汇编 `0xbab520..0xbab569`）：命中集合 = `0x4e63..=0x4e6c`、
+/// `0x4e6e`、`0x4ecb..=0x4ecc`、`0x4f0b`、`0x4f2a`；入口 `mov al,1`，命中路径
+/// `xor rax,rax`。注：`m2.md` 原记 `0x4e6d/0x4f0c/0x4f2b` 与反汇编差 1，以本函
+/// 数（即反汇编）为准。该过滤只约束 `1003/1004` 本地分发路径；`SM_RECALL` 等经
+/// `0xd64550` 直发的下行不经此处（其 ident 不在集合内属正常）。
+pub fn bab520_precheck(ident: u16) -> bool {
+    let d = u32::from(ident);
+    if d >= 0x4ecb {
+        let d2 = d - 0x4ecb;
+        !(d2 < 2 || d2 == 0x40 || d2 == 0x5f)
+    } else {
+        let delta = d.wrapping_sub(0x4e63);
+        !(delta < 0xa || delta == 0xb)
+    }
+}
+
 /// 解析听聊天颜色字节（`0xbab240`）：`now_ms < expire_ms` 时取对象自身颜色
 /// `[obj+0x831aa]`，否则回退全局默认 `[0x169d5a8+0x8f59]`。
 pub fn resolve_hear_color(now_ms: u32, expire_ms: u32, own_color: u8, default_color: u8) -> u8 {
@@ -197,6 +216,18 @@ mod tests {
         assert_eq!(h.w_b, 0x10);
         assert_eq!((h.param, h.w_c), (0, 0));
         assert_eq!(body, gbk_encode("拒绝"));
+    }
+
+    #[test]
+    fn bab520_precheck_matches_disassembly() {
+        // 命中集合返回 false(0)。
+        for allowed in [0x4e63u16, 0x4e6c, 0x4e6e, 0x4ecb, 0x4ecc, 0x4f0b, 0x4f2a] {
+            assert!(!bab520_precheck(allowed), "{allowed:#x} should pass");
+        }
+        // 区间外/边界外返回 true(1)，含 u16 下溢边界（<0x4e63 不得误判）。
+        for rejected in [0x6eu16, 0x4e62, 0x4e6d, 0x4ecd, 0x4f0c, 0x4f2b, 0xffff] {
+            assert!(bab520_precheck(rejected), "{rejected:#x} should reject");
+        }
     }
 
     #[test]
