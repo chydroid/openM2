@@ -23,6 +23,10 @@ pub const SM_MOVE: u16 = 0x6e;
 /// `RecallHuman 0xbed470` 经 `0xd64550` 发送）。
 pub const SM_RECALL: u16 = 0x4ea1;
 
+/// `SM_HEAR_COLOR`（`0x4ed4`）：听聊天颜色变更下行
+/// （`RefHearMsgColor 0xbab280` 经 `0xd64550` 发送）。
+pub const SM_HEAR_COLOR: u16 = 0x4ed4;
+
 /// UTF-8 → GBK 字节（链路正文编码；不可映射字符丢弃，与原版宽松行为一致）。
 pub fn gbk_encode(text: &str) -> Vec<u8> {
     let (bytes, _, _) = encoding_rs::GBK.encode(text);
@@ -83,6 +87,32 @@ pub fn recall_frame(recog: i32) -> (MessageHeader, Vec<u8>) {
     (header, Vec::new())
 }
 
+/// 构造 `SM_HEAR_COLOR`（`0x4ed4`）颜色变更下行消息头，无正文。
+///
+/// 证据（`RefHearMsgColor 0xbab280`）：`d64550(rcx=对象, edx=0x4ed4,
+/// r8=[obj+0x831aa]→w_a 颜色字节, r9=对象→recog, 栈参数全零)`。
+pub fn hear_color_frame(recog: i32, color: u8) -> (MessageHeader, Vec<u8>) {
+    let header = MessageHeader {
+        recog,
+        param: 0,
+        ident: SM_HEAR_COLOR,
+        w_a: u16::from(color),
+        w_b: 0,
+        w_c: 0,
+    };
+    (header, Vec::new())
+}
+
+/// 解析听聊天颜色字节（`0xbab240`）：`now_ms < expire_ms` 时取对象自身颜色
+/// `[obj+0x831aa]`，否则回退全局默认 `[0x169d5a8+0x8f59]`。
+pub fn resolve_hear_color(now_ms: u32, expire_ms: u32, own_color: u8, default_color: u8) -> u8 {
+    if now_ms < expire_ms {
+        own_color
+    } else {
+        default_color
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -116,6 +146,25 @@ mod tests {
         assert_eq!(h.recog, 0x11223344);
         assert_eq!((h.w_a, h.w_b, h.w_c), (0, 0, 0));
         assert!(body.is_empty());
+    }
+
+    #[test]
+    fn hear_color_header_matches_0xbab280_send_args() {
+        let (h, body) = hear_color_frame(0x11223344, 0xf2);
+        assert_eq!(h.ident, SM_HEAR_COLOR);
+        assert_eq!(h.recog, 0x11223344);
+        assert_eq!(h.w_a, 0xf2);
+        assert_eq!((h.param, h.w_b, h.w_c), (0, 0, 0));
+        assert!(body.is_empty());
+    }
+
+    #[test]
+    fn hear_color_resolution_matches_0xbab240() {
+        // now < expire → 取对象自身颜色
+        assert_eq!(resolve_hear_color(100, 200, 0xf2, 0x01), 0xf2);
+        // now >= expire → 回退全局默认
+        assert_eq!(resolve_hear_color(200, 200, 0xf2, 0x01), 0x01);
+        assert_eq!(resolve_hear_color(300, 200, 0xf2, 0x01), 0x01);
     }
 
     #[test]

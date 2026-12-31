@@ -360,6 +360,14 @@ impl CmSessionBridge {
                     hub.send_to_session(h, &header, &body);
                 }
             }
+            EngineEvent::MoveRejected { id, reason } | EngineEvent::ChatRejected { id, reason } => {
+                // 拒绝提示：SM_SYSMSG(0x4e66) 经 0xd62cb0 的记录布局与 MessageHeader
+                // 对齐关系尚未闭合，复用已取证的 SM_SAY 通道（recog=0，GBK 正文）。
+                if let Some(h) = self.session_for_entity(*id) {
+                    let (header, body) = crate::sm::say_frame(0, 0, reason);
+                    hub.send_to_session(h, &header, &body);
+                }
+            }
             _ => {}
         }
     }
@@ -639,6 +647,49 @@ mod tests {
         let hub = BackendHub::default();
         bridge.on_engine_event(&hub, &ev);
         assert_eq!(bridge.session_for_entity(EntityId(21)), None);
+    }
+
+    #[tokio::test]
+    async fn rejected_events_send_hint_without_routes() {
+        // 拒绝原因经 SM_SAY 通道下发；无路由时不 panic，有绑定会话走 session_for_entity 分支。
+        let mut maps = crate::map::MapSet::default();
+        maps.insert(
+            crate::map::Map::parse("0", "OPENM2MAP 8 8\n........\n........\n........\n........\n........\n........\n........\n........\n")
+                .unwrap(),
+        );
+        let mut engine = crate::engine::Engine::new(maps);
+        let entity = engine.alloc_entity();
+        engine.handle(EngineMsg::Enter {
+            id: entity,
+            map: "0".into(),
+            at: openm2_core::MapPoint::new(1, 1),
+        });
+        let (handle, _out_rx, _task) = crate::engine::spawn(engine, 8, 8);
+        let bridge = CmSessionBridge::new(handle);
+        bridge.bind(11, entity);
+        let hub = BackendHub::default();
+        bridge.on_engine_event(
+            &hub,
+            &EngineEvent::MoveRejected {
+                id: entity,
+                reason: "blocked",
+            },
+        );
+        bridge.on_engine_event(
+            &hub,
+            &EngineEvent::ChatRejected {
+                id: entity,
+                reason: "muted",
+            },
+        );
+        bridge.on_engine_event(
+            &hub,
+            &EngineEvent::MoveRejected {
+                id: EntityId(999),
+                reason: "not-in-world",
+            },
+        );
+        drop(bridge);
     }
 
     #[tokio::test]
