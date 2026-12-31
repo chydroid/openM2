@@ -93,6 +93,37 @@ pub const SM_UPDATE_FENG_HAO: u16 = 0x22eb;
 /// （`SendUpdateCustomItemStatus 0xc8ecc0`）。
 pub const SM_UPDATE_CUSTOM_ITEM_STATUS: u16 = 0x298a;
 
+/// `SM_INPUT_BOX_FILTER_LIST`（`0x297e` = 10622）：输入框过滤列表下行
+/// （`SendInputBoxFilterList 0xbcef90`）。
+pub const SM_INPUT_BOX_FILTER_LIST: u16 = 0x297e;
+
+/// `SM_JEWELRY_BOX`（`0x22c9` = 8905）：首饰盒下行（`SendJewelryBox 0xc8da30`）。
+pub const SM_JEWELRY_BOX: u16 = 0x22c9;
+
+/// `SM_UPDATE_GOD_BLESS`（`0x22e4` = 8932）：神赐更新下行
+/// （`SendUpdateGodBless 0xc8ddc0`）。
+pub const SM_UPDATE_GOD_BLESS: u16 = 0x22e4;
+
+/// `SM_OPEN_GOD_BLESS_ITEM`（`0x22e5` = 8933）：打开神赐物品下行
+/// （`SendOpenGodBlessItem 0xc8e230`）。
+pub const SM_OPEN_GOD_BLESS_ITEM: u16 = 0x22e5;
+
+/// `SM_ADD_FENG_HAO_ITEM`（`0x22ec` = 8940）：新增封号物品下行
+/// （`SendAddFengHaoItem 0xc8e470`）。
+pub const SM_ADD_FENG_HAO_ITEM: u16 = 0x22ec;
+
+/// `SM_DEL_FENG_HAO_ITEM`（`0x22ee` = 8942）：删除封号物品下行
+/// （`SendDelFengHaoItem 0xc8e540`）。
+pub const SM_DEL_FENG_HAO_ITEM: u16 = 0x22ee;
+
+/// `SM_UPDATE_PET_ITEM`（`0x280d` = 10253）：宠物物品更新下行
+/// （`SendUpdatePetItem 0xc90000`）。
+pub const SM_UPDATE_PET_ITEM: u16 = 0x280d;
+
+/// `SM_UPDATE_PET_ABILITY_EX`（`0x280a` = 10250）：宠物能力扩展更新下行
+/// （`SendUpdatePetAbilityEx 0xc90310`）。
+pub const SM_UPDATE_PET_ABILITY_EX: u16 = 0x280a;
+
 /// UTF-8 → GBK 字节（链路正文编码；不可映射字符丢弃，与原版宽松行为一致）。
 pub fn gbk_encode(text: &str) -> Vec<u8> {
     let (bytes, _, _) = encoding_rs::GBK.encode(text);
@@ -467,6 +498,66 @@ pub fn update_custom_item_status_frame(
     list_frame(SM_UPDATE_CUSTOM_ITEM_STATUS, recog, w_a, w_b, w_b, body)
 }
 
+/// `SM_INPUT_BOX_FILTER_LIST`（`0x297e`）头据 `SendInputBoxFilterList 0xbcef90`
+/// @0xbcf038..0xbcf04e：`r9d=ebx→w_a`、`[rsp+0x20]=0→w_b`、`[rsp+0x28]=ax→w_c`。
+pub fn input_box_filter_list_frame(
+    recog: i32,
+    w_a: u16,
+    w_c: u16,
+    body: &[u8],
+) -> (MessageHeader, Vec<u8>) {
+    list_frame(SM_INPUT_BOX_FILTER_LIST, recog, w_a, 0, w_c, body)
+}
+
+/// `SM_JEWELRY_BOX`（`0x22c9`）头据 `SendJewelryBox 0xc8da30` @0xc8dbb3..0xc8dbed：
+/// `r8w` 由 `BYTE[rbp+0x3f]<<8 | r8w` 组装→recog、`r9d=eax→w_a`、
+/// `[rsp+0x20]=ax→w_b`、`[rsp+0x28]=si→w_c`。
+pub fn jewelry_box_frame(
+    recog: i32,
+    w_a: u16,
+    w_b: u16,
+    w_c: u16,
+    body: &[u8],
+) -> (MessageHeader, Vec<u8>) {
+    list_frame(SM_JEWELRY_BOX, recog, w_a, w_b, w_c, body)
+}
+
+/// `SM_UPDATE_GOD_BLESS`（`0x22e4`）头据 `SendUpdateGodBless 0xc8ddc0`
+/// @0xc8de61..0xc8de96：`r9w=0xc→w_a`、`[rsp+0x20]=0→w_b`、`[rsp+0x28]=0→w_c`。
+pub fn update_god_bless_frame(recog: i32, body: &[u8]) -> (MessageHeader, Vec<u8>) {
+    list_frame(SM_UPDATE_GOD_BLESS, recog, 0xc, 0, 0, body)
+}
+
+/// `SM_OPEN_GOD_BLESS_ITEM`（`0x22e5`）头据 `SendOpenGodBlessItem 0xc8e230`
+/// @0xc8e251..0xc8e27f：`r9d=r13d(入参 r9d)→w_a`、`[rsp+0x20]=0→w_b`、`[rsp+0x28]=0→w_c`。
+pub fn open_god_bless_item_frame(recog: i32, w_a: u16, body: &[u8]) -> (MessageHeader, Vec<u8>) {
+    list_frame(SM_OPEN_GOD_BLESS_ITEM, recog, w_a, 0, 0, body)
+}
+
+/// `SM_ADD_FENG_HAO_ITEM`（`0x22ec`）头据 `SendAddFengHaoItem 0xc8e470`
+/// @0xc8e4d6..0xc8e4f7：`r9w=0x873→w_a`、`[rsp+0x20]=di→w_b`、`[rsp+0x28]=0→w_c`。
+pub fn add_feng_hao_item_frame(recog: i32, w_b: u16, body: &[u8]) -> (MessageHeader, Vec<u8>) {
+    list_frame(SM_ADD_FENG_HAO_ITEM, recog, 0x873, w_b, 0, body)
+}
+
+/// `SM_DEL_FENG_HAO_ITEM`（`0x22ee`）头据 `SendDelFengHaoItem 0xc8e540`
+/// @0xc8e740..0xc8e75f：`r9=0→w_a`、`[rsp+0x20]=ax→w_b`、`[rsp+0x28]=0→w_c`。
+pub fn del_feng_hao_item_frame(recog: i32, w_b: u16, body: &[u8]) -> (MessageHeader, Vec<u8>) {
+    list_frame(SM_DEL_FENG_HAO_ITEM, recog, 0, w_b, 0, body)
+}
+
+/// `SM_UPDATE_PET_ITEM`（`0x280d`）头据 `SendUpdatePetItem 0xc90000`
+/// @0xc9005d..0xc90075：`r8=rbx→recog`、`r9=0→w_a`、`[rsp+0x20]=0→w_b`、`[rsp+0x28]=1→w_c`。
+pub fn update_pet_item_frame(recog: i32, body: &[u8]) -> (MessageHeader, Vec<u8>) {
+    list_frame(SM_UPDATE_PET_ITEM, recog, 0, 0, 1, body)
+}
+
+/// `SM_UPDATE_PET_ABILITY_EX`（`0x280a`）头据 `SendUpdatePetAbilityEx 0xc90310`
+/// @0xc904f1..0xc90511：`r9w=0xb8→w_a`、`[rsp+0x20]=ax→w_b`、`[rsp+0x28]=0→w_c`。
+pub fn update_pet_ability_ex_frame(recog: i32, w_b: u16, body: &[u8]) -> (MessageHeader, Vec<u8>) {
+    list_frame(SM_UPDATE_PET_ABILITY_EX, recog, 0xb8, w_b, 0, body)
+}
+
 /// 复刻 `0xbab520` 预过滤（`m2.md` §`0xbab570`）：返回原版 al 值，命中放行
 /// 集合返回 false（0），其余返回 true（1）。
 ///
@@ -714,6 +805,44 @@ mod tests {
             (h.recog, h.w_a, h.w_b, h.w_c),
             (0x11223344, 0x1234, 0x56, 0x56)
         );
+    }
+
+    #[test]
+    fn god_bless_fenghao_pet_frames_match_makemsg_args() {
+        let (h, _) = input_box_filter_list_frame(0x11223344, 0x1234, 0x56, &[]);
+        assert_eq!(h.ident, SM_INPUT_BOX_FILTER_LIST);
+        assert_eq!((h.w_a, h.w_b, h.w_c), (0x1234, 0, 0x56));
+
+        let (h, _) = jewelry_box_frame(0x11223344, 0x12, 0x34, 0x56, &[]);
+        assert_eq!(h.ident, SM_JEWELRY_BOX);
+        assert_eq!(
+            (h.recog, h.w_a, h.w_b, h.w_c),
+            (0x11223344, 0x12, 0x34, 0x56)
+        );
+
+        let (h, _) = update_god_bless_frame(0x11223344, &[]);
+        assert_eq!(h.ident, SM_UPDATE_GOD_BLESS);
+        assert_eq!((h.w_a, h.w_b, h.w_c), (0xc, 0, 0));
+
+        let (h, _) = open_god_bless_item_frame(0x11223344, 0x1234, &[]);
+        assert_eq!(h.ident, SM_OPEN_GOD_BLESS_ITEM);
+        assert_eq!((h.w_a, h.w_b, h.w_c), (0x1234, 0, 0));
+
+        let (h, _) = add_feng_hao_item_frame(0x11223344, 0x56, &[]);
+        assert_eq!(h.ident, SM_ADD_FENG_HAO_ITEM);
+        assert_eq!((h.w_a, h.w_b, h.w_c), (0x873, 0x56, 0));
+
+        let (h, _) = del_feng_hao_item_frame(0x11223344, 0x56, &[]);
+        assert_eq!(h.ident, SM_DEL_FENG_HAO_ITEM);
+        assert_eq!((h.w_a, h.w_b, h.w_c), (0, 0x56, 0));
+
+        let (h, _) = update_pet_item_frame(0x11223344, &[]);
+        assert_eq!(h.ident, SM_UPDATE_PET_ITEM);
+        assert_eq!((h.recog, h.w_a, h.w_b, h.w_c), (0x11223344, 0, 0, 1));
+
+        let (h, _) = update_pet_ability_ex_frame(0x11223344, 0x56, &[]);
+        assert_eq!(h.ident, SM_UPDATE_PET_ABILITY_EX);
+        assert_eq!((h.w_a, h.w_b, h.w_c), (0xb8, 0x56, 0));
     }
 
     #[test]
