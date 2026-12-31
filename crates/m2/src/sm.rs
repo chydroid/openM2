@@ -802,6 +802,73 @@ pub fn resolve_hear_color(now_ms: u32, expire_ms: u32, own_color: u8, default_co
 mod tests {
     use super::*;
 
+    /// 防回归：已取证的 `SM_` ident 不得重复登记（撞号说明新帧取证有误）。
+    #[test]
+    fn sm_ident_constants_are_unique() {
+        const IDENTS: &[(&str, u16)] = &[
+            ("SM_SAY", SM_SAY),
+            ("SM_MOVE", SM_MOVE),
+            ("SM_RECALL", SM_RECALL),
+            ("SM_HEAR_COLOR", SM_HEAR_COLOR),
+            ("SM_SYSMSG", SM_SYSMSG),
+            ("SM_ADD_MAGIC", SM_ADD_MAGIC),
+            ("SM_DEL_MAGIC", SM_DEL_MAGIC),
+            ("SM_UPDATE_ITEM", SM_UPDATE_ITEM),
+            ("SM_UPDATE_ITEM_NAME", SM_UPDATE_ITEM_NAME),
+            ("SM_UPDATE_ITEM_PROPERTY_TEXT", SM_UPDATE_ITEM_PROPERTY_TEXT),
+            ("SM_UPDATE_ITEM_DURA", SM_UPDATE_ITEM_DURA),
+            ("SM_UPDATE_ITEM_DURA_MAX", SM_UPDATE_ITEM_DURA_MAX),
+            ("SM_MISSION_NPC", SM_MISSION_NPC),
+            ("SM_UNBIND_LIST", SM_UNBIND_LIST),
+            ("SM_USE_ICONS", SM_USE_ICONS),
+            ("SM_USE_EFFECTS", SM_USE_EFFECTS),
+            ("SM_CLIENT_BLACK_MODULES", SM_CLIENT_BLACK_MODULES),
+            ("SM_BOX_ITEMS", SM_BOX_ITEMS),
+            ("SM_GAME_PET_LIST", SM_GAME_PET_LIST),
+            ("SM_ADD_GAME_PET", SM_ADD_GAME_PET),
+            ("SM_ADD_PET_ITEM", SM_ADD_PET_ITEM),
+            ("SM_GAME_PET_BAG_ITEM_LIST", SM_GAME_PET_BAG_ITEM_LIST),
+            ("SM_UPDATE_PET_ITEM", SM_UPDATE_PET_ITEM),
+            ("SM_UPDATE_PET_ABILITY_EX", SM_UPDATE_PET_ABILITY_EX),
+            ("SM_UPDATE_FENG_HAO", SM_UPDATE_FENG_HAO),
+            ("SM_ADD_FENG_HAO_ITEM", SM_ADD_FENG_HAO_ITEM),
+            ("SM_DEL_FENG_HAO_ITEM", SM_DEL_FENG_HAO_ITEM),
+            ("SM_DEL_FENG_HAO_ITEM_2", SM_DEL_FENG_HAO_ITEM_2),
+            ("SM_UPDATE_CUSTOM_ITEM_STATUS", SM_UPDATE_CUSTOM_ITEM_STATUS),
+            ("SM_UPDATE_CUSTOM_ITEMS_2", SM_UPDATE_CUSTOM_ITEMS_2),
+            ("SM_INPUT_BOX_FILTER_LIST", SM_INPUT_BOX_FILTER_LIST),
+            ("SM_JEWELRY_BOX", SM_JEWELRY_BOX),
+            ("SM_UPDATE_GOD_BLESS", SM_UPDATE_GOD_BLESS),
+            ("SM_UPDATE_GOD_BLESS_2", SM_UPDATE_GOD_BLESS_2),
+            ("SM_OPEN_GOD_BLESS_ITEM", SM_OPEN_GOD_BLESS_ITEM),
+            ("SM_EFFECT_IMAGE_LIST", SM_EFFECT_IMAGE_LIST),
+            ("SM_EFFECT_IMAGE_LIST_2", SM_EFFECT_IMAGE_LIST_2),
+            ("SM_CLIENT_MODULES", SM_CLIENT_MODULES),
+            ("SM_CLIENT_MODULES_2", SM_CLIENT_MODULES_2),
+            ("SM_CUSTOM_MONSTER_CONFIG", SM_CUSTOM_MONSTER_CONFIG),
+            ("SM_CUSTOM_MONSTER_CONFIG_2", SM_CUSTOM_MONSTER_CONFIG_2),
+            ("SM_CUSTOM_MAGIC_CONFIG", SM_CUSTOM_MAGIC_CONFIG),
+            ("SM_CUSTOM_MAGIC_CONFIG_2", SM_CUSTOM_MAGIC_CONFIG_2),
+            ("SM_CUSTOM_NPC_CONFIG", SM_CUSTOM_NPC_CONFIG),
+            ("SM_CUSTOM_NPC_CONFIG_2", SM_CUSTOM_NPC_CONFIG_2),
+            ("SM_CLIENT_ITEM_EFFECT_LIST", SM_CLIENT_ITEM_EFFECT_LIST),
+            ("SM_CLIENT_ITEM_EFFECT_LIST_2", SM_CLIENT_ITEM_EFFECT_LIST_2),
+            (
+                "SM_PILLAR_OF_LIGHT_EFFECT_LIST",
+                SM_PILLAR_OF_LIGHT_EFFECT_LIST,
+            ),
+            ("SM_HINT_BG_EFFECT_LIST", SM_HINT_BG_EFFECT_LIST),
+            ("SM_ENABLED_AUCTION_ITEM_LIST", SM_ENABLED_AUCTION_ITEM_LIST),
+            ("SM_GROUP_MEMBERS", SM_GROUP_MEMBERS),
+        ];
+        let mut seen: std::collections::HashMap<u16, &str> = std::collections::HashMap::new();
+        for (name, ident) in IDENTS {
+            if let Some(prev) = seen.insert(*ident, *name) {
+                panic!("duplicate SM ident 0x{ident:x}: {prev} vs {name}");
+            }
+        }
+    }
+
     #[test]
     fn say_header_matches_makemsg_layout() {
         let (h, body) = say_frame(0x11223344, 3, 0x0a, "hi");

@@ -431,7 +431,13 @@ mod tests {
 
     #[tokio::test]
     async fn file_db_migration_replayable() {
-        let dir = std::env::temp_dir().join(format!("openm2_log_test_{}", std::process::id()));
+        // 目录名含纳秒时间戳，避免 PID 复用或上次失败残留的 log.db 污染计数断言。
+        let nonce = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let dir =
+            std::env::temp_dir().join(format!("openm2_log_test_{}_{}", std::process::id(), nonce));
         std::fs::create_dir_all(&dir).unwrap();
         let url = format!("sqlite://{}", dir.join("log.db").display());
         {
