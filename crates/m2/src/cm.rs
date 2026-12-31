@@ -726,6 +726,41 @@ impl CmSessionBridge {
 mod tests {
     use super::*;
 
+    /// 防回归：`CM_` 上行 ident 不得重复登记（撞号说明槽位表取证有误）。
+    /// 直接解析源文件常量行，后续新增常量自动纳入检查，无需手工维护清单。
+    #[test]
+    fn cm_ident_constants_are_unique() {
+        let src = include_str!("cm.rs");
+        let mut seen: std::collections::HashMap<u16, &str> = std::collections::HashMap::new();
+        for line in src.lines() {
+            let line = line.trim();
+            let Some(rest) = line.strip_prefix("pub const CM_") else {
+                continue;
+            };
+            let Some((name, value)) = rest.split_once(": u16 = ") else {
+                continue;
+            };
+            let value = value
+                .split("//")
+                .next()
+                .unwrap_or("")
+                .trim()
+                .trim_end_matches(';')
+                .trim();
+            let Ok(ident) = value.parse::<u16>() else {
+                continue;
+            };
+            if let Some(prev) = seen.insert(ident, name) {
+                panic!("duplicate CM ident {ident}: CM_{prev} vs CM_{name}");
+            }
+        }
+        assert!(
+            seen.len() > 100,
+            "expected >100 CM constants, got {}",
+            seen.len()
+        );
+    }
+
     fn hdr(ident: u16, w_a: u16, w_b: u16, w_c: u16) -> MessageHeader {
         MessageHeader {
             ident,
