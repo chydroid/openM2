@@ -55,6 +55,23 @@ pub const SM_UPDATE_ITEM_NAME: u16 = 0x2853;
 /// （`SendUpdateItemPropertyText 0xbdaa30`）。
 pub const SM_UPDATE_ITEM_PROPERTY_TEXT: u16 = 0x2862;
 
+/// `SM_MISSION_NPC`（`0x52c` = 1324）：任务 NPC 列表下行
+/// （`SendMissionNPC 0xbcd0f0`）。
+pub const SM_MISSION_NPC: u16 = 0x52c;
+
+/// `SM_UNBIND_LIST`（`0x548` = 1352）：解绑列表下行（`SendUnbindList 0xbceed0`）。
+pub const SM_UNBIND_LIST: u16 = 0x548;
+
+/// `SM_USE_ICONS`（`0x56d` = 1389）：图标列表下行（`SendUseIcons 0xbd01a0`）。
+pub const SM_USE_ICONS: u16 = 0x56d;
+
+/// `SM_USE_EFFECTS`（`0x56f` = 1391）：特效列表下行（`SendUseEffects 0xbd0380`）。
+pub const SM_USE_EFFECTS: u16 = 0x56f;
+
+/// `SM_CLIENT_BLACK_MODULES`（`0x5b0` = 1456）：客户端黑名单模块下行
+/// （`SendClientBlackModules 0xbcf730`）。
+pub const SM_CLIENT_BLACK_MODULES: u16 = 0x5b0;
+
 /// UTF-8 → GBK 字节（链路正文编码；不可映射字符丢弃，与原版宽松行为一致）。
 pub fn gbk_encode(text: &str) -> Vec<u8> {
     let (bytes, _, _) = encoding_rs::GBK.encode(text);
@@ -330,6 +347,51 @@ pub fn update_item_property_text_frame(recog: i32, w_a: u16, w_b: u8) -> (Messag
     (header, Vec::new())
 }
 
+/// 构造带列表/配置正文的下行帧（头字段据证，正文由调用方提供；原版正文序列化
+/// 按列表类型经 `0xbaaa60(r8=正文缓冲)` 下发，此处不臆造条目布局）。
+fn list_frame(ident: u16, recog: i32, w_a: u16, w_c: u16, body: &[u8]) -> (MessageHeader, Vec<u8>) {
+    let header = MessageHeader {
+        recog,
+        param: 0,
+        ident,
+        w_a,
+        w_b: 0,
+        w_c,
+    };
+    (header, body.to_vec())
+}
+
+/// `SM_MISSION_NPC`（`0x52c`）头据 `SendMissionNPC 0xbcd0f0` @0xbcd13d..0xbcd160：
+/// `r8=QWORD[rax]→recog`、`r9=0→w_a`、`[rsp+0x20]=0→w_b`、`[rsp+0x28]=1→w_c`。
+pub fn mission_npc_frame(recog: i32, body: &[u8]) -> (MessageHeader, Vec<u8>) {
+    list_frame(SM_MISSION_NPC, recog, 0, 1, body)
+}
+
+/// `SM_UNBIND_LIST`（`0x548`）头据 `SendUnbindList 0xbceed0` @0xbcef24..0xbcef4d：
+/// `r9d=eax→w_a`、`[rsp+0x20]=0→w_b`、`[rsp+0x28]=ax→w_c`（同一 `ax` 值低 16 位）。
+pub fn unbind_list_frame(recog: i32, count: u16, body: &[u8]) -> (MessageHeader, Vec<u8>) {
+    list_frame(SM_UNBIND_LIST, recog, count, count, body)
+}
+
+/// `SM_USE_ICONS`（`0x56d`）头据 `SendUseIcons 0xbd01a0` @0xbd0320..0xbd033b：
+/// `r8=rbx→recog`、`r9d=DWORD[rbp+0x3c]→w_a`、`[rsp+0x20]=0→w_b`、`[rsp+0x28]=di→w_c`。
+pub fn use_icons_frame(recog: i32, w_a: u16, w_c: u16, body: &[u8]) -> (MessageHeader, Vec<u8>) {
+    list_frame(SM_USE_ICONS, recog, w_a, w_c, body)
+}
+
+/// `SM_USE_EFFECTS`（`0x56f`）头据 `SendUseEffects 0xbd0380` @0xbd04fd..0xbd0525：
+/// `r8=QWORD[rbp+0x190b8]→recog`、`r9w=WORD[rbp+0x60]→w_a`、
+/// `[rsp+0x20]=0→w_b`、`[rsp+0x28]=ax→w_c`。
+pub fn use_effects_frame(recog: i32, w_a: u16, w_c: u16, body: &[u8]) -> (MessageHeader, Vec<u8>) {
+    list_frame(SM_USE_EFFECTS, recog, w_a, w_c, body)
+}
+
+/// `SM_CLIENT_BLACK_MODULES`（`0x5b0`）头据 `SendClientBlackModules 0xbcf730`
+/// @0xbcf83e..0xbcf859：`r9=0→w_a`、`[rsp+0x20]=0→w_b`、`[rsp+0x28]=ax→w_c`。
+pub fn client_black_modules_frame(recog: i32, w_c: u16, body: &[u8]) -> (MessageHeader, Vec<u8>) {
+    list_frame(SM_CLIENT_BLACK_MODULES, recog, 0, w_c, body)
+}
+
 /// 复刻 `0xbab520` 预过滤（`m2.md` §`0xbab570`）：返回原版 al 值，命中放行
 /// 集合返回 false（0），其余返回 true（1）。
 ///
@@ -514,6 +576,36 @@ mod tests {
         assert_eq!(h3.ident, SM_UPDATE_ITEM_PROPERTY_TEXT);
         assert_eq!((h3.w_a, h3.w_b, h3.w_c), (0x1234, 0x9, 0));
         assert!(body3.is_empty());
+    }
+
+    #[test]
+    fn list_frames_match_makemsg_args() {
+        let (h, b) = mission_npc_frame(0x11223344, &[1, 2, 3]);
+        assert_eq!(h.ident, SM_MISSION_NPC);
+        assert_eq!((h.recog, h.w_a, h.w_b, h.w_c), (0x11223344, 0, 0, 1));
+        assert_eq!(b, vec![1, 2, 3]);
+
+        let (h, _) = unbind_list_frame(0x11223344, 7, &[]);
+        assert_eq!(h.ident, SM_UNBIND_LIST);
+        assert_eq!((h.w_a, h.w_b, h.w_c), (7, 0, 7));
+
+        let (h, _) = use_icons_frame(0x11223344, 0x1234, 0x56, &[]);
+        assert_eq!(h.ident, SM_USE_ICONS);
+        assert_eq!(
+            (h.recog, h.w_a, h.w_b, h.w_c),
+            (0x11223344, 0x1234, 0, 0x56)
+        );
+
+        let (h, _) = use_effects_frame(0x11223344, 0x1234, 0x56, &[]);
+        assert_eq!(h.ident, SM_USE_EFFECTS);
+        assert_eq!(
+            (h.recog, h.w_a, h.w_b, h.w_c),
+            (0x11223344, 0x1234, 0, 0x56)
+        );
+
+        let (h, _) = client_black_modules_frame(0x11223344, 9, &[]);
+        assert_eq!(h.ident, SM_CLIENT_BLACK_MODULES);
+        assert_eq!((h.w_a, h.w_b, h.w_c), (0, 0, 9));
     }
 
     #[test]
