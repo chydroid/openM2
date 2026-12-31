@@ -138,7 +138,9 @@ async fn main() {
         let online_ev = online.clone();
         let msg_bridge = bridge.clone();
         let disc_bridge = bridge.clone();
-        let (addr, hub) = openm2_m2::backend_lfm2::serve_with_disconnect(
+        let open_bridge = bridge.clone();
+        let open_maps = maps.clone();
+        let (addr, hub) = openm2_m2::backend_lfm2::serve_with_all(
             cfg,
             bind,
             move |_hub, m| {
@@ -154,6 +156,17 @@ async fn main() {
             },
             move |handles| {
                 disc_bridge.on_disconnect(handles);
+            },
+            move |session_handle, _gate_slot| {
+                // w_a=1 会话登记：自动绑定实体并按默认落点入图，让 CM_SAY 等业务立即闭环。
+                if let Some((map, at)) = open_maps.default_spawn()
+                    && let Some(id) = open_bridge.bind_session_open(session_handle, &map, at)
+                {
+                    println!(
+                        "lfm2-backend: session {} bound entity {} at {} ({},{})",
+                        session_handle, id.0, map, at.x, at.y
+                    );
+                }
             },
         )
         .await

@@ -23,6 +23,7 @@ pub mod rank;
 pub mod save;
 pub mod sel;
 pub mod sel_gate_backend;
+pub mod sm;
 pub mod social;
 pub mod span;
 pub mod speed;

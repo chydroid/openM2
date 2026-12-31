@@ -160,7 +160,21 @@ pub async fn serve<F>(
 where
     F: Fn(&BackendHub, SessionMessageFrame) + Send + Sync + 'static,
 {
-    serve_with_disconnect(cfg, bind, on_message, |_| {}).await
+    serve_with_all(cfg, bind, on_message, |_| {}, |_, _| {}).await
+}
+
+/// 同 [`serve`]，额外在 `w_a=1` 会话登记时回调 `on_session_open`（用于自动绑定引擎实体）。
+pub async fn serve_with_session_open<F, O>(
+    cfg: Lfm2BackendConfig,
+    bind: &str,
+    on_message: F,
+    on_session_open: O,
+) -> io::Result<(std::net::SocketAddr, BackendHub)>
+where
+    F: Fn(&BackendHub, SessionMessageFrame) + Send + Sync + 'static,
+    O: Fn(i32, u16) + Send + Sync + 'static,
+{
+    serve_with_all(cfg, bind, on_message, |_| {}, on_session_open).await
 }
 
 /// 同 [`serve`]，并在连接结束（含版本/口令拒绝提前断开）时回调 `on_disconnect` 通知本连接绑定过的会话句柄。
@@ -174,6 +188,23 @@ where
     F: Fn(&BackendHub, SessionMessageFrame) + Send + Sync + 'static,
     D: Fn(&[i32]) + Send + Sync + 'static,
 {
+    serve_with_all(cfg, bind, on_message, on_disconnect, |_, _| {}).await
+}
+
+/// 完整回调监听入口：`on_message` 处理 `w_a=5` 业务消息，`on_disconnect` 通知断链，
+/// `on_session_open` 在 `w_a=1` 会话登记确认后回调 `(session_handle, gate_slot)`。
+pub async fn serve_with_all<F, D, O>(
+    cfg: Lfm2BackendConfig,
+    bind: &str,
+    on_message: F,
+    on_disconnect: D,
+    on_session_open: O,
+) -> io::Result<(std::net::SocketAddr, BackendHub)>
+where
+    F: Fn(&BackendHub, SessionMessageFrame) + Send + Sync + 'static,
+    D: Fn(&[i32]) + Send + Sync + 'static,
+    O: Fn(i32, u16) + Send + Sync + 'static,
+{
     let listener = TcpListener::bind(bind).await?;
     let local = listener.local_addr()?;
     let peer = Arc::new(cfg.peer());
@@ -181,33 +212,37 @@ where
     let hub = BackendHub::default();
     let cb = Arc::new(on_message);
     let dc = Arc::new(on_disconnect);
+    let so = Arc::new(on_session_open);
     let accept_hub = hub.clone();
     tokio::spawn(async move {
         while let Ok((stream, _)) = listener.accept().await {
             let p = peer.clone();
             let cb = cb.clone();
             let dc = dc.clone();
+            let so = so.clone();
             let h = accept_hub.clone();
             let sb = sync_block.clone();
             tokio::spawn(async move {
-                let _ = handle_conn(stream, p, h, cb, dc, sb).await;
+                let _ = handle_conn(stream, p, h, cb, dc, so, sb).await;
             });
         }
     });
     Ok((local, hub))
 }
 
-async fn handle_conn<F, D>(
+async fn handle_conn<F, D, O>(
     stream: TcpStream,
     peer: Arc<Lfm2CompatM2Peer>,
     hub: BackendHub,
     on_message: Arc<F>,
     on_disconnect: Arc<D>,
+    on_session_open: Arc<O>,
     sync_block: Arc<Option<[u8; CONFIG_SYNC_LEN]>>,
 ) -> io::Result<()>
 where
     F: Fn(&BackendHub, SessionMessageFrame) + Send + Sync + 'static,
     D: Fn(&[i32]) + Send + Sync + 'static,
+    O: Fn(i32, u16) + Send + Sync + 'static,
 {
     let (mut rd, mut wr) = stream.into_split();
     let (tx, mut rx) = mpsc::unbounded_channel::<Vec<u8>>();
@@ -227,7 +262,7 @@ where
         &peer,
         &hub,
         &on_message,
-        (&on_disconnect, &sync_block),
+        (&on_disconnect, &on_session_open, &sync_block),
         &mut bound_handles,
     )
     .await;
@@ -247,20 +282,21 @@ where
     result
 }
 
-async fn run_reader<F, D>(
+async fn run_reader<F, D, O>(
     rd: &mut tokio::net::tcp::OwnedReadHalf,
     tx: &mpsc::UnboundedSender<Vec<u8>>,
     peer: &Lfm2CompatM2Peer,
     hub: &BackendHub,
     on_message: &Arc<F>,
-    extra: (&Arc<D>, &Option<[u8; CONFIG_SYNC_LEN]>),
+    extra: (&Arc<D>, &Arc<O>, &Option<[u8; CONFIG_SYNC_LEN]>),
     bound_handles: &mut Vec<i32>,
 ) -> io::Result<()>
 where
     F: Fn(&BackendHub, SessionMessageFrame) + Send + Sync + 'static,
     D: Fn(&[i32]) + Send + Sync + 'static,
+    O: Fn(i32, u16) + Send + Sync + 'static,
 {
-    let (on_disconnect, sync_block) = extra;
+    let (on_disconnect, on_session_open, sync_block) = extra;
     let mut dec = BackendFrameDecoder::default();
     let mut authed = peer
         .config()
@@ -338,6 +374,7 @@ where
                                 op.session_handle,
                                 m2_slot,
                             ));
+                            on_session_open(op.session_handle, op.gate_slot);
                         }
                         continue;
                     }

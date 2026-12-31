@@ -94,6 +94,19 @@ impl Map {
     pub fn walkable(&self, p: MapPoint) -> bool {
         self.tile(p) == Some(Tile::Walkable)
     }
+
+    /// 首个可走格（自上而下、自左而右扫描）；用于会话入图的默认落点。
+    pub fn first_walkable(&self) -> Option<MapPoint> {
+        for y in 0..self.height {
+            for x in 0..self.width {
+                let p = MapPoint::new(x, y);
+                if self.walkable(p) {
+                    return Some(p);
+                }
+            }
+        }
+        None
+    }
 }
 
 /// 地图集合（名字统一小写：资源名大小写规范化，§2.5）。
@@ -123,6 +136,13 @@ impl MapSet {
     /// 名字大小写规范化与 get 一致；非法目标由调用方拒绝并回发原位。
     pub fn teleport_ok(&self, map: &str, at: MapPoint) -> bool {
         self.get(map).is_some_and(|m| m.walkable(at))
+    }
+
+    /// 默认进图落点：优先地图名 `default`，否则取首张地图的首个可走格。
+    pub fn default_spawn(&self) -> Option<(String, MapPoint)> {
+        let pick = self.get("default").or_else(|| self.maps.values().next())?;
+        let at = pick.first_walkable()?;
+        Some((pick.name.to_ascii_lowercase(), at))
     }
 }
 

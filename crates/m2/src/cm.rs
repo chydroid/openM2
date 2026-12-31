@@ -47,6 +47,7 @@ use openm2_core::{Direction, EntityId};
 use openm2_proto::{MessageHeader, SessionMessageFrame};
 
 use crate::backend_lfm2::BackendHub;
+use crate::chat::ChatChannel;
 use crate::engine::{EngineEvent, EngineHandle, EngineMsg};
 use crate::item::SLOT_COUNT;
 use crate::speed::MoveKind;
@@ -65,6 +66,8 @@ pub const CM_PICK_UP: u16 = 1001;
 pub const CM_EQUIP: u16 = 1003;
 /// `CM_DROP`（`0x3e8`）：丢弃背包物品（`@DropItem`）。
 pub const CM_DROP: u16 = 1000;
+/// `CM_SAY`（`0x40d`）：聊天发言（`ProcessSayMsg` 广播）。
+pub const CM_SAY: u16 = 1037;
 
 /// `CM_` 上行消息映射结果。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -85,11 +88,21 @@ pub fn decode_session_message(
     sm: &SessionMessageFrame,
     now_ms: u64,
 ) -> CmOutcome {
-    decode_engine_msg(entity, &sm.header, now_ms)
+    decode_engine_msg_with_payload(entity, &sm.header, &sm.payload, now_ms)
 }
 
 /// 按 `ident` 映射单条 `CM_` 消息头；`now_ms` 由调用方注入单调时钟（用于 `SpeedDetector`）。
 pub fn decode_engine_msg(entity: EntityId, header: &MessageHeader, now_ms: u64) -> CmOutcome {
+    decode_engine_msg_with_payload(entity, header, &[], now_ms)
+}
+
+/// 同 [`decode_engine_msg`]，并携带消息头之后的负载（聊天正文等）。
+pub fn decode_engine_msg_with_payload(
+    entity: EntityId,
+    header: &MessageHeader,
+    payload: &[u8],
+    now_ms: u64,
+) -> CmOutcome {
     match header.ident {
         CM_WALK | CM_RUN => {
             // 原版 0xbeda80 要求方向值 0..=7，越界直接拒绝执行。
@@ -145,9 +158,26 @@ pub fn decode_engine_msg(entity: EntityId, header: &MessageHeader, now_ms: u64) 
                 now_ms,
             })
         }
+        CM_SAY => {
+            // 1037 handler（0xc12300）：正文为 GBK 文本，位于消息头之后的负载。
+            let text = crate::sm::gbk_decode(payload);
+            if text.is_empty() {
+                return CmOutcome::Rejected("chat-empty");
+            }
+            CmOutcome::Engine(EngineMsg::Chat {
+                from: entity,
+                channel: ChatChannel::Say,
+                text,
+                target: None,
+                now_ms,
+            })
+        }
         _ => CmOutcome::Unhandled,
     }
 }
+
+/// 会话自动绑定实体的 ID 基数：避开引擎自身 `alloc_entity()` 的 1..N 序列。
+const SESSION_ENTITY_BASE: u64 = 1_000_000_000;
 
 /// 会话句柄 ↔ 引擎玩家实体绑定桥：把已绑定会话的 `w_a=5` 上行帧映射为非阻塞引擎消息投递。
 ///
@@ -156,6 +186,7 @@ pub struct CmSessionBridge {
     engine: EngineHandle,
     started: Instant,
     bindings: Mutex<HashMap<i32, EntityId>>,
+    next_session_entity: Mutex<u64>,
 }
 
 impl CmSessionBridge {
@@ -164,7 +195,41 @@ impl CmSessionBridge {
             engine,
             started: Instant::now(),
             bindings: Mutex::new(HashMap::new()),
+            next_session_entity: Mutex::new(0),
         }
+    }
+
+    /// `w_a=1` 会话登记后自动绑定实体并投递 `EngineMsg::Enter`（地图/落点由调用方提供）。
+    /// 会话已绑定或投递失败时不留悬空绑定。
+    pub fn bind_session_open(
+        &self,
+        session_handle: i32,
+        map: &str,
+        at: openm2_core::MapPoint,
+    ) -> Option<EntityId> {
+        if self.bound_entity(session_handle).is_some() {
+            return None;
+        }
+        let id = {
+            let mut next = self.next_session_entity.lock().unwrap();
+            let id = EntityId(SESSION_ENTITY_BASE + *next);
+            *next += 1;
+            id
+        };
+        self.bind(session_handle, id);
+        if self
+            .engine
+            .try_send(EngineMsg::Enter {
+                id,
+                map: map.to_string(),
+                at,
+            })
+            .is_err()
+        {
+            self.unbind(session_handle);
+            return None;
+        }
+        Some(id)
     }
 
     pub fn bind(&self, session_handle: i32, entity: EntityId) {
@@ -218,11 +283,23 @@ impl CmSessionBridge {
     /// 并通过 `BackendHub::close_session` 下发 `w_a=2` 通知网关关闭对应客户端连接。
     /// 后续 RunGate 上行 `w_a=2` 会清理后端路由；实体已离场，`Leave` 无需重复投递。
     pub fn on_engine_event(&self, hub: &BackendHub, ev: &EngineEvent) {
-        if let EngineEvent::Kicked { id, .. } = ev
-            && let Some(session_handle) = self.session_for_entity(*id)
-        {
-            self.unbind(session_handle);
-            hub.close_session(session_handle);
+        match ev {
+            EngineEvent::Kicked { id, .. } => {
+                if let Some(session_handle) = self.session_for_entity(*id) {
+                    self.unbind(session_handle);
+                    hub.close_session(session_handle);
+                }
+            }
+            EngineEvent::Chat(d) => {
+                // 聊天扇出：按 recipients 逐个会话下发 SM_SAY（GBK 正文）。
+                let (header, body) = crate::sm::say_frame(0, 0, &d.text);
+                for id in &d.recipients {
+                    if let Some(h) = self.session_for_entity(*id) {
+                        hub.send_to_session(h, &header, &body);
+                    }
+                }
+            }
+            _ => {}
         }
     }
 }
@@ -383,6 +460,73 @@ mod tests {
             ),
             CmOutcome::Rejected("item-instance-negative")
         );
+    }
+
+    #[test]
+    fn say_maps_gbk_payload_to_engine_chat() {
+        let id = EntityId(3);
+        let out = decode_engine_msg_with_payload(
+            id,
+            &hdr(CM_SAY, 0, 0, 0),
+            &crate::sm::gbk_encode("你好"),
+            42,
+        );
+        assert_eq!(
+            out,
+            CmOutcome::Engine(EngineMsg::Chat {
+                from: id,
+                channel: ChatChannel::Say,
+                text: "你好".to_string(),
+                target: None,
+                now_ms: 42,
+            })
+        );
+        // 空正文拒绝
+        assert_eq!(
+            decode_engine_msg_with_payload(id, &hdr(CM_SAY, 0, 0, 0), &[], 0),
+            CmOutcome::Rejected("chat-empty")
+        );
+    }
+
+    #[tokio::test]
+    async fn chat_event_fans_out_say_frames_to_bound_sessions() {
+        let mut maps = crate::map::MapSet::default();
+        maps.insert(
+            crate::map::Map::parse("0", "OPENM2MAP 8 8\n........\n........\n........\n........\n........\n........\n........\n........\n")
+                .unwrap(),
+        );
+        let mut engine = crate::engine::Engine::new(maps);
+        let a = engine.alloc_entity();
+        let b = engine.alloc_entity();
+        for id in [a, b] {
+            engine.handle(EngineMsg::Enter {
+                id,
+                map: "0".into(),
+                at: openm2_core::MapPoint::new(1, 1),
+            });
+        }
+        let (handle, mut out_rx, _task) = crate::engine::spawn(engine, 16, 16);
+        let bridge = CmSessionBridge::new(handle);
+        bridge.bind(7, a);
+        bridge.bind(8, b);
+        // 通过引擎产生 Chat 事件，再走 on_engine_event 扇出。
+        assert!(bridge.on_message(&SessionMessageFrame {
+            session_handle: 7,
+            session_slot: 1,
+            gate_slot: 0,
+            header: hdr(CM_SAY, 0, 0, 0),
+            payload: crate::sm::gbk_encode("hi"),
+        }));
+        let ev = out_rx.recv().await.expect("chat event");
+        let EngineEvent::Chat(d) = &ev else {
+            panic!("expected Chat event, got {ev:?}");
+        };
+        assert_eq!(d.text, "hi");
+        assert!(d.recipients.contains(&a) && d.recipients.contains(&b));
+        // 无路由时扇出不 panic（BackendHub 为空）
+        let hub = BackendHub::default();
+        bridge.on_engine_event(&hub, &ev);
+        drop(bridge);
     }
 
     #[tokio::test]
