@@ -575,6 +575,25 @@ pub const TMETHOD_TABLE: &[(u16, u32)] = &[
     (20450, 0xc5a420),
 ];
 
+/// 按槽位 `ident` 查 TMethod handler VA（表按 `ident` 升序，二分查找）。
+/// 返回 `None` 表示该槽位未注册（不在 567 项表内）。
+pub fn handler_for(ident: u16) -> Option<u32> {
+    TMETHOD_TABLE
+        .binary_search_by_key(&ident, |(k, _)| *k)
+        .ok()
+        .map(|i| TMETHOD_TABLE[i].1)
+}
+
+/// 按 handler VA 反查所有注册到该地址的槽位（多个槽位可共享同一 handler，
+/// 如 97/98 → `0xc206a0`）；取证时由反汇编调用点反推 `ident` 用。
+pub fn idents_for_handler(va: u32) -> Vec<u16> {
+    TMETHOD_TABLE
+        .iter()
+        .filter(|(_, h)| *h == va)
+        .map(|(k, _)| *k)
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -591,5 +610,22 @@ mod tests {
         assert_eq!(get(3010), Some(0xbedcc0));
         assert_eq!(get(1037), Some(0xc12300));
         assert_eq!(get(80), Some(0xbfc9d0));
+    }
+
+    #[test]
+    fn handler_for_binary_search_matches_table() {
+        for (ident, h) in TMETHOD_TABLE {
+            assert_eq!(handler_for(*ident), Some(*h));
+        }
+        // 未注册槽位返回 None。
+        assert_eq!(handler_for(79), None);
+        assert_eq!(handler_for(20449), None);
+    }
+
+    #[test]
+    fn idents_for_handler_reverses_shared_handlers() {
+        assert_eq!(idents_for_handler(0xc206a0), vec![97, 98]);
+        assert_eq!(idents_for_handler(0xbedcc0), vec![3010]);
+        assert!(idents_for_handler(0xdeadbeef).is_empty());
     }
 }
