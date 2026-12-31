@@ -72,6 +72,27 @@ pub const SM_USE_EFFECTS: u16 = 0x56f;
 /// （`SendClientBlackModules 0xbcf730`）。
 pub const SM_CLIENT_BLACK_MODULES: u16 = 0x5b0;
 
+/// `SM_BOX_ITEMS`（`0x535` = 1333）：箱子物品列表下行（`GetBoxItems 0xbcc460`）。
+pub const SM_BOX_ITEMS: u16 = 0x535;
+
+/// `SM_GAME_PET_LIST`（`0x2807` = 10247）：宠物列表下行（`SendGamePetList 0xc8f340`）。
+pub const SM_GAME_PET_LIST: u16 = 0x2807;
+
+/// `SM_ADD_GAME_PET`（`0x2808` = 10248）：新增宠物下行（`SendAddGamePet 0xc8f5b0`）。
+pub const SM_ADD_GAME_PET: u16 = 0x2808;
+
+/// `SM_ADD_PET_ITEM`（`0x280e` = 10254）：新增宠物物品下行
+/// （`SendAddPetItem 0xc900b0`）。
+pub const SM_ADD_PET_ITEM: u16 = 0x280e;
+
+/// `SM_UPDATE_FENG_HAO`（`0x22eb` = 8939）：封号更新下行
+/// （`SendUpdateFengHao 0xc8eab0`）。
+pub const SM_UPDATE_FENG_HAO: u16 = 0x22eb;
+
+/// `SM_UPDATE_CUSTOM_ITEM_STATUS`（`0x298a` = 10634）：自定义物品状态下行
+/// （`SendUpdateCustomItemStatus 0xc8ecc0`）。
+pub const SM_UPDATE_CUSTOM_ITEM_STATUS: u16 = 0x298a;
+
 /// UTF-8 → GBK 字节（链路正文编码；不可映射字符丢弃，与原版宽松行为一致）。
 pub fn gbk_encode(text: &str) -> Vec<u8> {
     let (bytes, _, _) = encoding_rs::GBK.encode(text);
@@ -349,13 +370,20 @@ pub fn update_item_property_text_frame(recog: i32, w_a: u16, w_b: u8) -> (Messag
 
 /// 构造带列表/配置正文的下行帧（头字段据证，正文由调用方提供；原版正文序列化
 /// 按列表类型经 `0xbaaa60(r8=正文缓冲)` 下发，此处不臆造条目布局）。
-fn list_frame(ident: u16, recog: i32, w_a: u16, w_c: u16, body: &[u8]) -> (MessageHeader, Vec<u8>) {
+fn list_frame(
+    ident: u16,
+    recog: i32,
+    w_a: u16,
+    w_b: u16,
+    w_c: u16,
+    body: &[u8],
+) -> (MessageHeader, Vec<u8>) {
     let header = MessageHeader {
         recog,
         param: 0,
         ident,
         w_a,
-        w_b: 0,
+        w_b,
         w_c,
     };
     (header, body.to_vec())
@@ -364,32 +392,79 @@ fn list_frame(ident: u16, recog: i32, w_a: u16, w_c: u16, body: &[u8]) -> (Messa
 /// `SM_MISSION_NPC`（`0x52c`）头据 `SendMissionNPC 0xbcd0f0` @0xbcd13d..0xbcd160：
 /// `r8=QWORD[rax]→recog`、`r9=0→w_a`、`[rsp+0x20]=0→w_b`、`[rsp+0x28]=1→w_c`。
 pub fn mission_npc_frame(recog: i32, body: &[u8]) -> (MessageHeader, Vec<u8>) {
-    list_frame(SM_MISSION_NPC, recog, 0, 1, body)
+    list_frame(SM_MISSION_NPC, recog, 0, 0, 1, body)
 }
 
 /// `SM_UNBIND_LIST`（`0x548`）头据 `SendUnbindList 0xbceed0` @0xbcef24..0xbcef4d：
 /// `r9d=eax→w_a`、`[rsp+0x20]=0→w_b`、`[rsp+0x28]=ax→w_c`（同一 `ax` 值低 16 位）。
 pub fn unbind_list_frame(recog: i32, count: u16, body: &[u8]) -> (MessageHeader, Vec<u8>) {
-    list_frame(SM_UNBIND_LIST, recog, count, count, body)
+    list_frame(SM_UNBIND_LIST, recog, count, 0, count, body)
 }
 
 /// `SM_USE_ICONS`（`0x56d`）头据 `SendUseIcons 0xbd01a0` @0xbd0320..0xbd033b：
 /// `r8=rbx→recog`、`r9d=DWORD[rbp+0x3c]→w_a`、`[rsp+0x20]=0→w_b`、`[rsp+0x28]=di→w_c`。
 pub fn use_icons_frame(recog: i32, w_a: u16, w_c: u16, body: &[u8]) -> (MessageHeader, Vec<u8>) {
-    list_frame(SM_USE_ICONS, recog, w_a, w_c, body)
+    list_frame(SM_USE_ICONS, recog, w_a, 0, w_c, body)
 }
 
 /// `SM_USE_EFFECTS`（`0x56f`）头据 `SendUseEffects 0xbd0380` @0xbd04fd..0xbd0525：
 /// `r8=QWORD[rbp+0x190b8]→recog`、`r9w=WORD[rbp+0x60]→w_a`、
 /// `[rsp+0x20]=0→w_b`、`[rsp+0x28]=ax→w_c`。
 pub fn use_effects_frame(recog: i32, w_a: u16, w_c: u16, body: &[u8]) -> (MessageHeader, Vec<u8>) {
-    list_frame(SM_USE_EFFECTS, recog, w_a, w_c, body)
+    list_frame(SM_USE_EFFECTS, recog, w_a, 0, w_c, body)
 }
 
 /// `SM_CLIENT_BLACK_MODULES`（`0x5b0`）头据 `SendClientBlackModules 0xbcf730`
 /// @0xbcf83e..0xbcf859：`r9=0→w_a`、`[rsp+0x20]=0→w_b`、`[rsp+0x28]=ax→w_c`。
 pub fn client_black_modules_frame(recog: i32, w_c: u16, body: &[u8]) -> (MessageHeader, Vec<u8>) {
-    list_frame(SM_CLIENT_BLACK_MODULES, recog, 0, w_c, body)
+    list_frame(SM_CLIENT_BLACK_MODULES, recog, 0, 0, w_c, body)
+}
+
+/// `SM_BOX_ITEMS`（`0x535`）头据 `GetBoxItems 0xbcc460` @0xbcc649..0xbcc665：
+/// `r8d=[rbp+0x44]→recog`、`r9d=eax→w_a`、`[rsp+0x20]=0→w_b`、`[rsp+0x28]=0→w_c`。
+pub fn box_items_frame(recog: i32, w_a: u16, body: &[u8]) -> (MessageHeader, Vec<u8>) {
+    list_frame(SM_BOX_ITEMS, recog, w_a, 0, 0, body)
+}
+
+/// `SM_GAME_PET_LIST`（`0x2807`）头据 `SendGamePetList 0xc8f340` @0xc8f51c..0xc8f535：
+/// `r8d=esi→recog`、`r9d=eax→w_a`、`[rsp+0x20]=0→w_b`、`[rsp+0x28]=ax→w_c`。
+pub fn game_pet_list_frame(
+    recog: i32,
+    w_a: u16,
+    w_c: u16,
+    body: &[u8],
+) -> (MessageHeader, Vec<u8>) {
+    list_frame(SM_GAME_PET_LIST, recog, w_a, 0, w_c, body)
+}
+
+/// `SM_ADD_GAME_PET`（`0x2808`）头据 `SendAddGamePet 0xc8f5b0` @0xc8f66e..0xc8f688：
+/// `r9w=0x11f→w_a`、`[rsp+0x20]=0→w_b`、`[rsp+0x28]=0→w_c`。
+pub fn add_game_pet_frame(recog: i32, body: &[u8]) -> (MessageHeader, Vec<u8>) {
+    list_frame(SM_ADD_GAME_PET, recog, 0x11f, 0, 0, body)
+}
+
+/// `SM_ADD_PET_ITEM`（`0x280e`）头据 `SendAddPetItem 0xc900b0` @0xc9010d..0xc90125：
+/// `r8=rbx→recog`、`r9=0→w_a`、`[rsp+0x20]=0→w_b`、`[rsp+0x28]=1→w_c`。
+pub fn add_pet_item_frame(recog: i32, body: &[u8]) -> (MessageHeader, Vec<u8>) {
+    list_frame(SM_ADD_PET_ITEM, recog, 0, 0, 1, body)
+}
+
+/// `SM_UPDATE_FENG_HAO`（`0x22eb`）头据 `SendUpdateFengHao 0xc8eab0` @0xc8ec20..0xc8ec44：
+/// `r9d=eax→w_a`、`[rsp+0x20]=ax→w_b`、`[rsp+0x28]=ax→w_c`（同一 `ax` 值）。
+pub fn update_feng_hao_frame(recog: i32, value: u16, body: &[u8]) -> (MessageHeader, Vec<u8>) {
+    list_frame(SM_UPDATE_FENG_HAO, recog, value, value, value, body)
+}
+
+/// `SM_UPDATE_CUSTOM_ITEM_STATUS`（`0x298a`）头据 `SendUpdateCustomItemStatus 0xc8ecc0`
+/// @0xc8ee30..0xc8ee57：`r8d=[rbp+0x74]→recog`、`r9w=[rbp+0x5c]→w_a`、
+/// `[rsp+0x20]=ax→w_b`、`[rsp+0x28]=ax→w_c`。
+pub fn update_custom_item_status_frame(
+    recog: i32,
+    w_a: u16,
+    w_b: u16,
+    body: &[u8],
+) -> (MessageHeader, Vec<u8>) {
+    list_frame(SM_UPDATE_CUSTOM_ITEM_STATUS, recog, w_a, w_b, w_b, body)
 }
 
 /// 复刻 `0xbab520` 预过滤（`m2.md` §`0xbab570`）：返回原版 al 值，命中放行
@@ -606,6 +681,39 @@ mod tests {
         let (h, _) = client_black_modules_frame(0x11223344, 9, &[]);
         assert_eq!(h.ident, SM_CLIENT_BLACK_MODULES);
         assert_eq!((h.w_a, h.w_b, h.w_c), (0, 0, 9));
+    }
+
+    #[test]
+    fn pet_and_box_frames_match_makemsg_args() {
+        let (h, _) = box_items_frame(0x11223344, 0x1234, &[]);
+        assert_eq!(h.ident, SM_BOX_ITEMS);
+        assert_eq!((h.recog, h.w_a, h.w_b, h.w_c), (0x11223344, 0x1234, 0, 0));
+
+        let (h, _) = game_pet_list_frame(0x11223344, 0x1234, 0x56, &[]);
+        assert_eq!(h.ident, SM_GAME_PET_LIST);
+        assert_eq!(
+            (h.recog, h.w_a, h.w_b, h.w_c),
+            (0x11223344, 0x1234, 0, 0x56)
+        );
+
+        let (h, _) = add_game_pet_frame(0x11223344, &[]);
+        assert_eq!(h.ident, SM_ADD_GAME_PET);
+        assert_eq!((h.w_a, h.w_b, h.w_c), (0x11f, 0, 0));
+
+        let (h, _) = add_pet_item_frame(0x11223344, &[]);
+        assert_eq!(h.ident, SM_ADD_PET_ITEM);
+        assert_eq!((h.recog, h.w_a, h.w_b, h.w_c), (0x11223344, 0, 0, 1));
+
+        let (h, _) = update_feng_hao_frame(0x11223344, 0x1234, &[]);
+        assert_eq!(h.ident, SM_UPDATE_FENG_HAO);
+        assert_eq!((h.w_a, h.w_b, h.w_c), (0x1234, 0x1234, 0x1234));
+
+        let (h, _) = update_custom_item_status_frame(0x11223344, 0x1234, 0x56, &[]);
+        assert_eq!(h.ident, SM_UPDATE_CUSTOM_ITEM_STATUS);
+        assert_eq!(
+            (h.recog, h.w_a, h.w_b, h.w_c),
+            (0x11223344, 0x1234, 0x56, 0x56)
+        );
     }
 
     #[test]
