@@ -110,6 +110,24 @@ impl BackendHub {
         self.routes.lock().unwrap().len()
     }
 
+    /// 仅测试用：直接登记一条会话路由（真实路径由连接处理器在认证后登记）。
+    #[cfg(test)]
+    pub(crate) fn register_route_for_test(
+        &self,
+        session_handle: i32,
+        gate_slot: u16,
+        tx: mpsc::UnboundedSender<Vec<u8>>,
+    ) {
+        self.routes.lock().unwrap().insert(
+            session_handle,
+            SessionRoute {
+                gate_slot,
+                m2_session_slot: 1,
+                tx,
+            },
+        );
+    }
+
     /// 向指定会话句柄下发 `w_a=5` 帧；未登记或通道已断开时返回 `false`。
     pub fn send_to_session(
         &self,

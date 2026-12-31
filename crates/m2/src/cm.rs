@@ -1236,6 +1236,69 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn moved_event_fans_out_sm_move_to_watcher_session() {
+        use openm2_proto::MessageHeader as DownHeader;
+        use tokio::sync::mpsc;
+
+        let mut maps = crate::map::MapSet::default();
+        maps.insert(
+            crate::map::Map::parse("0", "OPENM2MAP 8 8\n........\n........\n........\n........\n........\n........\n........\n........\n")
+                .unwrap(),
+        );
+        let mut engine = crate::engine::Engine::new(maps);
+        let a = engine.alloc_entity();
+        let b = engine.alloc_entity();
+        engine.handle(EngineMsg::Enter {
+            id: a,
+            map: "0".into(),
+            at: openm2_core::MapPoint::new(1, 1),
+        });
+        engine.handle(EngineMsg::Enter {
+            id: b,
+            map: "0".into(),
+            at: openm2_core::MapPoint::new(2, 1),
+        });
+        let (handle, mut out_rx, _task) = crate::engine::spawn(engine, 16, 16);
+        let bridge = CmSessionBridge::new(handle);
+        bridge.bind(7, a);
+        bridge.bind(8, b);
+        // 建立相互视野（watcher a / target b）。
+        let hub = BackendHub::default();
+        bridge.on_engine_event(
+            &hub,
+            &EngineEvent::Aoi(crate::aoi::AoiEvent::Appear {
+                watcher: a,
+                target: b,
+            }),
+        );
+        assert_eq!(bridge.watchers_of(b), vec![a]);
+
+        // watcher 会话 8 挂一条测试路由，接收下行帧。
+        let (tx, mut rx) = mpsc::unbounded_channel::<Vec<u8>>();
+        hub.register_route_for_test(8, 0, tx);
+
+        // b 走一步，a 作为 watcher 应收到 recog=b 的 SM_MOVE。
+        bridge.on_engine_event(
+            &hub,
+            &EngineEvent::Moved {
+                id: b,
+                from: openm2_core::MapPoint::new(2, 1),
+                to: openm2_core::MapPoint::new(3, 1),
+                dir: openm2_core::Direction::Right,
+            },
+        );
+        let frame = rx.recv().await.expect("watcher down frame");
+        // 外层：word1=gate_slot(0)，正文 = 16B MessageHeader（外层头 20 字节）。
+        assert_eq!(&frame[8..10], &0u16.to_le_bytes());
+        let down = DownHeader::from_bytes(&frame[20..36]).expect("inner header");
+        assert_eq!(down.ident, crate::sm::SM_MOVE);
+        assert_eq!(down.recog, b.0 as i32);
+        // 引擎也可能推送其他事件，清空队列避免悬挂。
+        while out_rx.try_recv().is_ok() {}
+        drop(bridge);
+    }
+
+    #[tokio::test]
     async fn speed_send_back_event_is_no_panic_without_routes() {
         // 无路由时 SM_RECALL 回执不 panic；有绑定会话时走 session_for_entity 分支。
         let (_handle, _out_rx, _task) = crate::engine::spawn(
