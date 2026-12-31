@@ -27,6 +27,9 @@ pub const SM_RECALL: u16 = 0x4ea1;
 /// （`RefHearMsgColor 0xbab280` 经 `0xd64550` 发送）。
 pub const SM_HEAR_COLOR: u16 = 0x4ed4;
 
+/// `SM_SYSMSG`（`0x4e66`）：系统提示下行（`SysMsg` 家族经 `0xd62cb0` 直接入队）。
+pub const SM_SYSMSG: u16 = 0x4e66;
+
 /// UTF-8 → GBK 字节（链路正文编码；不可映射字符丢弃，与原版宽松行为一致）。
 pub fn gbk_encode(text: &str) -> Vec<u8> {
     let (bytes, _, _) = encoding_rs::GBK.encode(text);
@@ -103,6 +106,24 @@ pub fn hear_color_frame(recog: i32, color: u8) -> (MessageHeader, Vec<u8>) {
     (header, Vec::new())
 }
 
+/// 构造 `SM_SYSMSG`（`0x4e66`）系统提示下行：无 recog（r9=0），`w_a`=前景色、
+/// `w_b`=背景色，正文为 GBK 文本。
+///
+/// 证据（`sysmsg_impl.txt` @0xd6cc46）：`0xd62cb0(rcx=对象, rdx=对象, r8=0x4e66, r9=0,
+/// 栈5=前景色[0x169d5a8+0x8f65]，栈6=背景色[+0x8f66]，栈7=0，栈8=文本指针)`；
+/// 颜色随提示类别取不同配置对（+0x8f67/+0x8f68、+0x8f6f/+0x8f70、+0x8f69/+0x8f6a）。
+pub fn sysmsg_frame(fg_color: u8, bg_color: u8, text: &str) -> (MessageHeader, Vec<u8>) {
+    let header = MessageHeader {
+        recog: 0,
+        param: 0,
+        ident: SM_SYSMSG,
+        w_a: u16::from(fg_color),
+        w_b: u16::from(bg_color),
+        w_c: 0,
+    };
+    (header, gbk_encode(text))
+}
+
 /// 解析听聊天颜色字节（`0xbab240`）：`now_ms < expire_ms` 时取对象自身颜色
 /// `[obj+0x831aa]`，否则回退全局默认 `[0x169d5a8+0x8f59]`。
 pub fn resolve_hear_color(now_ms: u32, expire_ms: u32, own_color: u8, default_color: u8) -> u8 {
@@ -165,6 +186,17 @@ mod tests {
         // now >= expire → 回退全局默认
         assert_eq!(resolve_hear_color(200, 200, 0xf2, 0x01), 0x01);
         assert_eq!(resolve_hear_color(300, 200, 0xf2, 0x01), 0x01);
+    }
+
+    #[test]
+    fn sysmsg_header_matches_0xd62cb0_send_args() {
+        let (h, body) = sysmsg_frame(0xf2, 0x10, "拒绝");
+        assert_eq!(h.ident, SM_SYSMSG);
+        assert_eq!(h.recog, 0);
+        assert_eq!(h.w_a, 0xf2);
+        assert_eq!(h.w_b, 0x10);
+        assert_eq!((h.param, h.w_c), (0, 0));
+        assert_eq!(body, gbk_encode("拒绝"));
     }
 
     #[test]

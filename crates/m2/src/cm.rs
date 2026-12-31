@@ -374,10 +374,10 @@ impl CmSessionBridge {
                 }
             }
             EngineEvent::MoveRejected { id, reason } | EngineEvent::ChatRejected { id, reason } => {
-                // 拒绝提示：SM_SYSMSG(0x4e66) 经 0xd62cb0 的记录布局与 MessageHeader
-                // 对齐关系尚未闭合，复用已取证的 SM_SAY 通道（recog=0，GBK 正文）。
+                // 拒绝提示：SM_SYSMSG(0x4e66)（sysmsg_impl.txt @0xd6cc46：0xd62cb0(r8=0x4e66,
+                // r9=0, 栈5=前景色, 栈6=背景色, 栈7=0, 栈8=GBK 文本)；颜色取全局配置，此处用默认对）。
                 if let Some(h) = self.session_for_entity(*id) {
-                    let (header, body) = crate::sm::say_frame(0, 0, reason);
+                    let (header, body) = crate::sm::sysmsg_frame(0xf2, 0x10, reason);
                     hub.send_to_session(h, &header, &body);
                 }
             }
