@@ -78,6 +78,17 @@ pub const CM_TURN: u16 = 3011;
 pub const CM_MOUNT_RUN: u16 = 3013;
 /// `CM_SAY`（`0x40d`）：聊天发言（`ProcessSayMsg` 广播）。
 pub const CM_SAY: u16 = 1037;
+/// `CM_NPC_INPUT`（`0x3f3`）：NPC 对话框输入（handler `0xc081b0`，含
+/// `ClientMerchantDlgSelect`/`@@InputString`/`@@InputInteger`）。
+///
+/// 据证不是聊天（`m2.md` §174）：正文走 NPC 对话框输入路径，OpenM2 无对应子系统，
+/// 暂不投递。
+pub const CM_NPC_INPUT: u16 = 1011;
+/// `CM_SCRIPT_QUERY`（`0xbd6`）：脚本/状态查询（handler `0xc18a10`，顶层块 `0xb076be`
+/// 把文本负载原样入队，经 `0xa42780` 按首字符 `@` 分流 GM 命令或 `VMT+0x138`）。
+///
+/// 据证不是普通聊天（`m2.md` §175），暂不投递。
+pub const CM_SCRIPT_QUERY: u16 = 3030;
 
 /// `CM_` 上行消息映射结果。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -168,6 +179,8 @@ pub fn decode_engine_msg_with_payload(
                 now_ms,
             })
         }
+        CM_NPC_INPUT => CmOutcome::Deferred("npc-dialog-unsupported"),
+        CM_SCRIPT_QUERY => CmOutcome::Deferred("script-query-unsupported"),
         CM_TURN => {
             // handler 0xbeee10 读 rec+0x10/+0x18/+0x30，字段到 w_a=5 内嵌头的映射
             // 未闭合（与 3010 的 rec+0x8 方向不同路），暂不投递。
@@ -414,6 +427,19 @@ mod tests {
             w_c,
             ..MessageHeader::default()
         }
+    }
+
+    #[test]
+    fn npc_input_and_script_query_map_to_deferred() {
+        // 据证不是聊天（m2.md §174/§175），落 Deferred 不投递引擎。
+        assert_eq!(
+            decode_engine_msg(EntityId(7), &hdr(CM_NPC_INPUT, 0, 0, 0), 1234),
+            CmOutcome::Deferred("npc-dialog-unsupported")
+        );
+        assert_eq!(
+            decode_engine_msg(EntityId(7), &hdr(CM_SCRIPT_QUERY, 0, 0, 0), 1234),
+            CmOutcome::Deferred("script-query-unsupported")
+        );
     }
 
     #[test]

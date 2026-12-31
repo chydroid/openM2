@@ -115,6 +115,25 @@ pub const SYSMSG_COLOR_PAIRS: &[(u32, u32)] = &[
     (0x8f69, 0x8f6a),
 ];
 
+/// 按原版 SysMsg 分类字节选颜色配置对（返回 [`SYSMSG_COLOR_PAIRS`] 的索引）。
+///
+/// 证据（`sysmsg_impl.txt` @0xd6cc2d..0xd6cdb4）：
+/// - `type1 = [rbp+0x4e]`：`==1` → pair 0（0xd6cc46），`==2` → pair 1（0xd6cca1）；
+/// - 其余分支再查 `type2 = [rbp+0x4f]`：`==6` → pair 2（0xd6cd06），否则 → pair 3（0xd6cd5e）。
+pub fn sysmsg_color_pair_index(type1: u8, type2: u8) -> usize {
+    match type1 {
+        1 => 0,
+        2 => 1,
+        _ => {
+            if type2 == 6 {
+                2
+            } else {
+                3
+            }
+        }
+    }
+}
+
 /// 构造 `SM_SYSMSG`（`0x4e66`）系统提示下行：无 recog（r9=0），`w_a`=前景色、
 /// `w_b`=背景色，正文为 GBK 文本。
 ///
@@ -279,6 +298,19 @@ mod tests {
                 (0x8f69, 0x8f6a)
             ]
         );
+    }
+
+    #[test]
+    fn sysmsg_color_pair_index_matches_d6cc2d_branches() {
+        assert_eq!(sysmsg_color_pair_index(1, 0), 0);
+        assert_eq!(sysmsg_color_pair_index(2, 6), 1); // type1 优先，忽略 type2
+        assert_eq!(sysmsg_color_pair_index(0, 6), 2);
+        assert_eq!(sysmsg_color_pair_index(0, 0), 3);
+        assert_eq!(sysmsg_color_pair_index(3, 5), 3);
+        // 所有索引都能落到已取证的配置对上。
+        for i in 0..4 {
+            assert!(SYSMSG_COLOR_PAIRS.get(sysmsg_color_pair_index(1, i as u8)).is_some());
+        }
     }
 
     #[test]
