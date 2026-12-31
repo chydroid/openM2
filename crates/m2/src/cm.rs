@@ -657,9 +657,11 @@ impl CmSessionBridge {
             }
             EngineEvent::Left { id } => self.clear_watchers_for(*id),
             EngineEvent::Chat(d) => {
-                // 聊天扇出：按 recipients 逐个会话下发 SM_SAY（GBK 正文）。
-                // 原版 ProcessSayMsg @0xbd8c2f 传 d64550 r8=0（队列记录 +0x8=0 → 线协议 recog=0），
-                // r9=bl 颜色字节（当前引擎事件未携带颜色，按 0 传入），w_b=全局默认聊天色 255。
+                // 聊天扇出：按 recipients 逐个会话下发 SM_SAY（线上 0x28，GBK 正文）。
+                // 原版 ProcessSayMsg @0xbd8c22..0xbd8c64 调 d64550(edx=0x4e63, r8=0,
+                // r9=颜色字节, 栈1=全局默认色 255, 栈2=0, 栈3=正文)，经 handler 0xc539b0
+                // 重映射出线：w_a=颜色|默认色<<8、w_b=0、w_c=1、recog=[rec+0x28]（接收者对象）。
+                // 引擎事件未携带逐收听者颜色，color 传 0；recog 无对象指针可传，传 0。
                 let (header, body) =
                     crate::sm::say_frame(0, 0, crate::sm::DEFAULT_CHAT_COLOR, &d.text);
                 for id in &d.recipients {
@@ -1250,8 +1252,11 @@ mod tests {
             assert_eq!(&frame[8..10], &0u16.to_le_bytes());
             let down = openm2_proto::MessageHeader::from_bytes(&frame[20..36]).unwrap();
             assert_eq!(down.ident, crate::sm::SM_SAY);
+            assert_eq!(down.ident, 0x28);
             assert_eq!(down.recog, 0);
-            assert_eq!(down.w_b, crate::sm::DEFAULT_CHAT_COLOR as u16);
+            assert_eq!(down.w_a, (crate::sm::DEFAULT_CHAT_COLOR as u16) << 8);
+            assert_eq!(down.w_b, 0);
+            assert_eq!(down.w_c, 1);
             assert_eq!(&frame[36..], crate::sm::gbk_encode("hi").as_slice());
         }
 

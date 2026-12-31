@@ -6,15 +6,19 @@
 //!   `[+0xc]=w_b(栈+0x28)`、`[+0xe]=w_c(栈+0x30)`。
 //! - 下行入队 `0xd62cb0`：`r8w → rec+0`（ident）、`r9 → rec+0x8`、栈5 → `rec+0x10`、
 //!   栈6 → `rec+0x18`（与 `cm.rs` 上行槽位映射同构）。
-//! - 聊天下行 `SM_SAY`（`ProcessSayMsg 0xbb4f20` → `0xbd8c22`）：`ident=0x4e63`、
-//!   `recog=0`、`w_a` 为颜色/样式字节（`0xbab240` 返回值低 8 位）、正文为格式化
-//!   GBK 文本（发送侧 `[rsp+0x30]` 指针，Delphi 字符串）。
+//! - 聊天下行 `SM_SAY`（`ProcessSayMsg 0xbb4f20` → `0xbd8c22`）：`d64550` 内部 ident
+//!   `0x4e63`、`r8=0`、`r9=颜色字节`、栈1=全局默认色（`[+0x8f5a]`）、正文 GBK；经
+//!   TMethod handler `0xc539b0`（注册槽 `obj+0xd2898`，注册点 `0xbbca02..0xbbca18`）
+//!   重映射出线为**线上 `0x28`**（见 `say_frame` 证据）。
 //! - 客户端链路文本一律 GBK（`0x4e63..0x4e6c` 为放行区间起点，见 `m2.md` §`0xbab520`）。
 
 use openm2_proto::MessageHeader;
 
-/// `SM_SAY`（`0x4e63`）：聊天下行（`ProcessSayMsg` 广播）。
-pub const SM_SAY: u16 = 0x4e63;
+/// `SM_SAY`（线上 `0x28`）：聊天下行（`ProcessSayMsg` 广播）。
+///
+/// 注意：原版 `d64550` 入队侧用的是内部 ident `0x4e63`，经 handler `0xc539b0`
+/// 重映射出线为 `0x28`（`m2.md` §10）；本常量为线上 ident。
+pub const SM_SAY: u16 = 0x28;
 
 /// `SM_MOVE`（`0x6e` = 110）：移动下行（走/跑/攻击处理器共用发送器 `0xc92180`）。
 pub const SM_MOVE: u16 = 0x6e;
@@ -236,22 +240,24 @@ pub const DEFAULT_CHAT_COLOR: u8 = 255;
 pub const DEFAULT_SYSMSG_COLORS: [(u8, u8); 4] =
     [(0xdb, 0xff), (0xff, 0xfc), (0xfc, 0xff), (0xff, 0x38)];
 
-/// 构造 `SM_SAY` 下行消息头 + GBK 正文。
+/// 构造 `SM_SAY`（线上 `0x28`）下行消息头 + GBK 正文。
 ///
-/// `recog` 为线协议头 `recog` 字段（原版 `ProcessSayMsg` 走 `d64550` 入队时
-/// `r8=0`（`0xbd8c2f xor r8,r8`），经 `d62cb0` 记录 `+0x8` 映射为 `recog=0`；
-/// 保留参数以便其他调用方传入发送者识别号），`color` 为 `w_a` 颜色字节
-/// （原版 `d64550` 的 `r9=bl` → 记录 `+0x10` → `w_a`），`default_color` 为全局
-/// 默认聊天色（原版 `d64550` 栈参 `[rsp+0x20]=BYTE[[0x169d5a8]+0x8f5a]` →
-/// 记录 `+0x18` → `w_b`），`w_c=0` 对应 `d64550` 栈参 `[rsp+0x28]=0`（`0xbd8c4a`）。
+/// 证据（`m2.md` §8/§10）：`ProcessSayMsg 0xbd8c22..0xbd8c64` 调
+/// `d64550(rcx=接收者, edx=0x4e63, r8=0, r9=颜色字节, 栈1=全局默认色
+/// `BYTE[[0x169d5a8]+0x8f5a]`, 栈2=0, 栈3=GBK 正文, 栈4=0)`；记录 `+0x28=接收者`。
+/// 经 TMethod handler `0xc539b0`（注册槽 `obj+0x84278+(0x4e63-1)*0x10 = obj+0xd2898`，
+/// 注册点 `0xbbca02..0xbbca18`）逐字 `0xc539c3..0xc53a27`：
+/// - `MakeMsg(dx=0x28, r8=[rec+0x28]→recog, r9=BYTE[rec+0x10]|BYTE[rec+0x18]<<8→w_a,
+///   [rsp+0x20]=0→w_b, [rsp+0x28]=1→w_c)`，正文指针 `[rec+0x40]` 入队；
+///   即线上 `w_a = 颜色 | 默认色<<8`、`w_b=0`、`w_c=1`。
 pub fn say_frame(recog: i32, color: u8, default_color: u8, text: &str) -> (MessageHeader, Vec<u8>) {
     let header = MessageHeader {
         recog,
         param: 0,
         ident: SM_SAY,
-        w_a: u16::from(color),
-        w_b: u16::from(default_color),
-        w_c: 0,
+        w_a: u16::from(color) | (u16::from(default_color) << 8),
+        w_b: 0,
+        w_c: 1,
     };
     (header, gbk_encode(text))
 }
@@ -991,14 +997,16 @@ mod tests {
     }
 
     #[test]
-    fn say_header_matches_makemsg_layout() {
+    fn say_header_matches_wire_0x28_layout() {
         let (h, body) = say_frame(0, 3, DEFAULT_CHAT_COLOR, "hi");
         let b = h.to_bytes();
         assert_eq!(&b[0..4], &[0, 0, 0, 0]);
         assert_eq!(h.ident, SM_SAY);
-        assert_eq!(h.w_a, 3);
-        assert_eq!(h.w_b, 255);
-        assert_eq!(h.w_c, 0);
+        assert_eq!(h.ident, 0x28);
+        // 线上 w_a = 颜色 | 默认色<<8（handler 0xc539b0 @0xc539c3..0xc539e5）。
+        assert_eq!(h.w_a, 3 | ((DEFAULT_CHAT_COLOR as u16) << 8));
+        assert_eq!(h.w_b, 0);
+        assert_eq!(h.w_c, 1);
         assert_eq!(h.param, 0);
         assert_eq!(body, b"hi");
         assert_eq!(
