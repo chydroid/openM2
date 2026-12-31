@@ -656,9 +656,11 @@ impl CmSessionBridge {
             }
             EngineEvent::Left { id } => self.clear_watchers_for(*id),
             EngineEvent::Chat(d) => {
-                // 聊天扇出：按 recipients 逐个会话下发 SM_SAY（GBK 正文，recog=发送者实体）。
-                // w_b 为全局默认聊天色（原版 [0x169d5a8+0x8f5a]），此处用 0 占位。
-                let (header, body) = crate::sm::say_frame(d.from.0 as i32, 0, 0, &d.text);
+                // 聊天扇出：按 recipients 逐个会话下发 SM_SAY（GBK 正文）。
+                // 原版 ProcessSayMsg @0xbd8c2f 传 d64550 r8=0（队列记录 +0x8=0 → 线协议 recog=0），
+                // r9=bl 颜色字节（当前引擎事件未携带颜色，按 0 传入），w_b=全局默认聊天色 255。
+                let (header, body) =
+                    crate::sm::say_frame(0, 0, crate::sm::DEFAULT_CHAT_COLOR, &d.text);
                 for id in &d.recipients {
                     if let Some(h) = self.session_for_entity(*id) {
                         hub.send_to_session(h, &header, &body);
@@ -711,9 +713,11 @@ impl CmSessionBridge {
             }
             EngineEvent::MoveRejected { id, reason } | EngineEvent::ChatRejected { id, reason } => {
                 // 拒绝提示：SM_SYSMSG(0x4e66)（sysmsg_impl.txt @0xd6cc46：0xd62cb0(r8=0x4e66,
-                // r9=0, 栈5=前景色, 栈6=背景色, 栈7=0, 栈8=GBK 文本)；颜色取全局配置，此处用默认对）。
+                // r9=0, 栈5=前景色, 栈6=背景色, 栈7=0, 栈8=GBK 文本)）；颜色取默认颜色对 pair0
+                // （全内存 dump 实测 [0x169d5a8+0x8f65/0x8f66] = (0xdb, 0xff)）。
                 if let Some(h) = self.session_for_entity(*id) {
-                    let (header, body) = crate::sm::sysmsg_frame(0xf2, 0x10, reason);
+                    let (fg, bg) = crate::sm::DEFAULT_SYSMSG_COLORS[0];
+                    let (header, body) = crate::sm::sysmsg_frame(fg, bg, reason);
                     hub.send_to_session(h, &header, &body);
                 }
             }
@@ -737,9 +741,9 @@ mod tests {
             let Some(rest) = line.strip_prefix("pub const CM_") else {
                 continue;
             };
-            let Some((name, value)) = rest.split_once(": u16 = ") else {
-                continue;
-            };
+            let (name, value) = rest
+                .split_once(": u16 = ")
+                .unwrap_or_else(|| panic!("unrecognized CM constant line: {line}"));
             let value = value
                 .split("//")
                 .next()
@@ -747,11 +751,14 @@ mod tests {
                 .trim()
                 .trim_end_matches(';')
                 .trim();
-            let Ok(ident) = value.parse::<u16>() else {
-                continue;
+            let parsed = if let Some(hex) = value.strip_prefix("0x") {
+                u16::from_str_radix(hex, 16)
+            } else {
+                value.parse::<u16>()
             };
+            let ident = parsed.unwrap_or_else(|_| panic!("bad CM ident literal: {line}"));
             if let Some(prev) = seen.insert(ident, name) {
-                panic!("duplicate CM ident {ident}: CM_{prev} vs CM_{name}");
+                panic!("duplicate CM ident 0x{ident:x}: CM_{prev} vs CM_{name}");
             }
         }
         assert!(
@@ -1226,14 +1233,29 @@ mod tests {
         assert_eq!(d.text, "hi");
         assert_eq!(d.from, a);
         assert!(d.recipients.contains(&a) && d.recipients.contains(&b));
-        // 校验下行帧 recog 为发送者实体而非 0。
-        let (header, body) = crate::sm::say_frame(d.from.0 as i32, 0, 0, &d.text);
-        assert_eq!(header.recog, a.0 as i32);
-        assert_eq!(header.ident, crate::sm::SM_SAY);
-        assert_eq!(body, crate::sm::gbk_encode("hi"));
-        // 无路由时扇出不 panic（BackendHub 为空）
+
+        // 两个绑定会话均挂真实测试路由，校验 SM_SAY 实际扇出到每个接收者。
         let hub = BackendHub::default();
+        let (tx_a, mut rx_a) = tokio::sync::mpsc::unbounded_channel::<Vec<u8>>();
+        let (tx_b, mut rx_b) = tokio::sync::mpsc::unbounded_channel::<Vec<u8>>();
+        hub.register_route_for_test(7, 0, tx_a);
+        hub.register_route_for_test(8, 0, tx_b);
         bridge.on_engine_event(&hub, &ev);
+        for rx in [&mut rx_a, &mut rx_b] {
+            let frame = rx
+                .try_recv()
+                .expect("recipient session should receive SM_SAY");
+            assert_eq!(&frame[8..10], &0u16.to_le_bytes());
+            let down = openm2_proto::MessageHeader::from_bytes(&frame[20..36]).unwrap();
+            assert_eq!(down.ident, crate::sm::SM_SAY);
+            assert_eq!(down.recog, 0);
+            assert_eq!(down.w_b, crate::sm::DEFAULT_CHAT_COLOR as u16);
+            assert_eq!(&frame[36..], crate::sm::gbk_encode("hi").as_slice());
+        }
+
+        // 无路由时扇出不 panic（空 BackendHub）。
+        let empty_hub = BackendHub::default();
+        bridge.on_engine_event(&empty_hub, &ev);
         drop(bridge);
     }
 
@@ -1335,7 +1357,7 @@ mod tests {
 
     #[tokio::test]
     async fn speed_send_back_event_is_no_panic_without_routes() {
-        // 无路由时 SM_RECALL 回执不 panic；有绑定会话时走 session_for_entity 分支。
+        // 无路由时 SM_RECALL 回执不 panic；绑定路由后校验实际下发 SM_RECALL 头字段。
         let (_handle, _out_rx, _task) = crate::engine::spawn(
             crate::engine::Engine::new(crate::map::MapSet::default()),
             8,
@@ -1349,6 +1371,19 @@ mod tests {
         let hub = BackendHub::default();
         bridge.on_engine_event(&hub, &ev);
         assert_eq!(bridge.session_for_entity(EntityId(21)), None);
+
+        bridge.bind(21, EntityId(21));
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<Vec<u8>>();
+        hub.register_route_for_test(21, 0, tx);
+        bridge.on_engine_event(&hub, &ev);
+        let frame = rx
+            .try_recv()
+            .expect("bound session should receive SM_RECALL");
+        let down = openm2_proto::MessageHeader::from_bytes(&frame[20..36]).unwrap();
+        assert_eq!(down.ident, crate::sm::SM_RECALL);
+        assert_eq!(down.recog, 21);
+        assert_eq!((down.w_a, down.w_b, down.w_c), (0, 0, 0));
+        drop(bridge);
     }
 
     #[tokio::test]
@@ -1390,6 +1425,43 @@ mod tests {
                 id: EntityId(999),
                 reason: "not-in-world",
             },
+        );
+
+        // 挂上真实路由后逐条校验下发内容，且未绑定实体不发送。
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<Vec<u8>>();
+        hub.register_route_for_test(11, 0, tx);
+        bridge.on_engine_event(
+            &hub,
+            &EngineEvent::MoveRejected {
+                id: entity,
+                reason: "blocked",
+            },
+        );
+        bridge.on_engine_event(
+            &hub,
+            &EngineEvent::ChatRejected {
+                id: entity,
+                reason: "muted",
+            },
+        );
+        bridge.on_engine_event(
+            &hub,
+            &EngineEvent::MoveRejected {
+                id: EntityId(999),
+                reason: "not-in-world",
+            },
+        );
+        for reason in ["blocked", "muted"] {
+            let frame = rx.try_recv().expect("rejected hint frame");
+            let down = openm2_proto::MessageHeader::from_bytes(&frame[20..36]).unwrap();
+            assert_eq!(down.ident, crate::sm::SM_SYSMSG);
+            let (fg, bg) = crate::sm::DEFAULT_SYSMSG_COLORS[0];
+            assert_eq!((down.w_a, down.w_b), (fg as u16, bg as u16));
+            assert_eq!(&frame[36..], crate::sm::gbk_encode(reason).as_slice());
+        }
+        assert!(
+            rx.try_recv().is_err(),
+            "unbound entity must not emit hint frames"
         );
         drop(bridge);
     }

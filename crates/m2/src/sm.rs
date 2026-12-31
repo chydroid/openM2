@@ -216,20 +216,27 @@ pub fn gbk_decode(bytes: &[u8]) -> String {
     text.into_owned()
 }
 
+/// 全局默认聊天色：全内存 dump 解引用 `[0x169d5a8]`（指针 `0x1629ee8`）读
+/// `[ptr+0x8f5a]` = `255`（`0xbd8c3d` 的 `movzx rax, BYTE PTR [rax+0x8f5a]`）。
+pub const DEFAULT_CHAT_COLOR: u8 = 255;
+
+/// `SysMsg` 四类默认颜色对（前景色, 背景色）：全内存 dump 解引用 `[0x169d5a8]`
+/// 后按 [`SYSMSG_COLOR_PAIRS`] 偏移读取（`+0x8f65/+0x8f66`、`+0x8f67/+0x8f68`、
+/// `+0x8f6f/+0x8f70`、`+0x8f69/+0x8f6a`）。
+pub const DEFAULT_SYSMSG_COLORS: [(u8, u8); 4] =
+    [(0xdb, 0xff), (0xff, 0xfc), (0xfc, 0xff), (0xff, 0x38)];
+
 /// 构造 `SM_SAY` 下行消息头 + GBK 正文。
 ///
-/// `sender_recog` 为发送者对象识别号（客户端按名字渲染时用），`color` 为
-/// `w_a` 颜色/样式字节（原版 `r9w=bl`，取 `0xbab240` 按收听者解析的颜色），
-/// `default_color` 为全局默认聊天色（原版栈参 `[rsp+0x20]=BYTE[0x169d5a8+0x8f5a]`
-/// → `MakeMsg` 的 `w_b`，证据 `0xbd8c36..0xbd8c45`）。
-pub fn say_frame(
-    sender_recog: i32,
-    color: u8,
-    default_color: u8,
-    text: &str,
-) -> (MessageHeader, Vec<u8>) {
+/// `recog` 为线协议头 `recog` 字段（原版 `ProcessSayMsg` 走 `d64550` 入队时
+/// `r8=0`（`0xbd8c2f xor r8,r8`），经 `d62cb0` 记录 `+0x8` 映射为 `recog=0`；
+/// 保留参数以便其他调用方传入发送者识别号），`color` 为 `w_a` 颜色字节
+/// （原版 `d64550` 的 `r9=bl` → 记录 `+0x10` → `w_a`），`default_color` 为全局
+/// 默认聊天色（原版 `d64550` 栈参 `[rsp+0x20]=BYTE[[0x169d5a8]+0x8f5a]` →
+/// 记录 `+0x18` → `w_b`），`w_c=0` 对应 `d64550` 栈参 `[rsp+0x28]=0`（`0xbd8c4a`）。
+pub fn say_frame(recog: i32, color: u8, default_color: u8, text: &str) -> (MessageHeader, Vec<u8>) {
     let header = MessageHeader {
-        recog: sender_recog,
+        recog,
         param: 0,
         ident: SM_SAY,
         w_a: u16::from(color),
@@ -273,8 +280,11 @@ pub fn recall_frame(recog: i32) -> (MessageHeader, Vec<u8>) {
 
 /// 构造 `SM_HEAR_COLOR`（`0x4ed4`）颜色变更下行消息头，无正文。
 ///
-/// 证据（`RefHearMsgColor 0xbab280`）：`d64550(rcx=对象, edx=0x4ed4,
-/// r8=[obj+0x831aa]→w_a 颜色字节, r9=对象→recog, 栈参数全零)`。
+/// 证据（`RefHearMsgColor 0xbab280..0xbab2be`）：`d64550(rcx=对象, edx=0x4ed4,
+/// r8=[obj+0x831aa] 颜色字节, r9=对象, 栈参数全零)`。
+/// 注：`d64550` 通用入队分支把 `r8` 放 `d62cb0` 的 `r9`（记录 `+0x8`）、`r9` 放记录
+/// `+0x10`；本函数按既有 `w_a=颜色, recog=对象` 语义编码，队列记录到线协议头的
+/// 最终对应关系未闭合，故仅作编码器保留，不臆造额外接线。
 pub fn hear_color_frame(recog: i32, color: u8) -> (MessageHeader, Vec<u8>) {
     let header = MessageHeader {
         recog,
@@ -432,15 +442,15 @@ pub fn update_item_dura_max_frame(recog: i32, w_a: u16, w_b: u16) -> (MessageHea
 /// 构造 `SM_UPDATE_ITEM`（`0xcb`）物品更新下行，无正文。
 ///
 /// 证据（`SendUpdateItem 0xbda0f0` @0xbda16f..0xbda18e）：`MakeMsg(dx=0xcb,
-/// r8=rbx(对象)→recog, [rsp+0x20]=dil→w_a, [rsp+0x28]=1→w_c)`；`di` 来源为
-/// 调用方字节参数（`0xbda0f0` 入口附近取值），语义未钉死，按原版字面保留。
-pub fn update_item_frame(recog: i32, w_a: u8) -> (MessageHeader, Vec<u8>) {
+/// r8=rbx→recog, r9=0(xor r9,r9 @0xbda17a)→w_a=0, [rsp+0x20]=movzx di,dil→w_b,
+/// [rsp+0x28]=1→w_c)`；`di` 语义未钉死，按原版字面放入 `w_b`。
+pub fn update_item_frame(recog: i32, w_b: u8) -> (MessageHeader, Vec<u8>) {
     let header = MessageHeader {
         recog,
         param: 0,
         ident: SM_UPDATE_ITEM,
-        w_a: u16::from(w_a),
-        w_b: 0,
+        w_a: 0,
+        w_b: u16::from(w_b),
         w_c: 1,
     };
     (header, Vec::new())
@@ -813,9 +823,9 @@ mod tests {
             let Some(rest) = line.strip_prefix("pub const SM_") else {
                 continue;
             };
-            let Some((name, value)) = rest.split_once(": u16 = ") else {
-                continue;
-            };
+            let (name, value) = rest
+                .split_once(": u16 = ")
+                .unwrap_or_else(|| panic!("unrecognized SM constant line: {line}"));
             let value = value
                 .split("//")
                 .next()
@@ -823,9 +833,12 @@ mod tests {
                 .trim()
                 .trim_end_matches(';')
                 .trim();
-            let Ok(ident) = u16::from_str_radix(value.trim_start_matches("0x"), 16) else {
-                continue;
+            let parsed = if let Some(hex) = value.strip_prefix("0x") {
+                u16::from_str_radix(hex, 16)
+            } else {
+                value.parse::<u16>()
             };
+            let ident = parsed.unwrap_or_else(|_| panic!("bad SM ident literal: {line}"));
             if let Some(prev) = seen.insert(ident, name) {
                 panic!("duplicate SM ident 0x{ident:x}: SM_{prev} vs SM_{name}");
             }
@@ -839,14 +852,19 @@ mod tests {
 
     #[test]
     fn say_header_matches_makemsg_layout() {
-        let (h, body) = say_frame(0x11223344, 3, 0x0a, "hi");
+        let (h, body) = say_frame(0, 3, DEFAULT_CHAT_COLOR, "hi");
         let b = h.to_bytes();
-        assert_eq!(&b[0..4], &[0x44, 0x33, 0x22, 0x11]);
+        assert_eq!(&b[0..4], &[0, 0, 0, 0]);
         assert_eq!(h.ident, SM_SAY);
         assert_eq!(h.w_a, 3);
-        assert_eq!(h.w_b, 0x0a);
+        assert_eq!(h.w_b, 255);
+        assert_eq!(h.w_c, 0);
         assert_eq!(h.param, 0);
         assert_eq!(body, b"hi");
+        assert_eq!(
+            DEFAULT_SYSMSG_COLORS,
+            [(219, 255), (255, 252), (252, 255), (255, 56)]
+        );
     }
 
     #[test]
@@ -962,7 +980,7 @@ mod tests {
         let (h, body) = update_item_frame(0x11223344, 7);
         assert_eq!(h.ident, SM_UPDATE_ITEM);
         assert_eq!(h.recog, 0x11223344);
-        assert_eq!((h.w_a, h.w_b, h.w_c), (7, 0, 1));
+        assert_eq!((h.w_a, h.w_b, h.w_c), (0, 7, 1));
         assert!(body.is_empty());
 
         let (h2, body2) = update_item_name_frame(0x11223344, 0x1234, 0x9);
