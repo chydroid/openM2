@@ -320,6 +320,38 @@ pub fn hear_color_frame(recog: i32, color: u8) -> (MessageHeader, Vec<u8>) {
     (header, Vec::new())
 }
 
+/// `0x4e86`（内部 ident）的下行编码：出线为**线上 `0x17`（23）**，正文 20 字节。
+///
+/// 证据（`m2.md` §10）：`0x4e86` 是 `d64550` 调用点中最高频的 ident（46 处），
+/// 注册槽 `obj+0x84278+(0x4e86-1)*0x10 = obj+0xd2ac8`，注册点 `0xbbd15b..0xbbd175`
+/// 写入 `[槽]=0xc59140`、`[槽+8]=管理器对象`；处理器 `0xc59140..0xc59239` 逐字：
+/// - 守卫 `[rec+0x20]==0` 时跳过（记录无附加对象指针则不发，`0xc59163..0xc59168`）；
+/// - `MakeMsg(rcx=&hdr, dx=0x17, r8=[rec+0x28], r9=WORD[rec+0x10],
+///   [rsp+0x20]=WORD[rec+0x18], [rsp+0x28]=BYTE[obj+0x3c])`（`0xc591a0..0xc591d9`）；
+/// - 正文 0x14=20 字节由 `0x71d330` 打包：`[obj+0x34] DWORD`、`[obj+0x38] DWORD`、
+///   `[rec+0x8] DWORD`、对象指针 `QWORD`（`0xc591f5..0xc59200`）；头 `movs` 拷入
+///   `[obj+0x908]`（`0xc591de..0xc591f1`），经 `VMT+0x2b8` 入队（`0xc5921e`）。
+///
+/// 故本函数据证复刻该 16 字节头 + 20 字节正文布局；客户端对 `0x17` 的 UI 语义
+/// 未命名，**不接线**，待实机抓包对照后决定。
+pub fn ident_0x4e86_frame(
+    recog: i32,
+    w_a: u16,
+    w_b: u16,
+    w_c: u16,
+    body20: [u8; 20],
+) -> (MessageHeader, Vec<u8>) {
+    let header = MessageHeader {
+        recog,
+        param: 0,
+        ident: 0x17,
+        w_a,
+        w_b,
+        w_c,
+    };
+    (header, body20.to_vec())
+}
+
 /// `SysMsg` 颜色配置对（据证：`sysmsg_impl.txt` @0xd6cc61..0xd6cd8d，全局配置区
 /// `0x169d5a8` 内偏移）：(前景色偏移, 背景色偏移) 按提示类别取不同配置对。
 pub const SYSMSG_COLOR_PAIRS: &[(u32, u32)] = &[
@@ -918,6 +950,22 @@ mod tests {
         assert_eq!(h.w_a, 0xf2);
         assert_eq!((h.param, h.w_b, h.w_c), (0, 0, 0));
         assert!(body.is_empty());
+    }
+
+    #[test]
+    fn ident_0x4e86_frame_matches_0xc59140_makemsg_args() {
+        let body = [
+            0x10, 0x00, 0x00, 0x00, // [obj+0x34]
+            0x20, 0x00, 0x00, 0x00, // [obj+0x38]
+            0x01, 0x00, 0x00, 0x00, // [rec+0x8]
+            0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0xff, 0x00, 0x01, // [rec+0x20] 对象指针
+        ];
+        let (h, b) = ident_0x4e86_frame(0x55667788, 199, 200, 0x3c, body);
+        assert_eq!(h.ident, 0x17);
+        assert_eq!(h.recog, 0x55667788);
+        assert_eq!((h.param, h.w_a, h.w_b, h.w_c), (0, 199, 200, 0x3c));
+        assert_eq!(b, body);
+        assert_eq!(b.len(), 0x14);
     }
 
     #[test]
