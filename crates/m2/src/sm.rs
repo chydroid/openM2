@@ -19,6 +19,10 @@ pub const SM_SAY: u16 = 0x4e63;
 /// `SM_MOVE`（`0x6e` = 110）：移动下行（走/跑/攻击处理器共用发送器 `0xc92180`）。
 pub const SM_MOVE: u16 = 0x6e;
 
+/// `SM_RECALL`（`0x4ea1`）：拉回/召回下行（`MoveToHome`/`MoveRandomToHome`/
+/// `RecallHuman 0xbed470` 经 `0xd64550` 发送）。
+pub const SM_RECALL: u16 = 0x4ea1;
+
 /// UTF-8 → GBK 字节（链路正文编码；不可映射字符丢弃，与原版宽松行为一致）。
 pub fn gbk_encode(text: &str) -> Vec<u8> {
     let (bytes, _, _) = encoding_rs::GBK.encode(text);
@@ -63,6 +67,22 @@ pub fn move_frame(recog: i32, dir: u8) -> (MessageHeader, Vec<u8>) {
     (header, Vec::new())
 }
 
+/// 构造 `SM_RECALL`（`0x4ea1`）拉回下行消息头，无正文。
+///
+/// 证据（`RecallHuman 0xbed470` @0xbed528）：`d64550(rcx=对象, edx=0x4ea1,
+/// r8..r9=0, 栈参数全零)`；recog 由 `d64550` 内部从对象取。
+pub fn recall_frame(recog: i32) -> (MessageHeader, Vec<u8>) {
+    let header = MessageHeader {
+        recog,
+        param: 0,
+        ident: SM_RECALL,
+        w_a: 0,
+        w_b: 0,
+        w_c: 0,
+    };
+    (header, Vec::new())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -86,6 +106,15 @@ mod tests {
         assert_eq!(h.w_a, 0);
         assert_eq!(h.w_b, 1);
         assert_eq!(h.w_c, 5);
+        assert!(body.is_empty());
+    }
+
+    #[test]
+    fn recall_header_matches_0xbed528_send_args() {
+        let (h, body) = recall_frame(0x11223344);
+        assert_eq!(h.ident, SM_RECALL);
+        assert_eq!(h.recog, 0x11223344);
+        assert_eq!((h.w_a, h.w_b, h.w_c), (0, 0, 0));
         assert!(body.is_empty());
     }
 

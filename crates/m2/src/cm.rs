@@ -39,7 +39,7 @@
 //! 穿戴以 `recog`（非负，转 `u64`）作为引擎物品实例 ID 投递 `EngineMsg::Equip`，背包槽位校验 `< 32`；
 //! 丢弃 `CM_DROP=1000` 以 `recog` 作实例 ID、`w_a` 作数量投递 `EngineMsg::Drop`（`0` 表示整件丢弃）。
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Mutex;
 use std::time::Instant;
 
@@ -187,6 +187,9 @@ pub struct CmSessionBridge {
     started: Instant,
     bindings: Mutex<HashMap<i32, EntityId>>,
     next_session_entity: Mutex<u64>,
+    /// target → 当前可见它的 watcher 集合（由引擎 AoiEvent::Appear/Disappear 维护，
+    /// 用于移动/聊天等下行向视野内其他会话扇出）。
+    watchers: Mutex<HashMap<EntityId, HashSet<EntityId>>>,
 }
 
 impl CmSessionBridge {
@@ -196,6 +199,7 @@ impl CmSessionBridge {
             started: Instant::now(),
             bindings: Mutex::new(HashMap::new()),
             next_session_entity: Mutex::new(0),
+            watchers: Mutex::new(HashMap::new()),
         }
     }
 
@@ -242,6 +246,19 @@ impl CmSessionBridge {
 
     pub fn bound_entity(&self, session_handle: i32) -> Option<EntityId> {
         self.bindings.lock().unwrap().get(&session_handle).copied()
+    }
+
+    /// 当前可见 `target` 的 watcher 实体集合（由 AoiEvent 维护；供测试与扇出查询）。
+    pub fn watchers_of(&self, target: EntityId) -> Vec<EntityId> {
+        let mut out: Vec<EntityId> = self
+            .watchers
+            .lock()
+            .unwrap()
+            .get(&target)
+            .map(|s| s.iter().copied().collect())
+            .unwrap_or_default();
+        out.sort();
+        out
     }
 
     pub fn now_ms(&self) -> u64 {
@@ -299,10 +316,47 @@ impl CmSessionBridge {
                     }
                 }
             }
+            EngineEvent::Aoi(crate::aoi::AoiEvent::Appear { watcher, target }) => {
+                self.watchers
+                    .lock()
+                    .unwrap()
+                    .entry(*target)
+                    .or_default()
+                    .insert(*watcher);
+            }
+            EngineEvent::Aoi(crate::aoi::AoiEvent::Disappear { watcher, target }) => {
+                // 单次持锁：先移除再清理空集，避免重入 std::sync::Mutex 死锁。
+                let mut watchers = self.watchers.lock().unwrap();
+                if let Some(set) = watchers.get_mut(target) {
+                    set.remove(watcher);
+                    if set.is_empty() {
+                        watchers.remove(target);
+                    }
+                }
+            }
             EngineEvent::Moved { id, dir, .. } => {
-                // 移动回执：P2 简化，仅回发给移动者自身会话（视野扇出待引擎提供 AOI 查询后扩展）。
+                // 移动扇出：移动者自身回执 + 视野内其他绑定会话（recog=移动者实体）。
+                let (header, body) = crate::sm::move_frame(id.0 as i32, dir.as_u8());
+                let extra: Vec<EntityId> = self
+                    .watchers
+                    .lock()
+                    .unwrap()
+                    .get(id)
+                    .map(|s| s.iter().copied().collect())
+                    .unwrap_or_default();
                 if let Some(h) = self.session_for_entity(*id) {
-                    let (header, body) = crate::sm::move_frame(id.0 as i32, dir.as_u8());
+                    hub.send_to_session(h, &header, &body);
+                }
+                for w in extra {
+                    if let Some(h) = self.session_for_entity(w) {
+                        hub.send_to_session(h, &header, &body);
+                    }
+                }
+            }
+            EngineEvent::SpeedSendBack { id, .. } => {
+                // 超速回退：对应原版 RecallHuman/MoveToHome 的 SM_RECALL（0x4ea1）拉回下行。
+                if let Some(h) = self.session_for_entity(*id) {
+                    let (header, body) = crate::sm::recall_frame(id.0 as i32);
                     hub.send_to_session(h, &header, &body);
                 }
             }
@@ -567,6 +621,24 @@ mod tests {
         let hub = BackendHub::default();
         bridge.on_engine_event(&hub, &ev);
         drop(bridge);
+    }
+
+    #[tokio::test]
+    async fn speed_send_back_event_is_no_panic_without_routes() {
+        // 无路由时 SM_RECALL 回执不 panic；有绑定会话时走 session_for_entity 分支。
+        let (_handle, _out_rx, _task) = crate::engine::spawn(
+            crate::engine::Engine::new(crate::map::MapSet::default()),
+            8,
+            8,
+        );
+        let bridge = CmSessionBridge::new(_handle);
+        let ev = EngineEvent::SpeedSendBack {
+            id: EntityId(21),
+            at: openm2_core::MapPoint::new(3, 4),
+        };
+        let hub = BackendHub::default();
+        bridge.on_engine_event(&hub, &ev);
+        assert_eq!(bridge.session_for_entity(EntityId(21)), None);
     }
 
     #[tokio::test]
