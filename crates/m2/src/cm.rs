@@ -165,6 +165,31 @@ pub const CM_BUTTON_CLICK: u16 = 171; // 0xab @0xc61f00 @ButtonClick
 pub const CM_FIND_PATH: u16 = 173; // 0xad @0xc623c0 @FindPathBegin/Stop/End
 pub const CM_RUNGATE_FILTER: u16 = 174; // 0xae @0xc35d10 @RungateMsgFilter/@CheckSpeed
 pub const CM_USE_ITEM_1006: u16 = 1006; // 0x3ee @0xc03200 与 170 同 handler
+/// 具名子系统槽位（`m2_cm_strings_report.txt` + `m2_cm_table.txt` 双证，均 Deferred）。
+pub const CM_USER_BUY_ITEM: u16 = 1014; // 0x3f6 / 5277 @0xc090e0 ClientUserBuyItem
+pub const CM_USER_GET_DETAIL_ITEM: u16 = 1015; // 0x3f7 @0xc09310 ClientUserGetDetailItem
+pub const CM_DEAL_TRY: u16 = 1025; // 0x401 @0xc0aaf0 @BeginDealTry
+pub const CM_DEAL_ADD: u16 = 1026; // 0x402 @0xc0b010 交易物品/仓库
+pub const CM_DEAL_LOG: u16 = 1030; // 0x406 @0xc0b950 交易日志
+pub const CM_STORAGE_ADD: u16 = 1031; // 0x407 @0xc0c790 人物背包->仓库
+pub const CM_STORAGE_DEL: u16 = 1032; // 0x408 @0xc0d7d0 仓库->人物背包/开锁改密
+pub const CM_GUILD_NOTICE: u16 = 1034; // 0x40a @0xc115b0 <Notice>/<KillGuilds>
+pub const CM_GUILD_JOIN: u16 = 1038; // 0x40e @0xc12a10 @JoinGuild
+pub const CM_GUILD_EXIT: u16 = 1039; // 0x40f @0xc13410 @ExitGuild
+pub const CM_GUILD_MANAGE: u16 = 1040; // 0x410 @0xc13cc0 行会封号/加入
+pub const CM_USE_ATTR_POINT: u16 = 1043; // 0x413 @0xc17a40 使用属性点
+pub const CM_RIDE_MOUNT: u16 = 5002; // 0x138a @0xc62580 坐骑准备/恢复
+pub const CM_RIDE_INVITE: u16 = 5003; // 0x138b @0xc62b10 变身状态邀请
+pub const CM_UP_HORSE: u16 = 5004; // 0x138c @0xc62fb0 @UpHorse
+pub const CM_SHOW_FASHION: u16 = 5013; // 0x1395 @0xc6a1e0 @ShowFashion
+pub const CM_ITEM_INTO_BOX: u16 = 5014; // 0x1396 @0xc6a3f0 @ItemIntoBox
+pub const CM_ITEM_OUT_BOX: u16 = 5015; // 0x1397 @0xc6aa90 @ItemOutBox
+pub const CM_GODBLESS_UPGRADE: u16 = 5112; // 0x13f8 @0xc6af30 @GodBlessUpgradeClick
+pub const CM_ACTIVE_TITLE: u16 = 5114; // 0x13fa @0xc77f90 @ActiveTitle_
+pub const CM_AUTO_ONLINE: u16 = 5115; // 0x13fb @0xc5d780 @StopAutoOnline/@StartAutoOnline
+pub const CM_UP_HORSE_EX: u16 = 5122; // 0x1402 @0xc79f70 @UpHorse
+pub const CM_STORAGE_DEL_EX: u16 = 5123; // 0x1403 @0xc0ec20 仓库->人物背包/开锁改密
+pub const CM_STORAGE_ADD_EX: u16 = 5124; // 0x1404 @0xc102b0 人物背包->仓库
 
 /// `CM_` 上行消息映射结果。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -314,6 +339,31 @@ pub fn decode_engine_msg_with_payload(
         | CM_FIND_PATH
         | CM_RUNGATE_FILTER
         | CM_USE_ITEM_1006 => CmOutcome::Deferred("subsystem-unsupported"),
+        // 具名子系统槽位：交易/仓库/行会/坐骑/时装/装箱/称号/挂机等，引擎无对应子系统。
+        CM_USER_BUY_ITEM
+        | CM_USER_GET_DETAIL_ITEM
+        | CM_DEAL_TRY
+        | CM_DEAL_ADD
+        | CM_DEAL_LOG
+        | CM_STORAGE_ADD
+        | CM_STORAGE_DEL
+        | CM_GUILD_NOTICE
+        | CM_GUILD_JOIN
+        | CM_GUILD_EXIT
+        | CM_GUILD_MANAGE
+        | CM_USE_ATTR_POINT
+        | CM_RIDE_MOUNT
+        | CM_RIDE_INVITE
+        | CM_UP_HORSE
+        | CM_SHOW_FASHION
+        | CM_ITEM_INTO_BOX
+        | CM_ITEM_OUT_BOX
+        | CM_GODBLESS_UPGRADE
+        | CM_ACTIVE_TITLE
+        | CM_AUTO_ONLINE
+        | CM_UP_HORSE_EX
+        | CM_STORAGE_DEL_EX
+        | CM_STORAGE_ADD_EX => CmOutcome::Deferred("subsystem-unsupported"),
         CM_SAY => {
             // 1037 handler（0xc12300）：正文为 GBK 文本，位于消息头之后的负载。
             let text = crate::sm::gbk_decode(payload);
@@ -567,6 +617,45 @@ mod tests {
             decode_engine_msg(EntityId(7), &hdr(CM_SCRIPT_QUERY, 0, 0, 0), 1234),
             CmOutcome::Deferred("script-query-unsupported")
         );
+    }
+
+    #[test]
+    fn named_subsystem_slots_map_to_deferred() {
+        // 交易/仓库/行会/坐骑/时装/装箱/称号/挂机/属性点等具名槽位
+        //（m2_cm_strings_report.txt + m2_cm_table.txt 双证），引擎无对应子系统。
+        const IDS: &[u16] = &[
+            CM_USER_BUY_ITEM,
+            CM_USER_GET_DETAIL_ITEM,
+            CM_DEAL_TRY,
+            CM_DEAL_ADD,
+            CM_DEAL_LOG,
+            CM_STORAGE_ADD,
+            CM_STORAGE_DEL,
+            CM_GUILD_NOTICE,
+            CM_GUILD_JOIN,
+            CM_GUILD_EXIT,
+            CM_GUILD_MANAGE,
+            CM_USE_ATTR_POINT,
+            CM_RIDE_MOUNT,
+            CM_RIDE_INVITE,
+            CM_UP_HORSE,
+            CM_SHOW_FASHION,
+            CM_ITEM_INTO_BOX,
+            CM_ITEM_OUT_BOX,
+            CM_GODBLESS_UPGRADE,
+            CM_ACTIVE_TITLE,
+            CM_AUTO_ONLINE,
+            CM_UP_HORSE_EX,
+            CM_STORAGE_DEL_EX,
+            CM_STORAGE_ADD_EX,
+        ];
+        for ident in IDS {
+            assert_eq!(
+                decode_engine_msg(EntityId(7), &hdr(*ident, 0, 0, 0), 1234),
+                CmOutcome::Deferred("subsystem-unsupported"),
+                "{ident:#x} should be deferred"
+            );
+        }
     }
 
     #[test]
