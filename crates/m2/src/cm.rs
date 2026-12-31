@@ -66,14 +66,15 @@ pub const CM_PICK_UP: u16 = 1001;
 pub const CM_EQUIP: u16 = 1003;
 /// `CM_DROP`（`0x3e8`）：丢弃背包物品（`@DropItem`）。
 pub const CM_DROP: u16 = 1000;
-/// `CM_TURN`（`0x40d+1` 前的 3011）：转向/移动变体（`@Walk`，handler `0xbeee10`）。
+/// `CM_TURN`（`0xbc3`，3011）：转向/移动变体（`@Walk`，handler `0xbeee10`）。
 ///
-/// 槽位已由 `tmethod` 表钉死；handler 读 `rec+0x10/+0x18/+0x30`（`m2.md` §4）。
-/// 下行链路已逐字闭合（`m2.md` §4）：主下行帧经通用直发器 `0xbaacb0` 发出
-/// `0x6e(recog=0xbc6d00 位域, w_a=1, w_b=1, w_c=0)`，与 `SM_MOVE` 广播帧
-/// （`w_c=方向`）布局不同——`0xbc6d00` 的四个字节是可见性/状态标志位域
-/// （A/B 两支按全局开关与 `[obj+0x768]+0x600..0x603` 等逐位计算，不含方向），
-/// 故方向不经该帧下发，Turn 仍不投递引擎。
+/// 槽位已由 `tmethod` 表钉死；上行记录字段已逐字闭合（`m2.md` §4）：
+/// `rec+0x10/+0x18`=目标 X/Y、`rec+0x30`=限速豁免布尔开关（非方向字节，
+/// `0xbee729 jne 0xbee9e8` 直跳接受路径）、`rec+0x34`=上行计时基准双字
+/// （与 `[player+0x47e4c]` 比较做限速）。下行链路：主下行帧经通用直发器
+/// `0xbaacb0` 发出 `0x6e(recog=0xbc6d00 位域, w_a=1, w_b=1, w_c=0)`，与
+/// `SM_MOVE` 广播帧（`w_c=方向`）布局不同——`0xbc6d00` 四字节是可见性/状态
+/// 标志位域，方向不经该帧下发，故 Turn 不投递引擎。
 pub const CM_TURN: u16 = 3011;
 /// `CM_MOUNT_RUN`（`0xbc5`）：马上跑（handler `0xbf1360`，`[马跑步超速]`，见 `m2.md` §173）。
 ///
