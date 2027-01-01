@@ -793,6 +793,18 @@ pub const BOUNDARY_SCAN_WIRE_REMAP: &[(u16, &[u16])] = &[
     (0x14ad, &[0x294, 0x296]),
     (0x14cf, &[0x2972]),
     (0x14d4, &[0x2974]),
+    // 全表严格核验新增（`.sinocode/verify_full_wires.py`：handler 函数体内所有
+    // 发送点的 ident 装载一致且等于表标注值；注释为 handler VA）。
+    (0x51, &[0xc9]),     // 0xc1a3e0
+    (0x63, &[0x536]),    // 0xc208b0
+    (0xa4, &[0x23ea]),   // 0xc5e340（3 处发送点均 mov dx,0x23ea）
+    (0x1401, &[0x2304]), // 0xc7a240
+    (0x1472, &[0x27e4]), // 0xc146e0
+    (0x14a0, &[0x2831]), // 0xc7b4c0
+    (0x14a9, &[0x2839]), // 0xc81590
+    (0x14cd, &[0x296f]), // 0xc847d0
+    (0x232a, &[0x232c]), // 0xc1ba40
+    (0x232e, &[0x2330]), // 0xc1dcf0
 ];
 
 /// 按内部 ident 查边界扫描已闭合的线上 ident 集合（仅覆盖上表登记项）。
@@ -1802,7 +1814,7 @@ mod tests {
         }
         assert_eq!(TME_SHORT_WIRE_REMAP.len(), 186);
         // 边界扫描闭合映射：逐行校验并保持计数，防手工增删漂移。
-        assert_eq!(BOUNDARY_SCAN_WIRE_REMAP.len(), 63);
+        assert_eq!(BOUNDARY_SCAN_WIRE_REMAP.len(), 73);
         for (internal, wires) in BOUNDARY_SCAN_WIRE_REMAP {
             assert_eq!(boundary_scan_wire_idents(*internal), Some(*wires));
             assert!(!wires.is_empty());
