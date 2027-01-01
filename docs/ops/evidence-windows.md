@@ -61,21 +61,27 @@
 | `0xc4d360` | `0xa1` | 3 | 仅共性点 `0x440a60` |
 | `0xc62b10` | `0x138b` | 0 | 9 处 `call [rbx+0x30]`：`0xc62c7b`…`0xc62f3d`；一级 `0xd57b37` `call [rdi]` |
 | `0xc7a460` | `0x1497` | 0 | `0xc7a5a1`、`0xc7a5c3` `call [rbx+0x30]`，`0xc7a667` `jmp [rsi]` |
-| `0xc89d80` | `0x14d5` | 0 | `0xc89e52`、`0xc89f01`、`0xc8a02b` `call [rbx+0x30]`；`0xb7f1fe` `call [rbx-0x20]` |
+| `0xc89d80` | `0x14d5` | 0 | `0xc89e52`、`0xc89f01`、`0xc8a02b` `call [rbx+0x30]`（已解析 → `0xbdacd0`，非发送）；`0xb7f1fe` `call [rbx-0x20]`（`0xb7f1a0`） |
 
-共性出口覆盖面（分母 16）：
+共性出口覆盖面（分母 16，2027-01-01 更正）：
 
 - `0x440a60`（出口 `0x440aff` `call [rbx-0x20]`）覆盖 13/16；
   未覆盖 `0xc62b10`、`0xc7a460`、`0xc89d80`。
-- `0xdc3c80`（12 个去重出口点，`0xdc3cfc` `jmp [rax]` … `0xdc5505` `jmp [rax+0x4f]`）
-  覆盖 12/16；未覆盖 `0xc07d30`、`0xc44170`、`0xc4d360`、`0xc89d80`。
-- 两条共性出口同时未覆盖的只有 `0xc89d80`，需单独下断点（`0xb7f1fe`）。
+- ~~`0xdc3c80`（12 个去重出口点 `0xdc3cfc` `jmp [rax]` … `0xdc5505` `jmp [rax+0x4f]`）
+  覆盖 12/16~~ **作废**：`0xdc3c80` 是导入跳转桩（`jmp QWORD PTR [rip+0xb1b832]`，
+  IAT `0x18df4b8`），`0xdc3c86` 起为数据区（`0xdc3d06` 起 UTF-16 `M2Share`、
+  `0xdc3d25` `Setup.txt`），那 12 个「出口点」是线性解码数据所得 ⇒
+  **`0xdc3cfc`、`0xdc5505` 从断点清单剔除**。
+- `0xc89d80` 的 3 处深度 0 出口已静态解析到 `0xbdacd0`（`[self.vmt+0x30]`，
+  `TPlayObject`/`TDummyObject`/`TRobotObject` 该槽同值），其闭包 `send=0`/`cb=0`
+  ⇒ 这 3 点不下断点，仅保留 `0xb7f1fe`。
+- `0xc89d80` 仍是唯一「`0x440a60` 未覆盖且有自身出口」的 handler（`0xb7f1fe`）。
 
 判定标准：断点命中后若目标地址落在发送入口集合 `{0xbaacb0, 0x71d260, 0xacced0}`
 或其一级 callee 内，则该 handler 记为「有发送路径」，转登记出线 ident；
 若始终不命中，维持非发送型定界。
 
-**本轮进展**：7 个断点 VA（`0x440a60`/`0x440aff`/`0xdc3cfc`/`0xdc5505`/`0xb7f1fe`/`0x83517b`/`0xcaa590`）
+**断点 VA 复核（2027-01-01）**：7 个断点 VA（`0x440a60`/`0x440aff`/`0xdc3cfc`/`0xdc5505`/`0xb7f1fe`/`0x83517b`/`0xcaa590`）
 已在活进程 M2Server（PID 3596）内逐字节核验，与 REA 全内存转储 **7/7 一致**
 （`.sinocode/verify_live_breakpoints_out.txt`，方法见 `m2.md` §5）。
 **命中样本仍为 0 条**，16 条 handler 的定界状态不变。
