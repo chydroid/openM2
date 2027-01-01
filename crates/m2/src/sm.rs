@@ -540,17 +540,15 @@ pub const TME_SHORT_WIRE_REMAP: &[(u16, u16)] = &[
     (0x4e38, 0x238d), // 0xc50700
     (0x4e39, 0x238e), // 0xc50770
     (0x4e3a, 0x238f), // 0xc507e0
-    (0x4e51, 0x22),
-    (0x4e52, 0x1e),
+    // 0x4e51/0x4e52/0x4e56/0x4e61 经 dx 实参通道逐字复核为多分支 handler，
+    // 已迁入 BOUNDARY_SCAN_WIRE_REMAP（.sinocode/verify_dx_channel.py）。
     (0x4e55, 0x2a), // 0xc54830
-    (0x4e56, 0x2d),
     (0x4e59, 0x11), // 0xc55200
     (0x4e5a, 0xa),  // 0xc4eeb0
     (0x4e5b, 0x2987),
     (0x4e5d, 0x1c), // 0xc55270
     (0x4e5e, 0x2987),
     (0x4e60, 0x34), // 0xc57100
-    (0x4e61, 0x35),
     (0x4e62, 0x2e), // 0xc575e0
     (0x4e63, 0x28),
     (0x4e64, 0x67),  // 0xc53a40
@@ -739,6 +737,17 @@ pub const BOUNDARY_SCAN_WIRE_REMAP: &[(u16, &[u16])] = &[
     (0x1480, &[0x27f5, 0x27ea]),
     (0x149f, &[0x2830]),
     (0x14ab, &[0x283f]),
+    // dx 实参通道逐字段复核新增（.sinocode/verify_dx_channel.py，全部发送点
+    // 的 dx 实参逐字一致）：单分支 5 条 + 由短表迁入的多分支 4 条。
+    (0x13ff, &[0x2301]),                                 // 0xc7a050 sites=1
+    (0x147b, &[0x27f0]),                                 // 0xc17010 sites=2
+    (0x14a2, &[0x2833]),                                 // 0xc7c290 sites=14
+    (0x14a4, &[0x2836]),                                 // 0xc7d110 sites=5
+    (0x14a6, &[0x2837]),                                 // 0xc7de90 sites=6
+    (0x4e51, &[0x22, 0x20]),                             // 0xc55350 sites=2
+    (0x4e52, &[0x1e, 0x33, 0x52d]),                      // 0xc55610 sites=3
+    (0x4e56, &[0x2d, 0x34, 0x2f0, 0x5ba, 0x5bb, 0x5ce]), // 0xc549d0 sites=6
+    (0x4e61, &[0x35, 0x2845]),                           // 0xc57260 sites=2
     (0x3fc, &[0x295, 0x294, 0x2842]),
     (0x3fd, &[0x298, 0x296, 0x2842]),
     (0x3fe, &[0x299, 0x297]),
@@ -1812,9 +1821,9 @@ mod tests {
         for (internal, wire) in TME_SHORT_WIRE_REMAP {
             assert_eq!(tme_short_wire_ident(*internal), Some(*wire));
         }
-        assert_eq!(TME_SHORT_WIRE_REMAP.len(), 186);
+        assert_eq!(TME_SHORT_WIRE_REMAP.len(), 182);
         // 边界扫描闭合映射：逐行校验并保持计数，防手工增删漂移。
-        assert_eq!(BOUNDARY_SCAN_WIRE_REMAP.len(), 73);
+        assert_eq!(BOUNDARY_SCAN_WIRE_REMAP.len(), 82);
         for (internal, wires) in BOUNDARY_SCAN_WIRE_REMAP {
             assert_eq!(boundary_scan_wire_idents(*internal), Some(*wires));
             assert!(!wires.is_empty());
@@ -1824,6 +1833,21 @@ mod tests {
         assert_eq!(boundary_scan_wire_idents(0x72), None);
         assert_eq!(tme_short_wire_ident(0x4e50), None);
         assert_eq!(tme_short_wire_ident(0x4e63), Some(0x28));
+        // 多分支 handler 迁入边界表后，短表查询必须落空、边界表返回全集。
+        assert_eq!(tme_short_wire_ident(0x4e51), None);
+        assert_eq!(tme_short_wire_ident(0x4e56), None);
+        assert_eq!(boundary_scan_wire_idents(0x4e51), Some(&[0x22, 0x20][..]));
+        assert_eq!(
+            boundary_scan_wire_idents(0x4e56),
+            Some(&[0x2d, 0x34, 0x2f0, 0x5ba, 0x5bb, 0x5ce][..])
+        );
+        assert_eq!(boundary_scan_wire_idents(0x4e61), Some(&[0x35, 0x2845][..]));
+        assert_eq!(
+            boundary_scan_wire_idents(0x4e52),
+            Some(&[0x1e, 0x33, 0x52d][..])
+        );
+        assert_eq!(boundary_scan_wire_idents(0x14a6), Some(&[0x2837][..]));
+        assert_eq!(boundary_scan_wire_idents(0x13ff), Some(&[0x2301][..]));
         assert_eq!(tme_short_wire_ident(0x4e86), Some(0x17));
         assert_eq!(tme_short_wire_ident(0x4ea5), Some(0x287));
         assert_eq!(tme_short_wire_ident(0x4f20), Some(0xa));
