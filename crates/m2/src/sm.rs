@@ -853,6 +853,16 @@ pub const BOUNDARY_SCAN_WIRE_REMAP: &[(u16, &[u16])] = &[
     (0x14cd, &[0x296f]), // 0xc847d0
     (0x232a, &[0x232c]), // 0xc1ba40
     (0x232e, &[0x2330]), // 0xc1dcf0
+    // baacb0-scan 标注中独占单发送点项的 dx 实参通道逐字复核新增：
+    // handler 独占（表中唯一 ident）、单一发送点、装载至调用间无 dx 改写。
+    (0x5f, &[0x2329]),   // 0xc1ace0
+    (0xbc1, &[0x6e]),    // 0xbf2860
+    (0xbc2, &[0x6e]),    // 0xbedcc0
+    (0xbc9, &[0x6e]),    // 0xbfbd60
+    (0x138a, &[0x2302]), // 0xc62580
+    (0x13fa, &[0x22ef]), // 0xc77f90
+    (0x13fb, &[0x22fa]), // 0xc5d780
+    (0x14a1, &[0x2832]), // 0xc7b7f0
 ];
 
 /// 按内部 ident 查边界扫描已闭合的线上 ident 集合（仅覆盖上表登记项）。
@@ -1862,7 +1872,7 @@ mod tests {
         }
         assert_eq!(TME_SHORT_WIRE_REMAP.len(), 198);
         // 边界扫描闭合映射：逐行校验并保持计数，防手工增删漂移。
-        assert_eq!(BOUNDARY_SCAN_WIRE_REMAP.len(), 99);
+        assert_eq!(BOUNDARY_SCAN_WIRE_REMAP.len(), 107);
         for (internal, wires) in BOUNDARY_SCAN_WIRE_REMAP {
             assert_eq!(boundary_scan_wire_idents(*internal), Some(*wires));
             assert!(!wires.is_empty());
@@ -1912,6 +1922,11 @@ mod tests {
         // eax 桥接复核新增的独占多分支。
         assert_eq!(boundary_scan_wire_idents(0x4ef0), Some(&[0x5ef, 0x279][..]));
         assert_eq!(boundary_scan_wire_idents(0x4fd1), Some(&[0x280c, 0x6e][..]));
+        // baacb0-scan 独占单站点项抽查。
+        assert_eq!(boundary_scan_wire_idents(0xbc1), Some(&[0x6e][..]));
+        assert_eq!(boundary_scan_wire_idents(0x5f), Some(&[0x2329][..]));
+        assert_eq!(boundary_scan_wire_idents(0x14a1), Some(&[0x2832][..]));
+        assert_eq!(boundary_scan_wire_idents(0x14a0), Some(&[0x2831][..]));
     }
 
     #[test]
