@@ -701,6 +701,24 @@ pub const TME_SHORT_WIRE_REMAP: &[(u16, u16)] = &[
     (0x4fda, 0x95),   // 0xc50ca0
     (0x4fdb, 0x97),   // 0xc50da0
     (0x4fe2, 0x2989), // 0xc5a420
+    // dx 实参通道单站点矛盾项：表标注系旧启发式误读，下列为逐字反汇编
+    // 实测 dx 常量（独占 handler、单 call 0xbaacb0、装载至调用无 dx 改写）。
+    (0x4e57, 0x290),  // 0xc55130
+    (0x4e76, 0x26e),  // 0xc577c0
+    (0x4e78, 0x279),  // 0xc58240
+    (0x4e7d, 0x280),  // 0xc58b30
+    (0x4e7f, 0x282),  // 0xc58ce0
+    (0x4e82, 0x291),  // 0xc58e30
+    (0x4e87, 0x2f0),  // 0xc59260
+    (0x4e95, 0x44f),  // 0xc59f30
+    (0x4eab, 0x29d),  // 0xc5a970
+    (0x4eb5, 0x2fe),  // 0xc5acc0
+    (0x4ebb, 0x451),  // 0xc5ae40
+    (0x4ed7, 0x591),  // 0xc5c7c0
+    (0x4edd, 0x599),  // 0xc5c990
+    (0x4fcf, 0x2308), // 0xc53f80
+    (0x4fd0, 0x556),  // 0xc53fb0
+    (0x4fd3, 0x14db), // 0xc59720
 ];
 
 /// 按内部 ident 查已闭合的线上 ident（仅覆盖上表登记项）。
@@ -1838,7 +1856,7 @@ mod tests {
         for (internal, wire) in TME_SHORT_WIRE_REMAP {
             assert_eq!(tme_short_wire_ident(*internal), Some(*wire));
         }
-        assert_eq!(TME_SHORT_WIRE_REMAP.len(), 182);
+        assert_eq!(TME_SHORT_WIRE_REMAP.len(), 198);
         // 边界扫描闭合映射：逐行校验并保持计数，防手工增删漂移。
         assert_eq!(BOUNDARY_SCAN_WIRE_REMAP.len(), 97);
         for (internal, wires) in BOUNDARY_SCAN_WIRE_REMAP {
@@ -1882,6 +1900,11 @@ mod tests {
         assert_eq!(tme_short_wire_ident(0x4e86), Some(0x17));
         assert_eq!(tme_short_wire_ident(0x4ea5), Some(0x287));
         assert_eq!(tme_short_wire_ident(0x4f20), Some(0xa));
+        // 单站点矛盾项以逐字实测 dx 常量登记（表标注旧启发式误读已弃用）。
+        assert_eq!(tme_short_wire_ident(0x4e7f), Some(0x282));
+        assert_eq!(tme_short_wire_ident(0x4e76), Some(0x26e));
+        assert_eq!(tme_short_wire_ident(0x4fcf), Some(0x2308));
+        assert_eq!(tme_short_wire_ident(0x4fd3), Some(0x14db));
     }
 
     #[test]
