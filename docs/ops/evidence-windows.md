@@ -1,0 +1,274 @@
+# 实机 / REA 证据窗口清单与取证结果（F5.13 / F10.6 / F11.7）
+
+- 日期：2027-01-01（同日更新：实机环境已在隔离副本内自建，并完成首轮取证）
+- 状态：**环境已自建、部分证据已取到**。用户已授权「这个授权你直接安装」，
+  故本文不再把「需用户提供原版环境」当作前置条件，改为逐项记录「取到 / 未取到」。
+  `FEATURES.md` 三项在各自判定标准被实测满足前一律保持未勾选。
+- 依据：`FEATURES.md` 第 75 / 169 / 180 行（F5.13 / F10.6 / F11.7）；
+  `docs/protocol/selgate.md`、`docs/protocol/launchgen.md`、`docs/protocol/update.md`、
+  `docs/protocol/login.md`；`docs/protocol/m2.md`「实机运行环境与取证记录（2027-01-01）」。
+- 隔离约束：所有运行与改动仅在 `.sinocode/runtime/` 的副本内；`D:\MirServer` 原部署、
+  仓库 `Mir200/` 与 `登录器/` 原件未改动（`登录器/Config.ini` mtime 仍为 2026-12-25）。
+
+## 0.0 取证结果一览（2027-01-01 实测）
+
+| 需求 | 取到 | 未取到 | 阻塞原因 |
+|---|---|---|---|
+| F5.13 混合部署互通 | 服务栈 + 三网关运行并各自监听（§0.1）；LoginGate on-connect greeting 27 字节原始字节；SelGate 无首包、RunGate 0 字节断开；7 个断点 VA 活进程逐字节一致；`xtask replay` 对 7000 的 0001 greeting 回放 `ok=true, masked_bytes=22`（§1.2） | 判定标准要求的 `masked_bytes=0` 且逐字段一致；确定性帧的实机对齐（0002@5500：`ok=false expected_len=120 actual_len=90 first_mismatch=Some(47)`） | 仓库内无 LFM2 协议客户端（`openm2-bot` 走 Open 模式登录）；RunGate 未与 M2Server:5000 建立上游连接（§1.1）；缺原版 `GameLogin.exe` |
+| F10.6 生成配置被现有 GameLogin.exe 加载 | 静态键名比对：生成 `Config.ini` 15/15 键都在原版 478 键内；`MakeGameLogin.exe` 无授权/口令框、点击生成无产物 | 原版 `GameLogin.exe` 加载生成配置的实机结果 | 全机（仓库、`D:\MirServer` 全树、`*.rar`）无原版 `GameLogin.exe`；`MakeGameLogin.exe` 是生成器且未产出登录器 |
+| F11.7 客户端实机资源更新 | 真实登录器走通 微端网关 → 资源服 链路：网关下发 `127.0.0.1\|7010`、1000 口令 `V8M2` → 5000、1002 请求 `wav\\sound.lst` → 5003 数据 + 5002 结束（§6） | 客户端把更新结果写入磁盘（每 ~11s 重试，未改写/创建 `wav\\sound.lst`） | 客户端收到 5003/5002 后仍重发同一 1002 请求，写入判据未闭合 |
+
+非阻塞项：`pak.txt` 只在成熟版本 / 带加密图片资源的版本中才需要，基础版不需要
+（用户补充，2027-01-01）。
+
+### 0.1 实测环境（隔离副本）
+
+| 组件 | 路径 | PID | `netstat -ano` 监听 | 上游 |
+|---|---|---|---|---|
+| DBServer | `DBServer/DBServer.exe` | 12844 | `0.0.0.0:5100`、`0.0.0.0:6000` | — |
+| LoginSrv | `LoginSrv/LoginSrv.exe` | 26184 | `0.0.0.0:5500`、`0.0.0.0:5600` | — |
+| M2Server | `.sinocode/runtime/Mir200/M2Server.exe` | 3596 | `127.0.0.1:5000` | 5600、6000 ESTABLISHED |
+| LoginGate | `.sinocode/runtime/LoginGate/LoginGate.exe` | 552 | `0.0.0.0:7000` | → `127.0.0.1:5500` ESTABLISHED |
+| SelGate | `.sinocode/runtime/SelGate/SelGate.exe` | 22392 | `0.0.0.0:7100` | → `127.0.0.1:5100` ESTABLISHED |
+| RunGate | `.sinocode/runtime/RunGate/RunGate.exe` | 10764 | `0.0.0.0:7200`、`0.0.0.0:27201` | 配置指向 `127.0.0.1:5000`，**netstat 未见上游连接** |
+
+证据：`.sinocode/verify_live_breakpoints_out.txt`（断点 7/7 一致）、
+`.sinocode/gate_probe_out.txt`（三网关首包）、`.sinocode/probe_7008_out.txt`（`:7008`）、
+`.sinocode/setup_keys_orig.txt` 与 `.sinocode/gen_keys_Config.ini.txt`（478 / 15 键）、
+`.sinocode/makegamelogin_uia.txt` 与 `.sinocode/makegamelogin_edits.txt`（生成器控件实测）；
+服务栈与副本改动的完整记录见 `docs/protocol/m2.md`「实机运行环境与取证记录（2027-01-01）」。
+
+## 0. 复用资产：16 条未闭合 handler 的断点清单（待窗口确认）
+
+来源 `.sinocode/open16_summary.txt`，覆盖 16 个唯一 handler / 17 个消息 ID。
+断点落在**间接 `call`/`jmp` 站点**，命中时取该指令的目标地址（寄存器值或
+`[reg+off]` 解引用结果），用于确认它是否最终走到 `0xbaacb0`/`0x71d260`/`0xacced0`。
+
+| handler | ident | 最近出口深度 | 出口站点（首个 / 代表） |
+|---|---|---|---|
+| `0xc07d30` | `0x3f0` | 3 | 仅共性点 `0x440a60`，无自有出口点 |
+| `0xc07f30` | `0x3f2` | 0 | `0xc08093` `call [rbx+0x218]`、`0xc080f8`、`0xc0811e`、`0xc08145`、`0xc08152` |
+| `0xc081b0` | `0x3f3` | 0 | `0xc08552` `call [rax+0xb0]`、`0xc086e9` `call [rbx+0x220]` |
+| `0xc08900` | `0x3f4` | 2 | `0x83517b` `call [rax+0x8]`（`0x835130` 内） |
+| `0xc09310` | `0x3f7` | 0 | `0xc0949f` `jmp [rax+rax*1]`（表驱动分派）；一级 `0xdd3330` 的 `0xdd3419`/`0xdd343d` |
+| `0xc094f0` | `0x3f8` | 2 | 仅共性点 |
+| `0xc0a920` | `0x400` | 3 | 仅共性点 |
+| `0xc1a990` | `0x3ea` | 2 | 仅共性点 |
+| `0xc206a0` | `0x61`/`0x62` | 2 | `0xa05973` `call [rbx]`、`0xa05b5f`、`0x4e3cfd` `call [r13+0]`、`0x4e3d30` |
+| `0xc43e90` | `0x94` | 2 | 仅共性点 |
+| `0xc44170` | `0x95` | 1 | `0xdcc5c5` `call [rbx+0x60]`、`0xdcc5d8`、`0xdcc60b`（`0xdcc520`）；`0xdcb735`/`0xdcb748`/`0xdcb77b`（`0xdcb690`） |
+| `0xc44280` | `0x96` | 0 | `0xc4437b` `call [rbx+0x30]`；一级 `0xde7440`、`0xd64550` 的 `0xd649b3` |
+| `0xc4d360` | `0xa1` | 3 | 仅共性点 `0x440a60` |
+| `0xc62b10` | `0x138b` | 0 | 9 处 `call [rbx+0x30]`：`0xc62c7b`…`0xc62f3d`；一级 `0xd57b37` `call [rdi]` |
+| `0xc7a460` | `0x1497` | 0 | `0xc7a5a1`、`0xc7a5c3` `call [rbx+0x30]`，`0xc7a667` `jmp [rsi]` |
+| `0xc89d80` | `0x14d5` | 0 | `0xc89e52`、`0xc89f01`、`0xc8a02b` `call [rbx+0x30]`；`0xb7f1fe` `call [rbx-0x20]` |
+
+共性出口覆盖面（分母 16）：
+
+- `0x440a60`（出口 `0x440aff` `call [rbx-0x20]`）覆盖 13/16；
+  未覆盖 `0xc62b10`、`0xc7a460`、`0xc89d80`。
+- `0xdc3c80`（12 个去重出口点，`0xdc3cfc` `jmp [rax]` … `0xdc5505` `jmp [rax+0x4f]`）
+  覆盖 12/16；未覆盖 `0xc07d30`、`0xc44170`、`0xc4d360`、`0xc89d80`。
+- 两条共性出口同时未覆盖的只有 `0xc89d80`，需单独下断点（`0xb7f1fe`）。
+
+判定标准：断点命中后若目标地址落在发送入口集合 `{0xbaacb0, 0x71d260, 0xacced0}`
+或其一级 callee 内，则该 handler 记为「有发送路径」，转登记出线 ident；
+若始终不命中，维持非发送型定界。
+
+**本轮进展**：7 个断点 VA（`0x440a60`/`0x440aff`/`0xdc3cfc`/`0xdc5505`/`0xb7f1fe`/`0x83517b`/`0xcaa590`）
+已在活进程 M2Server（PID 3596）内逐字节核验，与 REA 全内存转储 **7/7 一致**
+（`.sinocode/verify_live_breakpoints_out.txt`，方法见 `m2.md` §5）。
+**命中样本仍为 0 条**，16 条 handler 的定界状态不变。
+
+## 1. F5.13 混合部署互通（OpenM2 网关 ↔ LFM2 M2）
+
+- **需求原文**：`FEATURES.md:75`，验收测试 `xtask replay`
+  （`tests/replay/login/0001_greeting.jsonl`）与 `bot::e2e::e2e_p2_demo_login_to_save`。
+- **当前状态**：**部分观测到，未闭环**。原版服务栈与三网关已在隔离副本内跑通（§0.1），
+  但仓库内无会发 LFM2 登录帧的客户端（`openm2-bot` 仅 `register_and_login` Open 模式，
+  `openm2/tests/bot/src/main.rs`），且 RunGate 未与 M2Server 建立上游连接（§1.1）。
+- **已取到的字节级观测**（`.sinocode/gate_probe_out.txt`，裸 TCP 连接后 4s 内读 S→C）：
+
+  | 目标 | 连接后首字节 | 对照 |
+  |---|---|---|
+  | `127.0.0.1:7000` LoginGate | 27 字节 `635649714d5d5f68634d61795c4564525b6364634c5c3c3c3c3c3c` | 按 `login.md` §4 的 LSB-first 解码得 20 字节 `a7d6d45138b26754f660825adf899e1008000000`：`byte16=0x08∈{0,4,8}`、`byte17..19=0`、末 5 字符恒 `<<<<<`，与 `login.md` §3.4 greeting 规格一致 |
+  | `127.0.0.1:7100` SelGate | 无（4s 超时） | 与 `selgate.md`「无 on-connect greeting」一致 |
+  | `127.0.0.1:7200` RunGate | 0 字节并断开 | 观测事实；成因未定（§1.1） |
+
+  该 27 字节只证明「连接后服务端先下发 greeting」，**不构成握手成功或登录完成**。
+- **观测点**：
+  1. 握手帧：OpenM2 网关与原生 M2 的 `Lfm2Compat` 版本+口令握手，抓 `handshake_ok`
+     对应的真实字节流（对照 `tests/replay/run/handshake_ok.jsonl`）。
+  2. 上行 `CM_SELCHR`(103) / `CM_QUERYCHR`(100) 后的 S→C 回包，对照
+     `tests/replay/sel/0001_selgate_querychr.jsonl` 的 24B `#<22字符头>!` 形态。
+  3. M2 侧 handler：`ProcessUserMessage`（VA `0xb06920`，`[rax+0x8]` 上限 `0x4e20`）
+     在 `0x2..0x149d` 的具名映射补齐后，核对实机 ident 是否落在已知集合内。
+- **判定标准**：实机字节流与黄金回放逐字段一致，且 `xtask replay` 仍
+  `ok=true, masked_bytes=0`；不一致处记录差异字段后回填 `m2.md`。
+- **采集方式**：`xtask record --listen <addr> --target <addr> --out <file> --name <名>`
+  录制，`xtask replay` 回放比对（两子命令均在 `openm2/xtask/src/main.rs` 注册；
+  `openm2/target/release/xtask.exe` 已构建）。
+- **下一步**：先让 RunGate 与 M2 建立上游连接（§1.1）或补齐 LFM2 登录帧客户端，
+  再按上述观测点录一次。
+
+### 1.2 `xtask replay` 回放实测（2027-01-01）
+
+四条命令均以 `timeout 90` 前缀执行，使用 `openm2/target/release/xtask.exe`。
+
+| # | 会话 / 目标 | 原文结果 | 输出文件 |
+|---|---|---|---|
+| 1 | `tests/replay/login/0001_greeting.jsonl` → `127.0.0.1:7000` | `replay diff: ok=true expected_len=27 actual_len=27 first_mismatch=None masked_bytes=22` | `.sinocode/replay_0001_7000_out.txt` |
+| 2 | `tests/replay/login/0002_login_gate_proto.jsonl` → `127.0.0.1:7000` | 退出码 1：`错误: 远程主机强迫关闭了一个现有的连接。 (os error 10054)` | `.sinocode/replay_0002_7000_out.txt` |
+| 3 | 同上 → `127.0.0.1:5500`（样本 meta 的 `target`，录制端口） | `replay diff: ok=false expected_len=120 actual_len=90 first_mismatch=Some(47) masked_bytes=22` | `.sinocode/replay_0002_5500_out.txt` |
+| 4 | 同上 + `--quiet-ms 3000` → `127.0.0.1:5500` | 与 #3 完全一致：`ok=false expected_len=120 actual_len=90 first_mismatch=Some(47) masked_bytes=22` | `.sinocode/replay_0002_5500_quiet3000_out.txt` |
+
+- **#1**：`masked_bytes=22` 来自 `0001` 白名单声明的每连接随机密钥区 `{offset:0,len:22}`
+  （`login.md` §3.4）。27 字节中 22 字节被掩码、5 字节（含末 `<<<<<` 零尾）逐字节一致。
+  **不满足**判定标准的 `masked_bytes=0`。
+- **#2**：`0002` 的 meta `target` 为 `127.0.0.1:5500`，帧形如 `%O<cid>/<ip>/<ip>$`、
+  `%A<cid>/#1<6bit>!$`（网关 ↔ LoginSrv 内部协议，`login.md` §6.4）。把它发到 7000
+  属**目标不匹配**，该连接被对端立即关闭，**不计为 F5.13 证据**。
+- **#3/#4**：`0002` 的 S→C 黄金流按 jsonl 切为 4 帧各 30 字节（行 3/5/7/9，合计 120B），
+  实机 `actual_len=90` = 3 帧，**少收 1 帧（30B）**。`first_mismatch=47` 落在 s2c
+  第 2 帧（行 5，流偏移 30..59）内第 17 字节，**不在**白名单掩码区（帧 1 的 offset 6..27）。
+  加大 `--quiet-ms 3000` 后结果不变，说明不是读超时导致的缺口；成因**未定**。
+- 结论：**F5.13 部分取到，未达判定标准**，`FEATURES.md:75` 维持 `- [ ]`。
+
+### 1.1 RunGate 上游连接：观测与未定项
+
+- RunGate 副本 `Config.ini`（`.sinocode/runtime/RunGate/Config.ini`）：
+  `ServerAddr=127.0.0.1`、`ServerPort=5000`、`GateAddr=0.0.0.0`、`GatePort=7200`、`DBPort=27201`。
+- M2Server 副本 `!Setup.txt`：`GateAddr=127.0.0.1`、`GatePort=5000`、`GateLoad=0`，与 RunGate 配置**一致**。
+- 实测 `netstat -ano | grep -w 10764`：仅 `0.0.0.0:7200` 与 `0.0.0.0:27201` **LISTENING**，
+  无到 `127.0.0.1:5000` 的连接；`netstat -ano | grep ":5000"` 只有 `127.0.0.1:5000 LISTENING (3596)`。
+- 结论：**配置一致、上游未建立，成因未定**；未改动任何网关配置，也未继续排查。
+
+## 2. F10.6 生成配置被现有 GameLogin.exe 加载
+
+- **需求原文**：`FEATURES.md:169`，验收测试 `launchgen::tests::generate_cross_loadable`
+  与 `launchgen::tests::ui_ref_generate_gbk_roundtrip`；实现位于 `openm2/crates/launchgen/src/`。
+- **当前状态**：**静态键名比对完成，实机加载未取到**。
+- **已取到**：
+  - 原版 `登录器/Config.ini`（GBK）`[Setup]` 去重键名 **478** 个（`.sinocode/setup_keys_orig.txt`）；
+  - `openm2-launchgen` 实跑产物（`.sinocode/launchgen_out/`）的 `Config.ini` 含 **15** 个 `[Setup]` 键
+    （`.sinocode/gen_keys_Config.ini.txt`），`comm -13` 为空 → **15/15 全落在原版 478 键内**，无越界键；
+  - 生成的 `Config.txt` 5 键（`ServerName`/`ServerIP`/`ServerPort`/`ListAddr`/`UpdateAddr`）
+    在原版 `Config.ini` 中**不存在**，仓库内也没有原版 `Config.txt` 样本 → 该 5 键仍属自定、待复核；
+  - 登录器生成器副本 `MakeGameLogin.exe` 实测（`登录器/` 复制到 `.sinocode/runtime/登录器`）：
+    窗口「登录器生成器 [2025-8-22]」class `TFrmMain`，63 个控件、3 页签，
+    按钮「生成登录器(M)」「保存配置(G)」，**无授权 / 口令 / 机器码输入框**；
+    点击「生成登录器(M)」无弹窗、无新文件、无外部连接，副本 `Config.ini` 被回写但内容 diff 为空；
+    PE 为 32 位（`machine 0x14c`）。输出：`.sinocode/makegamelogin_uia.txt`、`.sinocode/makegamelogin_edits.txt`。
+    该进程已终止（其后台作业退出码 1 由终止造成）。
+- **未取到**：原版 `GameLogin.exe` 加载生成配置的实机结果。
+- **阻塞原因**：原版 `GameLogin.exe` 全机不可得（`find . -iname "GameLogin*"` 无命中；
+  `D:\MirServer` 全树 exe 清单无此项；`*.rar` 内 grep 无命中）。`MakeGameLogin.exe` 是生成器，
+  本次实测未产出登录器产物。
+- **观测点**：
+  1. 用 `openm2-launchgen` 生成配置后，由原版 `GameLogin.exe` 启动，观察是否报
+     「配置文件错误 / 找不到服务器」类提示。
+  2. 键名核验：逐键比对生成的 `Config.ini` 与原版 `登录器/Config.ini` 的 `[Setup]` 键集合，
+     特别确认 `配置文件=` 指向的 `Config.txt` 是否被读取。
+  3. 编码：GBK 回读，对比 `ui_ref_generate_gbk_roundtrip` 的断言口径。
+- **判定标准**：原版登录器能载入生成配置并正常显示服务器列表，且 GBK 回读无乱码；
+  `Config.txt` 键名若有偏差，以实机结果为准回填 `launchgen.md`。
+- **风险**：`GameLogin.exe` 为原版闭源程序，实机加载只作观测，不做修改或打包分发。
+
+## 3. F11.7 客户端实机资源更新成功
+
+- **需求原文**：`FEATURES.md:180`，验收测试 `update::tests::parse_lines`、
+  `hd_window_then_region`、`sticky_and_reassign`、`cache_modes`。
+- **当前状态**：**未取到**。
+- **已取到（负面观测）**：
+  - `MirUpdateGate.exe` 曾监听 `0.0.0.0:7008`（PID 22712），裸 TCP 连接被对端立即关闭、
+    **返回 0 字节**，两次复测一致（`.sinocode/probe_7008_out.txt`）；
+  - `UpdateServer_x64.exe`（PID 8588）进程存在但 `netstat` 无任何监听端口，
+    窗口标题「暂缺」、CPU 时间 `0:00:00`。
+  - 两者随后均被终止（后台作业 #1/#2 退出码 1 由终止造成，stdout/stderr 各 0 字节）。
+- **未取到**：原版登录器走完 `:7008 → :7009` 的更新会话。
+- **阻塞原因**：原版登录器缺失；`:7008` 不返回字节；`UpdateServer` 无监听端口。
+  另 `docs/protocol/update.md` §6 已明列未与原版联调，以单测 + 回环集成测试替代。
+- **观测点**：
+  1. 登录器裸 TCP 连 `:7008` 后无需发送请求字节即触发分配（`update.md` §7.1，连接事件
+     `0x4a9a90`），核对下发的 `host|advertised_port` 文本。
+  2. 资源服 `:7009` 侧按 §5 协议的请求/响应，核对分块与 9 字节块描述符。
+  3. 三模式回环：线路分配 / 粘性重分配 / 缓存双模式，与现有单测断言对齐。
+- **判定标准**：原版登录器走完 `:7008 → :7009` 链路并成功更新至少一个资源文件；
+  服务端日志与 `update::tests` 的断言口径一致。
+- **边界**：原版加密 PAK 的内部解密与块索引还原不在净室范围，窗口内只观测
+  已解出的普通文件/资源目录路径。
+
+## 4. 后续取证顺序建议
+
+1. **F10.6 / F11.7**：二者共用同一个缺失对象——原版 `GameLogin.exe`（及可运行的登录器目录）。
+   拿到后按 §2 / §3 的观测点各做一次即可。
+2. **F11.7 端口面**：需一份可用的 `UpdateServer` 配置（监听端口 + `!serverinfo.txt` 线路表）；
+   当前 `UpdateServer_x64.exe` 不监听任何端口。
+3. **F5.13**：先解决 RunGate 上游连接（§1.1），或提供一个会发 LFM2 登录帧的客户端，再按 §1 录制。
+
+每项取证结束后回填对应协议文档，并按 `FEATURES.md` 的验收口径决定是否勾选；
+未取得实机结果的项一律保持未勾选。
+
+## 5. 隔离运行环境的启动步骤（可复现）
+
+如需重新起栈取证，按下列顺序启动（工作目录与 2027-01-01 实测一致）：
+
+| 顺序 | 工作目录 | 命令 | 期望监听 |
+|---|---|---|---|
+| 1 | `D:\cq\LFM2[20250822]\DBServer` | `./DBServer.exe` | `0.0.0.0:5100`、`0.0.0.0:6000` |
+| 2 | `D:\cq\LFM2[20250822]\LoginSrv` | `./LoginSrv.exe` | `0.0.0.0:5500`、`0.0.0.0:5600` |
+| 3 | `.sinocode\runtime\Mir200` | `./M2Server.exe` | `127.0.0.1:5000` |
+| 4 | `.sinocode\runtime\LoginGate` | `./LoginGate.exe` | `0.0.0.0:7000`（上游 5500 ESTABLISHED） |
+| 5 | `.sinocode\runtime\SelGate` | `./SelGate.exe` | `0.0.0.0:7100`（上游 5100 ESTABLISHED） |
+| 6 | `.sinocode\runtime\RunGate` | `./RunGate.exe` | `0.0.0.0:7200`、`0.0.0.0:27201`（配置上游 127.0.0.1:5000，实测未见连接，见 §1.1） |
+
+启动 M2Server 副本前必须已具备的三处改动（只改副本；仓库 `Mir200/` 与 `D:\MirServer` 原件不动）：
+
+1. `.sinocode\runtime\Mir200\!Setup.txt` 置 `UseSqliteDB=1`；否则启动报
+   `[错误]***64位引擎不支持BDE数据库***`，进程不监听任何端口。
+2. 同一文件置 `SqliteDBFile=D:\cq\LFM2[20250822]\.sinocode\runtime\Mud2\DB\GEEM2.db`
+   （SQLite 3 库，从 `D:\MirServer\Mud2\DB\GEEM2.db` 复制，290816 字节）。
+   键名依据：`docs/protocol/m2.md` 的「实机运行环境与取证记录（2027-01-01）」§2 键名核实
+   （`UseSqliteDB`/`SqliteDBFile` UTF-16LE 各 2 次；`SqliteDBName` 0 次）。
+3. `.sinocode\runtime\Mir200\Envir\MapInfo.txt` 与 `Envir\Map\` 下 257 个 `*.map`
+   （从 `D:\MirServer\Mir200\Envir` 复制）；缺失时启动报 `地图数据加载失败！！！Code: -1`。
+
+三个网关的副本 `Config.ini` 未作修改（LoginGate 7000→5500、SelGate 7100→5100、
+RunGate 7200/27201→5000）。停止服务时直接结束上述进程即可，端口释放用
+`netstat -ano | grep -E ':(5000|5100|5500|5600|6000|7000|7100|7200|27201) '` 复核。
+
+## 6. 真实登录器 ↔ openm2 更新栈实机取证（2027-01-01 晚）
+
+在 §0.1/§5 隔离栈之上，用用户提供的配套登录器
+`D:\mir\legend of mir\无语西风第五季登录器.exe`（manifest 为 `requireAdministrator`；
+同目录 `openm2_rec_invoker.exe` 为其同源 `asInvoker` 副本，用于免提权启动）做实测。
+
+### 6.1 链路与逐帧字节
+
+1. 登录器远程列表第二项「无语西风永远的经典」：`服务器端口=7000`（LoginGate）、
+   `微端IP=127.0.0.1`、`微端端口=8002`。点击「开始游戏」后游戏客户端进程连 `127.0.0.1:8002`。
+2. 用 `openm2-update-gate` 在 `8003` 监听、`tap 8002 → 8003` 抓包（`.sinocode/tap_8002.log`）：
+   连接建立后网关即下发 14 字节文本 `127.0.0.1|7010`（`3132372e302e302e317c37303130`），
+   客户端随即连接 `7010`。
+3. `tap 7010 → 7011` 指向 `openm2-update-srv .sinocode/runtime/updatesrv_root 0.0.0.0:7011 0
+   --lfm2 --password V8M2 --advertise-port 7010`（`cache_ttl_ms=0` Direct，`.sinocode/tap_7010.log`）。
+4. 逐帧：
+
+   | 方向 | 帧 | 字节 |
+   |---|---|---|
+   | C→S | 1000 口令 | `11eeddbb 00000000 e803 0000 00000000 04000000` + `V8M2` |
+   | S→C | 5000 应答 | `11eeddbb 00000000 8813 0100 …`（20B，`p2=1`） |
+   | C→S | 1002 文件请求 | `11eeddbb 01000000 ea03 0000 ffffffff 0d000000` + `wav\sound.lst` |
+   | S→C | 5003 数据块 | `11eeddbb 01000000 8b13 0000 00000000 <len>` + 文件字节（单块，如 19461/26） |
+   | S→C | 5002 结束帧 | `11eeddbb 01000000 8a13 0000 00000000 00000000`（20B 空载，`p1` 回显） |
+
+### 6.2 结果与未闭合项
+
+- 网关地址分配、口令握手、文件请求与 5003/5002 应答均与 `docs/protocol/update.md` §5/§7 规格一致；
+  客户端 `1000` 口令值就是配置里的 `V8M2`。
+- **客户端未把文件写入磁盘**：把资源根换成 19461 字节标记版、26 字节小文件后，
+  `D:\mir\legend of mir\wav\sound.lst` 既未被改写也未被创建（客户端原文件已备份并原样恢复，
+  mtime 仍为 2025-07-08）；客户端约每 11 秒重连并重发同一 `1002 wav\sound.lst`（累计 46 次，
+  全部是该路径）。
+- 结论：**F11.7 仍不满足判定标准**（「成功更新至少一个资源文件」），`FEATURES.md:180` 维持 `- [ ]`；
+  已取到的字节级证据与未闭合项如上，后续需定位客户端接受 5003/5002 的写入条件。
