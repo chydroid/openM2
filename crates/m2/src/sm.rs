@@ -783,6 +783,10 @@ pub const BOUNDARY_SCAN_WIRE_REMAP: &[(u16, &[u16])] = &[
     (0x4e79, &[0x27a, 0x575, 0x28b3]),     // 0xc58270 sites=3
     (0x4f22, &[0x1f, 0x28, 0x35]),         // 0xc52a50 sites=4
     (0x4f30, &[0x2821, 0x282a]),           // 0xc5baf0 sites=2
+    // eax 桥接扩展复核新增的 2 条独占多分支 handler
+    // （.sinocode/verify_dx_channel.py，逐站点 dx 证据链闭合）。
+    (0x4ef0, &[0x5ef, 0x279]), // 0xc581e0 sites=2
+    (0x4fd1, &[0x280c, 0x6e]), // 0xc5a130 sites=2
     (0x3fc, &[0x295, 0x294, 0x2842]),
     (0x3fd, &[0x298, 0x296, 0x2842]),
     (0x3fe, &[0x299, 0x297]),
@@ -1858,7 +1862,7 @@ mod tests {
         }
         assert_eq!(TME_SHORT_WIRE_REMAP.len(), 198);
         // 边界扫描闭合映射：逐行校验并保持计数，防手工增删漂移。
-        assert_eq!(BOUNDARY_SCAN_WIRE_REMAP.len(), 97);
+        assert_eq!(BOUNDARY_SCAN_WIRE_REMAP.len(), 99);
         for (internal, wires) in BOUNDARY_SCAN_WIRE_REMAP {
             assert_eq!(boundary_scan_wire_idents(*internal), Some(*wires));
             assert!(!wires.is_empty());
@@ -1905,6 +1909,9 @@ mod tests {
         assert_eq!(tme_short_wire_ident(0x4e76), Some(0x26e));
         assert_eq!(tme_short_wire_ident(0x4fcf), Some(0x2308));
         assert_eq!(tme_short_wire_ident(0x4fd3), Some(0x14db));
+        // eax 桥接复核新增的独占多分支。
+        assert_eq!(boundary_scan_wire_idents(0x4ef0), Some(&[0x5ef, 0x279][..]));
+        assert_eq!(boundary_scan_wire_idents(0x4fd1), Some(&[0x280c, 0x6e][..]));
     }
 
     #[test]
