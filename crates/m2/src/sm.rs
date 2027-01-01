@@ -748,6 +748,23 @@ pub const BOUNDARY_SCAN_WIRE_REMAP: &[(u16, &[u16])] = &[
     (0x4e52, &[0x1e, 0x33, 0x52d]),                      // 0xc55610 sites=3
     (0x4e56, &[0x2d, 0x34, 0x2f0, 0x5ba, 0x5bb, 0x5ce]), // 0xc549d0 sites=6
     (0x4e61, &[0x35, 0x2845]),                           // 0xc57260 sites=2
+    // 独占多分支 handler 第二批（dx 通道逐站点复核，表标注值均在实测
+    // dx 集合内；handler 均独占、边界 push rbp..int3 完整）。
+    (0x50, &[0x2a, 0x323]),                // 0xbfc9d0 sites=2
+    (0x67, &[0x542, 0x543]),               // 0xc23120 sites=5
+    (0x6b, &[0x550, 0x551]),               // 0xc25460 sites=2
+    (0x6c, &[0x552, 0x55a, 0x566, 0x567]), // 0xc25940 sites=4
+    (0x77, &[0x560, 0x561]),               // 0xc29a20 sites=25
+    (0x78, &[0x561, 0x562, 0x563]),        // 0xc2bc40 sites=27
+    (0x79, &[0x561, 0x563, 0x564, 0x565]), // 0xc2e4b0 sites=29
+    (0x7c, &[0x561, 0x568, 0x569]),        // 0xc31a80 sites=17
+    (0x409, &[0x2c6, 0x2c7]),              // 0xc11300 sites=3
+    (0x14a5, &[0x2835, 0x2837]),           // 0xc7d440 sites=20
+    (0x4e54, &[0x2c, 0x5cf]),              // 0xc545d0 sites=4
+    (0x4e5f, &[0x33, 0x52d]),              // 0xc556a0 sites=2
+    (0x4e79, &[0x27a, 0x575, 0x28b3]),     // 0xc58270 sites=3
+    (0x4f22, &[0x1f, 0x28, 0x35]),         // 0xc52a50 sites=4
+    (0x4f30, &[0x2821, 0x282a]),           // 0xc5baf0 sites=2
     (0x3fc, &[0x295, 0x294, 0x2842]),
     (0x3fd, &[0x298, 0x296, 0x2842]),
     (0x3fe, &[0x299, 0x297]),
@@ -1823,7 +1840,7 @@ mod tests {
         }
         assert_eq!(TME_SHORT_WIRE_REMAP.len(), 182);
         // 边界扫描闭合映射：逐行校验并保持计数，防手工增删漂移。
-        assert_eq!(BOUNDARY_SCAN_WIRE_REMAP.len(), 82);
+        assert_eq!(BOUNDARY_SCAN_WIRE_REMAP.len(), 97);
         for (internal, wires) in BOUNDARY_SCAN_WIRE_REMAP {
             assert_eq!(boundary_scan_wire_idents(*internal), Some(*wires));
             assert!(!wires.is_empty());
@@ -1848,6 +1865,20 @@ mod tests {
         );
         assert_eq!(boundary_scan_wire_idents(0x14a6), Some(&[0x2837][..]));
         assert_eq!(boundary_scan_wire_idents(0x13ff), Some(&[0x2301][..]));
+        // 第二批独占多分支 handler 的出线集合抽查。
+        assert_eq!(boundary_scan_wire_idents(0x77), Some(&[0x560, 0x561][..]));
+        assert_eq!(
+            boundary_scan_wire_idents(0x4e79),
+            Some(&[0x27a, 0x575, 0x28b3][..])
+        );
+        assert_eq!(
+            boundary_scan_wire_idents(0x14a5),
+            Some(&[0x2835, 0x2837][..])
+        );
+        assert_eq!(
+            boundary_scan_wire_idents(0x4f30),
+            Some(&[0x2821, 0x282a][..])
+        );
         assert_eq!(tme_short_wire_ident(0x4e86), Some(0x17));
         assert_eq!(tme_short_wire_ident(0x4ea5), Some(0x287));
         assert_eq!(tme_short_wire_ident(0x4f20), Some(0xa));
