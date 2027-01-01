@@ -863,6 +863,9 @@ pub const BOUNDARY_SCAN_WIRE_REMAP: &[(u16, &[u16])] = &[
     (0x13fa, &[0x22ef]), // 0xc77f90
     (0x13fb, &[0x22fa]), // 0xc5d780
     (0x14a1, &[0x2832]), // 0xc7b7f0
+    // dx 通道全表复核后唯一剩余的独占多分支 handler（MULTI 桶清空）：
+    // 0xc5a6b0 两处 r8w 常量 → edx 桥接直发，均 call 0xbaacb0。
+    (0x4ea2, &[0x28a, 0x282d]), // 0xc5a6b0 sites=2
 ];
 
 /// 按内部 ident 查边界扫描已闭合的线上 ident 集合（仅覆盖上表登记项）。
@@ -1872,7 +1875,7 @@ mod tests {
         }
         assert_eq!(TME_SHORT_WIRE_REMAP.len(), 198);
         // 边界扫描闭合映射：逐行校验并保持计数，防手工增删漂移。
-        assert_eq!(BOUNDARY_SCAN_WIRE_REMAP.len(), 107);
+        assert_eq!(BOUNDARY_SCAN_WIRE_REMAP.len(), 108);
         for (internal, wires) in BOUNDARY_SCAN_WIRE_REMAP {
             assert_eq!(boundary_scan_wire_idents(*internal), Some(*wires));
             assert!(!wires.is_empty());
@@ -1927,6 +1930,11 @@ mod tests {
         assert_eq!(boundary_scan_wire_idents(0x5f), Some(&[0x2329][..]));
         assert_eq!(boundary_scan_wire_idents(0x14a1), Some(&[0x2832][..]));
         assert_eq!(boundary_scan_wire_idents(0x14a0), Some(&[0x2831][..]));
+        // MULTI 桶清空后唯一的独占多分支项抽查。
+        assert_eq!(
+            boundary_scan_wire_idents(0x4ea2),
+            Some(&[0x28a, 0x282d][..])
+        );
     }
 
     #[test]
