@@ -118,8 +118,10 @@
   `0xc7a460` 的 `0xc7a667` 为数据区解码伪出口（函数体已止于 `ret`）；`0xc07f30` 的
   `+0x218`→`0xd07690`、`+0x138`→`0xbb4f20`（`ProcessSayMsg`），另 3 处经全局对象
   `0x169e1c0`→`TStringList`（`0x1466dd1` 以类引用 `0x4ba508` 创建，`+0x28`=`0x4ea5d0`、
-  `+0x18`=`0x4ea570`，RTL 非发送，已闭合）；`0xc081b0` 的 `+0x220` 候选 `0xd07910`
-  （对象类未经实测确认），另 1 处经全局对象 `0x169e9d0`→`THashedStringList`
+  `+0x18`=`0x4ea570`，RTL 非发送，已闭合）；`0xc081b0` 的 `+0x220`→`0xd07910`（管理器
+  `[0x169fcd0]`=`TUserEngine`（`0xaed7a8`），列表 `+0x160/+0x168` 元素属
+  `TPlayObject`/`TDummyObject`/`TRobotObject`，三类 `+0x220` 槽同值，闭包 6 节点无发送，已闭合），
+  另 1 处经全局对象 `0x169e9d0`→`THashedStringList`
   （`0x99f094` 以类引用 `[0x5303e0]=0x5304a8` 创建，`+0xb0`=`0x534b60`，RTL 非发送，已闭合）。
 - 深度 1 的 `0xc44170`：6 处全部落 `TStringList` 方法（`0x4e9490`/`0x4ea5d0`/`0x4ea570`），
   RTL 列表操作、非发送。
