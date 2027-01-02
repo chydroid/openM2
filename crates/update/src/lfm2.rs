@@ -271,8 +271,13 @@ impl Lfm2FileSource for crate::ResourceSrv {
 #[derive(Debug, Clone)]
 struct FileRequest {
     p1: u32,
+    /// 帧 `p2` 低字节（`0x72416a` 记录 `+0x4`），决定子命令分派（`0x722104`）。
+    p2: u16,
     rel_path: String,
 }
+
+/// `p2∈{0,1,2}` 整文件直发分支（`0x7cad70`）的块头长度：`size-9` 为负载长度。
+const WHOLE_FILE_HEADER_LEN: usize = 9;
 
 /// 会话输出：调用方将 `bytes` 写入 TCP socket，并在 `close_now` 为真时关闭连接。
 #[derive(Debug, Default)]
@@ -436,6 +441,7 @@ impl Lfm2Session {
                 let rel = text.replace('\\', "/");
                 self.queue.push_back(FileRequest {
                     p1: frame.p1,
+                    p2: frame.p2,
                     rel_path: rel,
                 });
             }
@@ -535,6 +541,36 @@ impl Lfm2Session {
                 return;
             }
         };
+        // `p2∈{0,1,2}`（声音/地图/其他）走整文件直发 `0x7cad70`：资源视为「9 字节头 + 负载」，
+        // `len=size-9`（`[rbp+0x70]`）、`p3`=头部字节 4..7（`[rbp+0x4b]`）、`cmd` 由头部字节 8
+        // （`[rbp+0x4f]`）决定（`0→5003`，`≠0→5004`），一次发完；`size<=9` 无负载直接 `5002`。
+        if req.p2 <= 2 {
+            if data.len() <= WHOLE_FILE_HEADER_LEN {
+                self.send_frame(Frame::new(down::FILE_END, req.p1, 0, 0, vec![]), out);
+                out.events.push(Lfm2Event::FileFailed {
+                    path: req.rel_path.clone(),
+                    reason: "no payload after 9-byte header".into(),
+                });
+                return;
+            }
+            let header = &data[..WHOLE_FILE_HEADER_LEN];
+            let p3 = u32::from_le_bytes([header[4], header[5], header[6], header[7]]);
+            let cmd = if header[8] == 0 {
+                down::FILE_DATA
+            } else {
+                down::FILE_DATA_FLAG
+            };
+            self.send_frame(
+                Frame::new(cmd, req.p1, 0, p3, data[WHOLE_FILE_HEADER_LEN..].to_vec()),
+                out,
+            );
+            self.send_frame(Frame::new(down::FILE_END, req.p1, 0, 0, vec![]), out);
+            out.events.push(Lfm2Event::FileCompleted {
+                path: req.rel_path.clone(),
+                bytes: (data.len() - WHOLE_FILE_HEADER_LEN) as u64,
+            });
+            return;
+        }
         if !data.is_empty() {
             let chunk = self.cfg.chunk_size.max(1);
             for (idx, part) in data.chunks(chunk).enumerate() {
@@ -572,6 +608,10 @@ mod tests {
 
     fn uplink(cmd: u16, p1: u32, p3: u32, payload: &[u8]) -> Vec<u8> {
         Frame::new(cmd, p1, 0, p3, payload.to_vec()).to_bytes()
+    }
+
+    fn uplink_p2(cmd: u16, p1: u32, p2: u16, p3: u32, payload: &[u8]) -> Vec<u8> {
+        Frame::new(cmd, p1, p2, p3, payload.to_vec()).to_bytes()
     }
 
     fn collect_frames(bytes: &[u8]) -> Vec<Frame> {
@@ -733,16 +773,24 @@ mod tests {
         let mut out = SessionOutput::default();
 
         // 未登录发 1002：忽略。
-        s.feed(&uplink(up::FILE_REQUEST, 55, 0, b"data/a.map"), 0, &mut out);
+        s.feed(
+            &uplink_p2(up::FILE_REQUEST, 55, 4, 0, b"data/a.map"),
+            0,
+            &mut out,
+        );
         assert!(s.tick(0, 0, &mut files, &mut out));
         assert!(out.bytes.is_empty());
 
-        // 登录后分块：4+4+2 → 5003,5003,5003 + 5002 结束帧。
+        // 登录后分块（`p2=4` 块容器 worker 分支）：4+4+2 → 5003,5003,5003 + 5002 结束帧。
         s.feed(&uplink(up::PASSWORD, 0, 0, b"p"), 1, &mut out);
         assert!(s.tick(1, 1, &mut files, &mut out));
         // 0x5c 即 Windows 分隔符，验证服务端归一化为 `/`（源码不写反斜杠字面量以符合跨平台扫描纪律）。
         let win_path = [b"data".as_slice(), &[0x5c], b"a.map".as_slice()].concat();
-        s.feed(&uplink(up::FILE_REQUEST, 55, 0, &win_path), 2, &mut out);
+        s.feed(
+            &uplink_p2(up::FILE_REQUEST, 55, 4, 0, &win_path),
+            2,
+            &mut out,
+        );
         assert!(s.tick(2, 2, &mut files, &mut out));
         let frames = collect_frames(&out.bytes);
         let data_frames: Vec<_> = frames
@@ -766,7 +814,7 @@ mod tests {
         // 不存在文件：回 5002 空载。
         out.bytes.clear();
         s.feed(
-            &uplink(up::FILE_REQUEST, 77, 0, b"missing.map"),
+            &uplink_p2(up::FILE_REQUEST, 77, 4, 0, b"missing.map"),
             3,
             &mut out,
         );
@@ -784,5 +832,75 @@ mod tests {
         assert!(s.tick(304, 304, &mut files, &mut out));
         assert!(!s.tick(305, 305, &mut files, &mut out));
         assert!(out.close_now);
+    }
+
+    #[test]
+    fn whole_file_branch_strips_nine_byte_header() {
+        let cfg = Lfm2Config {
+            password: "p".into(),
+            check_client: false,
+            ..Default::default()
+        };
+        let mut s = Lfm2Session::new(cfg, 5);
+        let mut header_zero = [0u8; WHOLE_FILE_HEADER_LEN];
+        header_zero[4..8].copy_from_slice(&0x0012_3456u32.to_le_bytes());
+        let mut with_data = header_zero.to_vec();
+        with_data.extend_from_slice(b"payload-bytes");
+        let mut header_flag = header_zero;
+        header_flag[8] = 1;
+        let mut cached = header_flag.to_vec();
+        cached.extend_from_slice(b"cache-blk");
+        let mut files = MapFiles(HashMap::from([
+            ("wav/sound.lst".to_string(), with_data),
+            ("wav/cache.lst".to_string(), cached),
+            ("wav/tiny.lst".to_string(), vec![0u8; WHOLE_FILE_HEADER_LEN]),
+        ]));
+        let mut out = SessionOutput::default();
+        s.feed(&uplink(up::PASSWORD, 0, 0, b"p"), 0, &mut out);
+        assert!(s.tick(0, 0, &mut files, &mut out));
+
+        // `p2=0` 整文件直发（`0x7cad70`）：剥 9 字节头、`p3`=头部字节 4..7、`cmd` 由字节 8 决定。
+        out.bytes.clear();
+        s.feed(
+            &uplink_p2(up::FILE_REQUEST, 9, 0, 0xffff_ffff, b"wav/sound.lst"),
+            1,
+            &mut out,
+        );
+        assert!(s.tick(1, 1, &mut files, &mut out));
+        let frames = collect_frames(&out.bytes);
+        assert_eq!(frames.len(), 2);
+        assert_eq!(frames[0].cmd, down::FILE_DATA);
+        assert_eq!(frames[0].p1, 9);
+        assert_eq!(frames[0].p2, 0);
+        assert_eq!(frames[0].p3, 0x0012_3456);
+        assert_eq!(frames[0].payload, b"payload-bytes".to_vec());
+        assert_eq!(frames[1].cmd, down::FILE_END);
+        assert_eq!(frames[1].p1, 9);
+
+        // 头部字节 8 != 0 → 5004（缓存块 flag 分支）。
+        out.bytes.clear();
+        s.feed(
+            &uplink_p2(up::FILE_REQUEST, 10, 1, 0, b"wav/cache.lst"),
+            2,
+            &mut out,
+        );
+        assert!(s.tick(2, 2, &mut files, &mut out));
+        let frames = collect_frames(&out.bytes);
+        assert_eq!(frames[0].cmd, down::FILE_DATA_FLAG);
+        assert_eq!(frames[0].payload, b"cache-blk".to_vec());
+        assert_eq!(frames[1].cmd, down::FILE_END);
+
+        // 只有 9 字节头、无负载 → 只回 5002。
+        out.bytes.clear();
+        s.feed(
+            &uplink_p2(up::FILE_REQUEST, 11, 2, 0, b"wav/tiny.lst"),
+            3,
+            &mut out,
+        );
+        assert!(s.tick(3, 3, &mut files, &mut out));
+        let frames = collect_frames(&out.bytes);
+        assert_eq!(frames.len(), 1);
+        assert_eq!(frames[0].cmd, down::FILE_END);
+        assert_eq!(frames[0].p1, 11);
     }
 }

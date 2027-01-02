@@ -2,7 +2,7 @@
 //! 1. 启动 `openm2-update-srv --lfm2`（随机回环端口，口令 + `--check-client`）；
 //! 2. 写入 GBK `!serverinfo.txt`（`127.0.0.1:<srv_port> 默认\t0`），启动 `openm2-update-gate --lfm2`；
 //! 3. 登录器视角：裸 TCP 连网关，后台探活线程收到资源服 `0xad62c1c3/cmd=500` 探活应答后分配 `host|port`；
-//! 4. 连分配出的资源服：1000 口令 → 5000(p2=1)+5001 → 1001 校验回复 → 1002 文件请求 → 多块 5003 + 5002 重组。
+//! 4. 连分配出的资源服：1000 口令 → 5000(p2=1)+5001 → 1001 校验回复 → 1002 文件请求(`p2=0` 整文件直发) → 5003 + 5002 重组。
 
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -108,9 +108,13 @@ fn lfm2_gate_probe_and_srv_checked_download_chain() {
     std::fs::create_dir_all(base.join("root/map")).unwrap();
     let _tmp = TempDir(base.clone());
 
-    // 合成大于单块（32KiB）的文件验证多块偏移与重组。
+    // 合成带 9 字节块头的文件验证整文件直发（`0x7cad70`）：剥头后 data = size-9、p3 = 头部字节 4..7。
     let payload: Vec<u8> = (0..70_123usize).map(|i| (i % 251) as u8).collect();
-    std::fs::write(base.join("root/map/demo.map"), &payload).unwrap();
+    let mut header = [0u8; 9];
+    header[4..8].copy_from_slice(&0x0000_1234u32.to_le_bytes());
+    let mut on_disk = header.to_vec();
+    on_disk.extend_from_slice(&payload);
+    std::fs::write(base.join("root/map/demo.map"), &on_disk).unwrap();
 
     let srv_port = free_port();
     let gate_port = free_port();
@@ -194,6 +198,8 @@ fn lfm2_gate_probe_and_srv_checked_download_chain() {
         .filter(|f| f.cmd == down::FILE_DATA && f.p1 == 77)
         .map(|f| (f.p3, f.payload.clone()))
         .collect();
+    assert_eq!(parts.len(), 1, "whole-file branch must send one 5003 frame");
+    assert_eq!(parts[0].0, 0x0000_1234, "p3 carries header bytes 4..7");
     parts.sort_by_key(|(off, _)| *off);
     let mut assembled = Vec::new();
     for (_, p) in parts {
