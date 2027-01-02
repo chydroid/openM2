@@ -14,7 +14,7 @@
 
 | 需求 | 取到 | 未取到 | 阻塞原因 |
 |---|---|---|---|
-| F5.13 混合部署互通 | 服务栈 + 三网关运行并各自监听（§0.1）；LoginGate on-connect greeting 27 字节原始字节；SelGate 无首包、RunGate 0 字节断开；7 个断点 VA 活进程逐字节一致；`xtask replay` 对 7000 的 0001 greeting 回放 `ok=true, masked_bytes=22`（§1.2） | 判定标准要求的 `masked_bytes=0` 且逐字段一致；确定性帧的实机对齐（0002@5500：`ok=false expected_len=120 actual_len=90 first_mismatch=Some(47)`） | 仓库内无 LFM2 协议客户端（`openm2-bot` 走 Open 模式登录）；RunGate 未与 M2Server:5000 建立上游连接（§1.1）；缺原版 `GameLogin.exe` |
+| F5.13 混合部署互通 | 服务栈 + 三网关运行并各自监听（§0.1）；LoginGate on-connect greeting 27 字节原始字节；SelGate 无首包、RunGate 0 字节断开；7 个断点 VA 活进程逐字节一致；`xtask replay` 对 7000 的 0001 greeting 回放 `ok=true, masked_bytes=22`（§1.2）；**2027-01-02：补齐运行时副本缺文件后 RunGate→M2:5000 上游打通**（`游戏网关[0]…已打开...`、`引擎支持人数：30`×4，ESTABLISHED 长期保持，§1.1） | 判定标准要求的 `masked_bytes=0` 且逐字段一致；确定性帧的实机对齐（0002@5500：`ok=false expected_len=120 actual_len=90 first_mismatch=Some(47)`） | 仓库内无 LFM2 协议客户端（`openm2-bot` 走 Open 模式登录）；缺原版 `GameLogin.exe`（RunGate 上游阻塞已解除） |
 | F10.6 生成配置被现有 GameLogin.exe 加载 | 静态键名比对：生成 `Config.ini` 15/15 键都在原版 478 键内；`MakeGameLogin.exe` 无授权/口令框、点击生成无产物 | 原版 `GameLogin.exe` 加载生成配置的实机结果 | 全机（仓库、`D:\MirServer` 全树、`*.rar`）无原版 `GameLogin.exe`；`MakeGameLogin.exe` 是生成器且未产出登录器 |
 | F11.7 客户端实机资源更新 | 真实登录器走通 微端网关 → 资源服 链路：网关下发 `127.0.0.1\|7010`、1000 口令 `V8M2` → 5000、1002 请求 `wav\\sound.lst` → 5003 数据 + 5002 结束（§6） | 客户端把更新结果写入磁盘（每 ~11s 重试，未改写/创建 `wav\\sound.lst`） | 客户端收到 5003/5002 后仍重发同一 1002 请求，写入判据未闭合 |
 
@@ -30,7 +30,7 @@
 | M2Server | `.sinocode/runtime/Mir200/M2Server.exe` | 3596 | `127.0.0.1:5000` | 5600、6000 ESTABLISHED |
 | LoginGate | `.sinocode/runtime/LoginGate/LoginGate.exe` | 552 | `0.0.0.0:7000` | → `127.0.0.1:5500` ESTABLISHED |
 | SelGate | `.sinocode/runtime/SelGate/SelGate.exe` | 22392 | `0.0.0.0:7100` | → `127.0.0.1:5100` ESTABLISHED |
-| RunGate | `.sinocode/runtime/RunGate/RunGate.exe` | 10764 | `0.0.0.0:7200`、`0.0.0.0:27201` | 配置指向 `127.0.0.1:5000`，**netstat 未见上游连接** |
+| RunGate | `.sinocode/runtime/RunGate/RunGate.exe` | 10764 | `0.0.0.0:7200`、`0.0.0.0:27201` | 配置指向 `127.0.0.1:5000`；**2027-01-01 时 netstat 未见上游连接**——根因与修复见 §1.1（2027-01-02 已 ESTABLISHED） |
 
 证据：`.sinocode/verify_live_breakpoints_out.txt`（断点 7/7 一致）、
 `.sinocode/gate_probe_out.txt`（三网关首包）、`.sinocode/probe_7008_out.txt`（`:7008`）、
@@ -136,14 +136,14 @@
   （`tests/replay/login/0001_greeting.jsonl`）与 `bot::e2e::e2e_p2_demo_login_to_save`。
 - **当前状态**：**部分观测到，未闭环**。原版服务栈与三网关已在隔离副本内跑通（§0.1），
   但仓库内无会发 LFM2 登录帧的客户端（`openm2-bot` 仅 `register_and_login` Open 模式，
-  `openm2/tests/bot/src/main.rs`），且 RunGate 未与 M2Server 建立上游连接（§1.1）。
+  `openm2/tests/bot/src/main.rs`）；RunGate 上游连接 2027-01-02 已打通（§1.1）。
 - **已取到的字节级观测**（`.sinocode/gate_probe_out.txt`，裸 TCP 连接后 4s 内读 S→C）：
 
   | 目标 | 连接后首字节 | 对照 |
   |---|---|---|
   | `127.0.0.1:7000` LoginGate | 27 字节 `635649714d5d5f68634d61795c4564525b6364634c5c3c3c3c3c3c` | 按 `login.md` §4 的 LSB-first 解码得 20 字节 `a7d6d45138b26754f660825adf899e1008000000`：`byte16=0x08∈{0,4,8}`、`byte17..19=0`、末 5 字符恒 `<<<<<`，与 `login.md` §3.4 greeting 规格一致 |
   | `127.0.0.1:7100` SelGate | 无（4s 超时） | 与 `selgate.md`「无 on-connect greeting」一致 |
-  | `127.0.0.1:7200` RunGate | 0 字节并断开 | 观测事实；成因未定（§1.1） |
+  | `127.0.0.1:7200` RunGate | 0 字节并断开 | 2027-01-01 观测；根因已确认：M2 副本缺文件处于“未就绪”，接连接后立即关闭（§1.1） |
 
   该 27 字节只证明「连接后服务端先下发 greeting」，**不构成握手成功或登录完成**。
 - **观测点**：
@@ -158,8 +158,8 @@
 - **采集方式**：`xtask record --listen <addr> --target <addr> --out <file> --name <名>`
   录制，`xtask replay` 回放比对（两子命令均在 `openm2/xtask/src/main.rs` 注册；
   `openm2/target/release/xtask.exe` 已构建）。
-- **下一步**：先让 RunGate 与 M2 建立上游连接（§1.1）或补齐 LFM2 登录帧客户端，
-  再按上述观测点录一次。
+- **下一步**：RunGate 上游连接已打通（§1.1，2027-01-02），可直接按上述观测点录一次；
+  （或补齐 LFM2 登录帧客户端后录制）
 
 ### 1.2 `xtask replay` 回放实测（2027-01-01）
 
@@ -184,14 +184,25 @@
   加大 `--quiet-ms 3000` 后结果不变，说明不是读超时导致的缺口；成因**未定**。
 - 结论：**F5.13 部分取到，未达判定标准**，`FEATURES.md:75` 维持 `- [ ]`。
 
-### 1.1 RunGate 上游连接：观测与未定项
+### 1.1 RunGate 上游连接：已解决（2027-01-02，根因＝运行时副本缺文件）
 
 - RunGate 副本 `Config.ini`（`.sinocode/runtime/RunGate/Config.ini`）：
   `ServerAddr=127.0.0.1`、`ServerPort=5000`、`GateAddr=0.0.0.0`、`GatePort=7200`、`DBPort=27201`。
 - M2Server 副本 `!Setup.txt`：`GateAddr=127.0.0.1`、`GatePort=5000`、`GateLoad=0`，与 RunGate 配置**一致**。
-- 实测 `netstat -ano | grep -w 10764`：仅 `0.0.0.0:7200` 与 `0.0.0.0:27201` **LISTENING**，
-  无到 `127.0.0.1:5000` 的连接；`netstat -ano | grep ":5000"` 只有 `127.0.0.1:5000 LISTENING (3596)`。
-- 结论：**配置一致、上游未建立，成因未定**；未改动任何网关配置，也未继续排查。
+- 2027-01-01 观测：`netstat -ano | grep -w 10764` 仅 `0.0.0.0:7200` 与 `0.0.0.0:27201` **LISTENING**，
+  无到 `127.0.0.1:5000` 的连接；手动探测 `127.0.0.1:5000` 被接受后 0.001s 内即 EOF。
+- **根因（2027-01-02 确认）**：运行时副本 `.sinocode\runtime\Mir200` 相对原部署 `D:\MirServer\Mir200`
+  缺 **1230** 个文件（`!runaddr.txt`、`!Servertable.txt`、`Exps.ini`、`MsgList.txt`、`Castle\*`、`Envir\*` 等），
+  M2 初始化大量失败（`加载公告提示信息失败！！！`、`行会信息文件未找到！！！`、`Load GuardList Error ！！！Code: -1`、
+  `脚本文件未找到: .\Envir\Market_Def\QFunction-0.txt` 等）→ 进入“服务器未就绪”状态 → 5000 接受连接后立即关闭，
+  日志从不出现 `游戏网关[0]…已打开...`（原部署日志该行 + `引擎支持人数：30`×4 均正常）。
+- **修复**：`.sinocode/sync_missing.py` 从 `D:\MirServer\Mir200` 只增不改补齐 1230 个文件（跳过 Log 目录）后重启 M2：
+  日志 `2027-1-2 10:24:38 游戏网关[0](127.0.0.1:61703)已打开...`、`10:24:59 引擎支持人数：30`×4，
+  `127.0.0.1:5000 ⇄ 61703 ESTABLISHED` 长期保持、不再断开。
+- **旁证（tap 转发引入断开循环）**：RunGate `ServerPort` 临时改 5050 经 `.sinocode/tap5000.py`（5050→5000）转发抓包时，
+  握手帧 20B×3（0x0a / 0x04 / 0x10）与 M2 回包（207B + 20B）都正常，但网关每 ≈5 s 出现
+  `已打开...` → `已关闭...` 循环并重连；把 `ServerPort` 改回 5000 直连（原配置值，备份 `Config.ini.tap5050.bak`）后连接稳定。
+  抓包用 tap 时需留意该现象。
 
 ## 2. F10.6 生成配置被现有 GameLogin.exe 加载
 
@@ -254,7 +265,8 @@
    拿到后按 §2 / §3 的观测点各做一次即可。
 2. **F11.7 端口面**：需一份可用的 `UpdateServer` 配置（监听端口 + `!serverinfo.txt` 线路表）；
    当前 `UpdateServer_x64.exe` 不监听任何端口。
-3. **F5.13**：先解决 RunGate 上游连接（§1.1），或提供一个会发 LFM2 登录帧的客户端，再按 §1 录制。
+3. **F5.13**：RunGate 上游连接已打通（§1.1，2027-01-02：补齐运行时副本缺失文件后网关正常打开）；
+   或提供一个会发 LFM2 登录帧的客户端，再按 §1 录制。
 
 每项取证结束后回填对应协议文档，并按 `FEATURES.md` 的验收口径决定是否勾选；
 未取得实机结果的项一律保持未勾选。
@@ -270,9 +282,9 @@
 | 3 | `.sinocode\runtime\Mir200` | `./M2Server.exe` | `127.0.0.1:5000` |
 | 4 | `.sinocode\runtime\LoginGate` | `./LoginGate.exe` | `0.0.0.0:7000`（上游 5500 ESTABLISHED） |
 | 5 | `.sinocode\runtime\SelGate` | `./SelGate.exe` | `0.0.0.0:7100`（上游 5100 ESTABLISHED） |
-| 6 | `.sinocode\runtime\RunGate` | `./RunGate.exe` | `0.0.0.0:7200`、`0.0.0.0:27201`（配置上游 127.0.0.1:5000，实测未见连接，见 §1.1） |
+| 6 | `.sinocode\runtime\RunGate` | `./RunGate.exe` | `0.0.0.0:7200`、`0.0.0.0:27201`（上游 127.0.0.1:5000 ESTABLISHED，见 §1.1） |
 
-启动 M2Server 副本前必须已具备的三处改动（只改副本；仓库 `Mir200/` 与 `D:\MirServer` 原件不动）：
+启动 M2Server 副本前必须已具备的四处改动（只改副本；仓库 `Mir200/` 工程根与 `D:\MirServer` 原件不动）：
 
 1. `.sinocode\runtime\Mir200\!Setup.txt` 置 `UseSqliteDB=1`；否则启动报
    `[错误]***64位引擎不支持BDE数据库***`，进程不监听任何端口。
@@ -282,9 +294,17 @@
    （`UseSqliteDB`/`SqliteDBFile` UTF-16LE 各 2 次；`SqliteDBName` 0 次）。
 3. `.sinocode\runtime\Mir200\Envir\MapInfo.txt` 与 `Envir\Map\` 下 257 个 `*.map`
    （从 `D:\MirServer\Mir200\Envir` 复制）；缺失时启动报 `地图数据加载失败！！！Code: -1`。
+4. **补齐其余缺失文件**（2027-01-02 新增，必须）：`python .sinocode/sync_missing.py`
+   把 `D:\MirServer\Mir200` 中副本缺失的文件只增不改地补进 `.sinocode\runtime\Mir200`
+   （本次补入 1230 个，跳过 `Log`/`ConLog`/`ChrLog`）。缺文件时 M2 虽监听 5000，但
+   接受连接后立即关闭、日志从不打印 `游戏网关[...]已打开`；补齐后该行与 `引擎支持人数：30`×4 才出现（§1.1）。
 
-三个网关的副本 `Config.ini` 未作修改（LoginGate 7000→5500、SelGate 7100→5100、
-RunGate 7200/27201→5000）。停止服务时直接结束上述进程即可，端口释放用
+三个网关的副本 `Config.ini` 未作功能修改（LoginGate 7000→5500、SelGate 7100→5100、
+RunGate 7200/27201→5000）。RunGate 曾把 `ServerPort` 临时改为 5050 接 tap 抓包
+（备份 `.sinocode/runtime/RunGate/Config.ini.tap5050.bak`），已改回 5000 直连——经 tap 转发时
+网关每 ≈5 s `已打开…已关闭` 循环（§1.1），直连后稳定。后台启动可用 `.sinocode/keep_stack.py`
+（常驻，拉起 DBServer/LoginSrv/M2Server/LoginGate/SelGate）与 `.sinocode/keep_rungate.py`（拉起 RunGate）。
+停止服务时直接结束上述进程即可，端口释放用
 `netstat -ano | grep -E ':(5000|5100|5500|5600|6000|7000|7100|7200|27201) '` 复核。
 
 ## 6. 真实登录器 ↔ openm2 更新栈实机取证（2027-01-01 晚）
