@@ -38,7 +38,7 @@
 `.sinocode/makegamelogin_uia.txt` 与 `.sinocode/makegamelogin_edits.txt`（生成器控件实测）；
 服务栈与副本改动的完整记录见 `docs/protocol/m2.md`「实机运行环境与取证记录（2027-01-01）」。
 
-## 0. 复用资产：16 条未闭合 handler 的断点清单（待窗口确认）
+## 0. 复用资产：16 条 handler 的断点清单（间接出口已追源、待窗口确认）
 
 来源 `.sinocode/open16_summary.txt`，覆盖 16 个唯一 handler / 17 个消息 ID。
 断点落在**间接 `call`/`jmp` 站点**，命中时取该指令的目标地址（寄存器值或
@@ -109,7 +109,8 @@
 **断点 VA 复核（2027-01-01）**：7 个断点 VA（`0x440a60`/`0x440aff`/`0xdc3cfc`/`0xdc5505`/`0xb7f1fe`/`0x83517b`/`0xcaa590`）
 已在活进程 M2Server（PID 3596）内逐字节核验，与 REA 全内存转储 **7/7 一致**
 （`.sinocode/verify_live_breakpoints_out.txt`，方法见 `m2.md` §5）。
-**命中样本仍为 0 条**，16 条 handler 的定界状态不变。
+**命中样本仍为 0 条**；16 条的间接出口已于 2027-01-02 逐条追源闭合（非发送型定界，
+`0xc07f30` 的说话路径除外），断点清单与定界状态不变。
 
 **出口追源（2027-01-02）**：16 条 handler 的间接出口已逐条静态追源（明细见
 `docs/protocol/m2.md`「间接出口未闭合」段），结论：
